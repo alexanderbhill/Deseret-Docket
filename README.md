@@ -135,7 +135,8 @@ The lead intern's desk, and each intern's assignments and reports. Server code i
   (with any mention of the AG's office), or for floor time, the day's floor actions. For a media availability it pulls the summary, topics and the
   transcript lines about each bill. They fix anything wrong, check off every part, add notes and send it in.
 - **Compile and send:** Beeline → Reports shows each report as it comes in, who wrote it and what's missing. **Send** emails the compilation to the
-  people under Beeline → Settings (Dan and Katie).
+  people under Beeline → Settings (Daniel Burton and Katie Hass by default, with the emails on their accounts).
+- **See how Beeline works** (top of the tab) walks through the whole day as a demo, built from a real agenda; nothing is saved or sent.
 - **Media availabilities** moved from Updates to Beeline (people without Beeline still see them on Updates). A bill named in a media availability
   gets a **Media avail.** tag and a "Said at media availabilities" section on its page with the line and a link to the video.
 - Until email is connected, assignment and report emails wait in Fiscal Hive → Settings → Outbox.

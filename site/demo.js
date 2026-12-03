@@ -121,10 +121,10 @@ function reviewDemo(){
      <p><b>Connecting Outlook adds</b> the three green steps: spotting drafts in ${esc(first)}’s inbox, sending the feedback from their own mailbox in the same thread, and logging replies on its own. IT would add two Microsoft Graph permissions to the app registration the office already uses for the bill tracker workbook: <b>Mail.Send</b> and <b>Mail.Read</b>, limited to the mailboxes of the people who use Draft review. That’s best done once Deseret Docket is running on the office’s own servers.</p>`]];
 }
 function openDemo(kind,start){
-  const steps=kind==='fiscal'?fiscalDemo():kind==='review'?reviewDemo():kind==='outreach'&&typeof outreachDemo==='function'?outreachDemo():alertsDemo();let i=Math.max(0,Math.min(steps.length-1,+start||0));
+  const steps=kind==='fiscal'?fiscalDemo():kind==='review'?reviewDemo():kind==='beeline'&&typeof beelineDemo==='function'?beelineDemo():kind==='outreach'&&typeof outreachDemo==='function'?outreachDemo():alertsDemo();let i=Math.max(0,Math.min(steps.length-1,+start||0));
   let dlg=$('demoDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='demoDlg';dlg.className='demo-dlg';document.body.appendChild(dlg)}
   const draw=()=>{const [t,who,html]=steps[i];
-    dlg.innerHTML=`<div class="demo-top"><div><span class="kicker">${kind==='fiscal'?'Fiscal Hive demo':kind==='review'?'Draft review demo':kind==='outreach'?'How Outreach works':'Email alerts demo'} · Step ${i+1} of ${steps.length}</span><h2>${esc(t)}</h2><span class="chip">${ic('user')}${esc(who)}</span></div><button type="button" class="btn sm" data-dx>Close</button></div>
+    dlg.innerHTML=`<div class="demo-top"><div><span class="kicker">${kind==='fiscal'?'Fiscal Hive demo':kind==='review'?'Draft review demo':kind==='outreach'?'How Outreach works':kind==='beeline'?'How Beeline works':'Email alerts demo'} · Step ${i+1} of ${steps.length}</span><h2>${esc(t)}</h2><span class="chip">${ic('user')}${esc(who)}</span></div><button type="button" class="btn sm" data-dx>Close</button></div>
      <div class="demo-dots">${steps.map((s,j)=>`<button type="button" class="${j===i?'on':j<i?'done':''}" data-dgo="${j}" aria-label="Step ${j+1}: ${esc(s[0])}"></button>`).join('')}</div>
      <div class="demo-body">${html}</div>
      <div class="demo-nav"><button type="button" class="btn" data-dprev ${i===0?'disabled':''}>← Back</button><span class="tiny muted">A mock-up with a real bill. Nothing is saved or sent.</span><button type="button" class="btn primary" data-dnext>${i===steps.length-1?'Done':'Next →'}</button></div>`;
