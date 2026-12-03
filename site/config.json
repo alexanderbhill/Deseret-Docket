@@ -52,6 +52,14 @@
    "codes": []
   },
   {
+   "id": "ex-lead-intern",
+   "dept": "executive",
+   "name": "Lead Intern",
+   "_about": "The lead intern. Starts with the intern permissions plus Beeline: planning each day's committee and floor assignments, flagging agenda items, sending the assignment emails and compiling the interns' reports.",
+   "keywords": [],
+   "codes": []
+  },
+  {
    "id": "cr-investigations",
    "dept": "criminal",
    "name": "Investigations",

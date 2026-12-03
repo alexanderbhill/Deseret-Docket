@@ -8,6 +8,14 @@
 //   GET  /api/log?key=…          recent office activity for one bill
 //   POST /api/prefs              { cols, … }  this account's display settings (column order)
 //   POST /api/password           { old, new }
+// Beeline (interns, the lead intern and admins; lib/beeline.js):
+//   GET  /api/beeline?day=…      my assignments; for the lead, the interns, settings and that day's plan
+//   GET  /api/beeline/history    earlier plans, for the rotation (lead)
+//   POST /api/beeline/plan       { day, plan }  save a day's plan (lead)
+//   POST /api/beeline/send       { day, plan?, only? }  email interns their assignments (lead)
+//   GET  /api/beeline/reports?day=…   POST /api/beeline/report { day, slot, data, status }
+//   GET  /api/beeline/preview?day=…   POST /api/beeline/deliver { day, to, note }  compiled reports to Dan and Katie (lead)
+//   POST /api/beeline/settings   { recipients, floorTime, floorWhen, rooms } (lead)
 // Admins only:
 //   GET  /api/users              every account
 //   POST /api/users              { action: save|disable|enable|delete, username, … }
@@ -24,8 +32,9 @@ import { ensureFiscal, flushQueue, sendReminders, fiscalTick, contactsFor, conta
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
 import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
-import { ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, parseEnvAdmins, FIELDS } from "../../lib/auth.js";
+import { ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS } from "../../lib/auth.js";
 import { ensureActivity, logActivity, listActivity, itemActivity, SOURCES as ACT_SOURCES } from "../../lib/activity.js";
+import { ensureBeeline, isLead, isIntern, internList, beeCfg, saveCfg, getDay, savePlan, history as beeHistory, myDays, sendAssignments, listReports, saveReport, compiledHTML, deliver as beeDeliver, DAY_RE } from "../../lib/beeline.js";
 
 const DEPTS = new Set(["criminal", "civil", "pp", "appellate", "admin"]);
 const PRIORITIES = new Set(["high", "priority", "watching", "notrelevant"]);
@@ -886,6 +895,67 @@ export async function onRequest(context) {
       return bad("Not found", 404);
     }
 
+    // ---------------- Beeline: the lead intern plans each day's committee and floor assignments; interns report back
+    if (route === "beeline" || route.startsWith("beeline/")) {
+      if (!isIntern(user)) return bad("Beeline is for interns and the lead intern.", 403);
+      await ensureBeeline(db);
+      const lead = isLead(user);
+      const sender = { name: user.display || user.name, email: user.email || "" };
+      const day = String(url.searchParams.get("day") || body.day || "");
+      const today = new Date(Date.now() - 7 * 3600e3).toISOString().slice(0, 10);
+      const leadOnly = () => (lead ? null : bad("Only the lead intern can do that.", 403));
+      if (route === "beeline" && method === "GET") {
+        const cfg = await beeCfg(db);
+        const week = new Date(Date.now() - 7 * 3600e3 - 7 * 864e5).toISOString().slice(0, 10);
+        const out = { lead, me: user.name, cfg: lead ? cfg : { floorTime: cfg.floorTime, rooms: cfg.rooms }, mine: await myDays(db, user.name, cfg, week), today };
+        if (lead) {
+          out.interns = await internList(env, db);
+          if (DAY_RE.test(day)) out.day = await getDay(db, day);
+        }
+        return json(out);
+      }
+      if (route === "beeline/history" && method === "GET") {
+        const no = leadOnly(); if (no) return no;
+        return json({ days: await beeHistory(db, DAY_RE.test(day) ? day : "9999-12-31") });
+      }
+      if (route === "beeline/plan" && method === "POST") {
+        const no = leadOnly(); if (no) return no;
+        if (!DAY_RE.test(day)) return bad("Pick a day.");
+        return json({ day: await savePlan(db, day, body.plan, sender.name) });
+      }
+      if (route === "beeline/send" && method === "POST") {
+        const no = leadOnly(); if (no) return no;
+        if (!DAY_RE.test(day)) return bad("Pick a day.");
+        if (body.plan) await savePlan(db, day, body.plan, sender.name);
+        const only = Array.isArray(body.only) ? body.only.map(String) : null;
+        const r = await sendAssignments(env, db, url.origin, day, sender, only);
+        return json({ ...r, day: await getDay(db, day) });
+      }
+      if (route === "beeline/settings" && method === "POST") {
+        const no = leadOnly(); if (no) return no;
+        return json({ cfg: await saveCfg(db, body, sender.name) });
+      }
+      if (route === "beeline/reports" && method === "GET") {
+        if (!DAY_RE.test(day)) return bad("Pick a day.");
+        const d = lead ? await getDay(db, day) : null;
+        return json({ reports: await listReports(db, day, lead ? "" : user.name), delivered: d ? d.delivered : {}, names: lead ? await nameMap(env, db) : {} });
+      }
+      if (route === "beeline/report" && method === "POST") {
+        try { return json({ report: await saveReport(db, user, body) }); } catch (e) { return bad(e.message); }
+      }
+      if (route === "beeline/preview" && method === "GET") {
+        const no = leadOnly(); if (no) return no;
+        if (!DAY_RE.test(day)) return bad("Pick a day.");
+        const m = compiledHTML(url.origin, day, await listReports(db, day), await nameMap(env, db), url.searchParams.get("note") || "");
+        return json({ html: m.html, count: m.count, subject: m.subject });
+      }
+      if (route === "beeline/deliver" && method === "POST") {
+        const no = leadOnly(); if (no) return no;
+        if (!DAY_RE.test(day)) return bad("Pick a day.");
+        try { return json(await beeDeliver(env, db, url.origin, day, sender, body.to, body.note, await nameMap(env, db))); } catch (e) { return bad(e.message); }
+      }
+      return bad("Not found", 404);
+    }
     if (route === "agpeople") {
       // Org chart photos and bio edits (Learn → the AG's Office): { id: { photo: "data:image/jpeg;base64,…", bio } }
       const f = await db.prepare("SELECT v FROM settings WHERE k = 'agpeople'").first();
@@ -1207,7 +1277,7 @@ export async function onRequest(context) {
       const expires = new Date(Date.now() + 14 * 864e5).toISOString();
       await db.prepare("DELETE FROM invites WHERE lower(email) = ? AND used_at IS NULL").bind(email).run();
       await db.prepare("INSERT INTO invites (token, email, first, last, section, role, perms, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(token, email, first, last, String(body.section || "").slice(0, 60), role, JSON.stringify(cleanPerms(body.perms || (String(body.section || "") === INTERN_SECTION ? INTERN_PERMS : DEFAULT_PERMS))), user.name, now, expires).run();
+        .bind(token, email, first, last, String(body.section || "").slice(0, 60), role, JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || "")))), user.name, now, expires).run();
       return json({ ok: true, token, expires });
     }
     // ---------------- admins: account requests from the landing page
@@ -1227,7 +1297,7 @@ export async function onRequest(context) {
       if (body.action === "approve") {
         if (parseEnvAdmins(env).has(r.username) || await db.prepare("SELECT 1 FROM users WHERE username = ?").bind(r.username).first()) return bad("Someone already has that username.");
         const role = body.role === "admin" ? "admin" : "member";
-        const perms = JSON.stringify(cleanPerms(body.perms || (String(body.section || "") === INTERN_SECTION ? INTERN_PERMS : DEFAULT_PERMS)));
+        const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || ""))));
         await db.batch([
           db.prepare("INSERT INTO users (username, pass, role, perms, name, email, ver, disabled, created_at, created_by, first, last, section) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)")
             .bind(r.username, r.pass, role, perms, `${r.first} ${r.last}`.trim(), r.email, now, user.name, r.first, r.last, r.section),
@@ -1264,7 +1334,7 @@ export async function onRequest(context) {
         const cur = await db.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
         if (body.action === "save") {
           const role = body.role === "admin" ? "admin" : "member";
-          const perms = JSON.stringify(cleanPerms(body.perms || (String(body.section || "") === INTERN_SECTION ? INTERN_PERMS : DEFAULT_PERMS)));
+          const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || ""))));
           const name = String(body.name || "").slice(0, 80), email = String(body.email || "").slice(0, 120);
           const section = String(body.section || "").slice(0, 60);
           const pw = body.password ? String(body.password) : "";

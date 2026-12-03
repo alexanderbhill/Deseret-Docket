@@ -110,6 +110,8 @@ const LEARN_READ=[['process','🛤️','How a bill becomes law','Where bill idea
  ['districts','📍','Where every legislator is','A map of Utah with a dot for each senator or representative, colored by party.'],
  ['members','👥','Members and their bills','Every legislator with a photo, ranked by how many bills they’re sponsoring this session.'],
  ['https://utahsenate.smugmug.com','📸','Utah Senate photos','The Senate’s photo galleries: floor sessions, committee hearings, bill signings and Capitol events.'],
+ ['https://utahpolicy.com','📰','Utah Policy','Daily political news and analysis from the Capitol: who’s up, who’s down, and what the Legislature is fighting about.'],
+ ['https://utahstatecapitol.utah.gov/parking-maps-directions/','🗺️','Capitol maps and parking','The Capitol’s own page: where to park, which entrance to use, and building maps to find every committee room.'],
  ['https://adambrown.info/p/research/utah_legislature','📊','Adam Brown’s guide to the Legislature','A BYU political scientist’s data on every session: bill statistics, how legislators vote, ideology scores and rankings.']];
 function learnTile([k,i,t,d]){const ext=/^https?:/.test(k);
   return `<a class="learn-tile${ext?' ext':''}" href="${ext?k:'#learn-'+k}"${ext?' target="_blank" rel="noopener"':''}><span class="ico">${i}</span><b>${t}${ext&&typeof ic==='function'?ic('external'):''}</b><span>${d}</span>${!ext&&LG.best[k]?`<span class="best">Best: ${LG.best[k]}</span>`:''}${ext?`<span class="tiny muted">${esc(k.replace(/^https?:\/\/(www\.)?/,'').split('/')[0])}</span>`:''}</a>`}

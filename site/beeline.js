@@ -1,0 +1,454 @@
+/* Beeline: where the interns make a beeline to each day.
+   The lead intern (Executive → Lead Intern, or anyone with Admin → Edit → "Runs Beeline", and every admin):
+     Plan a day: picks the session day, sees every committee agenda by morning and afternoon with ⚑ flags on the
+       items likely to matter to the AG's office (flags can be added or removed), chooses which meetings get an
+       intern, picks interns from the dropdowns or presses Auto-rotate, sets floor time (House or Senate for each
+       intern) and who covers the media availability, then sends each intern an email with their day.
+     Reports: every report as it comes in, who wrote it, and what's still missing; sends the compilation to Dan
+       and Katie (the people under Settings).
+   Interns (Executive → Intern): see their assignments and write one report per assignment. The report starts
+   filled in from the agenda, the committee's actions and votes, the transcript (with any mention of the AG's
+   office) and, for a media availability, its summary and what was said about each bill. They correct it, check
+   off each part and add their own notes.
+   Rotation: Auto-rotate spreads interns across committees they've covered least, keeps their House and Senate
+   time even, and switches chambers between morning and afternoon when it can. Earlier days come from saved plans.
+   Server side: lib/beeline.js and /api/beeline/…; tables bee_days and bee_reports; settings key `beeline`. */
+'use strict';
+let BL=null, BEEDAY='', BEEPLAN=null, BEEHIST=null, BEESAVE=null, BEEREP={}, BEEREPORT=null, BEESTATE='';
+const BEE_SLOTN={am:'Morning',pm:'Afternoon',floor:'Floor time',media:'Media availability',extra:'Other'};
+const canBeeline=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.beeline)||isInternSection(ME.section||''));
+const beeLead=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.beeline));
+const beeChamber=c=>/^House\b/i.test(c||'')?'H':/^Senate\b/i.test(c||'')?'S':'J';
+const BEE_CH={H:'House',S:'Senate',J:'Joint'};
+const beeChPill=c=>`<span class="pill ${c==='H'?'ink':c==='S'?'solid':'muted'} bee-ch">${BEE_CH[c]||c}</span>`;
+const beeDayLabel=day=>{const d=pd(day);return d?`${WD[d.getDay()]}, ${MONTHS_AP[d.getMonth()]} ${d.getDate()}`:day};
+const beeName=u=>{const i=(BL&&BL.interns||[]).find(x=>x.username===u);return i?i.name:pn(u)};
+const beeInterns=()=>(BL&&BL.interns)||[];
+function beeLoad(){if(BL===null&&ME){BL=undefined;api('beeline'+(BEEDAY?'?day='+BEEDAY:'')).then(j=>{BL=j;route(true)}).catch(e=>{BL={error:e.message}});}return BL||null}
+
+// ---------- which items are flagged, and why
+function beeAuto(b){
+  const why=[],o=off(b)||{};
+  const pri=o.priority;
+  if(o.position)why.push(`Office position: ${posName(o.position)}`);
+  if(pri&&pri!=='notrelevant'&&canSee('priority'))why.push(`Office priority: ${priName(pri)}`);
+  const dv=(o.divisions||[]).map(divName),dp=(o.departments||[]).map(deptName);
+  if(dv.length||dp.length)why.push(`Assigned to ${(dv.length?dv:dp).join(', ')}`);
+  if((o.assignees||[]).length)why.push(`Tracked by ${o.assignees.map(pn).join(', ')}`);
+  const cp=Object.keys(o.cpos||{}).concat(o.designations||[]);if(cp.length)why.push(`${[...new Set(cp)].map(desigName).join(', ')} position`);
+  if(o.agAction)why.push(`AG action: ${o.agAction}`);
+  const strong=why.length>0;
+  if(pri==='notrelevant'&&!strong)return [];
+  if(b.fn&&/attorney general/i.test(JSON.stringify(b.fn)))why.push('The fiscal note names the Attorney General’s Office');
+  const txt=TEXT[b.session]&&TEXT[b.session][b.num];
+  if(txt&&txt.some(p=>{AG_JS.lastIndex=0;return AG_JS.test(p[1])}))why.push('The bill text mentions the Attorney General');
+  AG_JS.lastIndex=0;
+  if(ME&&matchesFor(b).length)why.push(`Matches the watch list (${[...new Set(matchesFor(b).map(m=>m.term))].slice(0,3).join(', ')})`);
+  if((b.tx||[]).some(t=>(t.ag||[]).length))why.push('The AG’s office came up in an earlier hearing');
+  return why;
+}
+// A meeting's items: auto flags plus the lead's own, minus the ones she turned off.
+function beeItems(m,pm){
+  return m.bills.slice().sort((a,c)=>a.num.localeCompare(c.num)).map(b=>{const why=beeAuto(b),manual=pm&&pm.flags.includes(b.key),removed=pm&&pm.unflags.includes(b.key);
+    return {b,why:manual&&!why.length?['Flagged by hand']:why,auto:why.length>0,on:removed?false:manual||why.length>0}});
+}
+function beeMeetings(day){
+  return meetings(UI.session).filter(m=>m.d&&ymd(m.d)===day).sort((a,c)=>a.d-c.d||a.committee.localeCompare(c.committee))
+    .map(m=>({...m,chamber:beeChamber(m.committee),slot:m.d.getHours()<12?'am':'pm',time:fmtTime(m.d)}));
+}
+function beeDays(){const s=new Set(meetings(UI.session).filter(m=>m.d).map(m=>ymd(m.d)));return [...s].sort()}
+function beeDefaultDay(){
+  const t=new Date(TODAY);t.setDate(t.getDate()+1);const tm=ymd(t);const ds=beeDays();
+  return ds.find(d=>d>=tm)||tm;
+}
+
+// ---------- the working plan
+function beeBlank(day){return {session:UI.session,mtgs:[],floor:{on:true,time:(BL&&BL.cfg&&BL.cfg.floorTime)||'',when:(BL&&BL.cfg&&BL.cfg.floorWhen)||'between',who:{}},media:{who:[],time:'',note:''},off:[],note:''}}
+// Meetings in the plan follow the day's agendas: new meetings appear, saved choices are kept.
+function beePlanFor(day){
+  const saved=BL&&BL.day&&BL.day.day===day?BL.day.plan:null;
+  const p=saved?JSON.parse(JSON.stringify(saved)):beeBlank(day);
+  p.media=p.media||{who:[],time:'',note:''};
+  const byId=new Map(p.mtgs.map(m=>[m.id,m]));const out=[];
+  for(const m of beeMeetings(day)){const id=String(m.id||ymd(m.d)+m.committee);const cur=byId.get(id);
+    const base={id,committee:m.committee,chamber:m.chamber,slot:m.slot,date:m.date,time:m.time,place:m.place||'',url:m.url||'',items:m.bills.length};
+    if(cur){out.push({...cur,...base});byId.delete(id)}
+    else{const pm={...base,cover:false,who:[],flags:[],unflags:[]};pm.cover=beeItems(m,pm).some(x=>x.on);out.push(pm)}}
+  for(const m of byId.values())if(m.cover&&m.who.length)out.push({...m,gone:true}); // kept so an assignment that was sent isn't lost
+  p.mtgs=out;p.session=p.session||UI.session;
+  return p;
+}
+const beeMtg=id=>BEEPLAN.mtgs.find(m=>m.id===id);
+const beeSrc=id=>beeMeetings(BEEDAY).find(m=>String(m.id||ymd(m.d)+m.committee)===id);
+function beeFx(pm){const m=beeSrc(pm.id);if(!m)return pm.fx||[];return beeItems(m,pm).filter(x=>x.on).map(x=>({key:x.b.key,num:x.b.num,title:x.b.title,why:x.why.join('; '),sponsor:(x.b.sponsor||'').replace(/^(Rep|Sen)\.\s*/,'')}))}
+function beeForSave(){const p=JSON.parse(JSON.stringify(BEEPLAN));p.mtgs=p.mtgs.map(m=>({...m,fx:beeFx(m)}));return p}
+function beeDirty(){BEESTATE='Saving…';clearTimeout(BEESAVE);BEESAVE=setTimeout(beeSaveNow,900);const s=$('beeState');if(s)s.textContent=BEESTATE}
+async function beeSaveNow(){clearTimeout(BEESAVE);BEESAVE=null;if(!BEEPLAN||!BEEDAY)return;
+  try{const j=await api('beeline/plan',{day:BEEDAY,plan:beeForSave()});BL.day=j.day;BEESTATE='Saved '+fmtTime(new Date());}catch(e){BEESTATE='Couldn’t save: '+e.message}
+  const s=$('beeState');if(s)s.textContent=BEESTATE}
+
+// ---------- rotation
+// Tallies from earlier days: committees each intern has covered, House/Senate time, and the last few days' committees.
+function beeTally(hist,plan,upto){
+  const T={};const t=u=>T[u]||(T[u]={comm:{},recent:{},H:0,S:0,n:0,media:0,lastFloor:''});
+  (hist||[]).slice().reverse().forEach((d,i,all)=>{const recent=all.length-i<=3;
+    for(const m of d.mtgs)for(const u of m.who){const x=t(u);x.comm[m.committee]=(x.comm[m.committee]||0)+1;if(recent)x.recent[m.committee]=1;if(m.chamber!=='J')x[m.chamber]++;x.n++}
+    for(const [u,c] of Object.entries(d.floor||{})){const x=t(u);x[c]++;x.lastFloor=c}
+    for(const u of d.media||[])t(u).media++});
+  if(plan){for(const m of plan.mtgs)if(m.cover&&(!upto||upto(m)))for(const u of m.who){const x=t(u);x.comm[m.committee]=(x.comm[m.committee]||0)+1;if(m.chamber!=='J')x[m.chamber]++;x.n++}}
+  return {T,t};
+}
+function beeRotate(){
+  const P=BEEPLAN, avail=beeInterns().map(i=>i.username).filter(u=>!P.off.includes(u));
+  if(!avail.length){toast('No interns are registered yet. An admin can add accounts in Executive → Intern.');return}
+  for(const m of P.mtgs)if(!m.gone)m.who=[];
+  const {T,t}=beeTally(BEEHIST);avail.forEach(t);
+  const amCh={};
+  const flaggedN=pm=>{const m=beeSrc(pm.id);return m?beeItems(m,pm).filter(x=>x.on).length:0};
+  for(const slot of ['am','pm']){
+    let ms=P.mtgs.filter(m=>m.cover&&!m.gone&&m.slot===slot).sort((a,c)=>flaggedN(c)-flaggedN(a));
+    const free=new Set(avail);
+    const cost=(u,m)=>{const x=T[u];let c=6*(x.comm[m.committee]||0)+(x.recent[m.committee]?3:0)+0.4*x.n;
+      if(m.chamber==='H')c+=2*Math.max(0,x.H-x.S)-0.5*Math.max(0,x.S-x.H);
+      if(m.chamber==='S')c+=2*Math.max(0,x.S-x.H)-0.5*Math.max(0,x.H-x.S);
+      if(slot==='pm'&&amCh[u]&&m.chamber!=='J')c+=amCh[u]===m.chamber?3:-1;
+      return c};
+    const take=(u,m)=>{m.who.push(u);free.delete(u);const x=T[u];x.comm[m.committee]=(x.comm[m.committee]||0)+1;if(m.chamber!=='J'){x[m.chamber]++;if(slot==='am')amCh[u]=m.chamber}x.n++};
+    // One intern per meeting first (busiest agendas first), then any extra interns double up on the busiest meetings.
+    for(let round=0;round<3&&free.size;round++){
+      const open=ms.filter(m=>m.who.length===round);if(!open.length)break;
+      if(round>0&&!$('beeDouble')?.checked)break;
+      while(free.size&&open.some(m=>m.who.length===round)){
+        let best=null;for(const m of open)if(m.who.length===round)for(const u of free){const c=cost(u,m)-flaggedN(m)*0.2;if(!best||c<best.c-1e-9||(Math.abs(c-best.c)<1e-9&&beeName(u)<beeName(best.u)))best={u,m,c}}
+        if(!best)break;take(best.u,best.m);
+      }
+    }
+  }
+  // Floor time: each intern to the chamber they've had less of; both chambers covered when there are two or more.
+  if(P.floor.on){P.floor.who={};
+    for(const u of avail){const x=T[u];P.floor.who[u]=x.H<x.S?'H':x.S<x.H?'S':(x.lastFloor==='H'?'S':x.lastFloor==='S'?'H':(amCh[u]==='H'?'S':'H'));x[P.floor.who[u]]++}
+    const vals=Object.values(P.floor.who);
+    if(avail.length>1&&new Set(vals).size===1){const c=vals[0],o=c==='H'?'S':'H';const u=avail.slice().sort((a,b)=>(T[b][c]-T[b][o])-(T[a][c]-T[a][o]))[0];P.floor.who[u]=o}
+  }
+  // Media availability: whoever has covered it least, if one is being covered.
+  if(P.media.on||P.media.who.length){const u=avail.slice().sort((a,b)=>T[a].media-T[b].media||T[a].n-T[b].n||beeName(a).localeCompare(beeName(b)))[0];if(u)P.media.who=[u]}
+  beeDirty();route(true);toast('Rotated. Change any dropdown to adjust.');
+}
+
+// ---------- page
+const BEE_TABS=()=>beeLead()?[['plan','Plan a day'],['reports','Reports'],['mine','My assignments'],['media','Media availabilities'],['settings','Settings']]:[['mine','My assignments'],['media','Media availabilities']];
+function pageBeeline(sub){
+  if(!canBeeline())return shell('',`<div class="card"><h2>Beeline</h2><p class="desc">Beeline is for interns. Ask an admin to set your section to Executive → Intern.</p></div>`);
+  const B=beeLoad();
+  if(!B)return shell('beeline','<div class="card"><p>Loading…</p></div>');
+  if(B.error)return shell('beeline',`<div class="card"><h2>Beeline</h2><p class="desc">${esc(B.error)}</p></div>`);
+  const m=String(sub||'').match(/^(plan|reports|report|mine|settings|media)(?:-(\d{4}-\d{2}-\d{2}))?(?:-([a-z]+))?$/);
+  let view=m?m[1]:(beeLead()?'plan':'mine');const day=m&&m[2]||'';
+  if(!beeLead()&&['plan','reports','settings'].includes(view))view='mine';
+  const tab=view==='report'?'mine':view;
+  const head=`<div class="card bee-head"><div class="bee-top"><div><h2>🐝 Beeline</h2><p class="desc">${beeLead()?'Send interns where they’re needed: pick the meetings, flag what matters to the office, rotate fairly, and gather their reports for Dan and Katie.':'Your committee, floor and media assignments, and the reports you write after each one.'}</p></div></div>
+   <nav class="out-nav" aria-label="Beeline">${BEE_TABS().map(([k,l])=>`<a href="#beeline-${k}" class="${tab===k?'on':''}" ${tab===k?'aria-current="page"':''}>${l}</a>`).join('')}</nav></div>`;
+  let body='';
+  if(view==='plan')body=beePlanPage(day);
+  else if(view==='reports')body=beeReportsPage(day);
+  else if(view==='report')body=beeReportPage(day,m[3]);
+  else if(view==='settings')body=beeSettingsPage();
+  else if(view==='media')body=`<div class="card">${typeof mavHTML==='function'?mavHTML():''}</div>`;
+  else body=beeMinePage();
+  return shell('beeline',head+body);
+}
+
+// ---------- Plan a day
+function beePlanPage(day){
+  if(!day){location.replace('#beeline-plan-'+beeDefaultDay());return '<div class="card"><p>Loading…</p></div>'}
+  if(BEEDAY!==day){BEEDAY=day;BEEPLAN=null;BEEHIST=null;BL.day=undefined}
+  if(BL.day===undefined||BL.day==='loading'){if(BL.day===undefined){BL.day='loading';api('beeline?day='+day).then(j=>{BL={...BL,...j,day:j.day||null};BEEPLAN=null;route(true)}).catch(e=>{BL.day=null;toast(e.message);route(true)})}return '<div class="card"><p>Loading the day…</p></div>'}
+  if(BEEHIST===null){BEEHIST=[];api('beeline/history?day='+day).then(j=>{BEEHIST=j.days||[];route(true)}).catch(()=>{})}
+  if(!BEEPLAN)BEEPLAN=beePlanFor(day);
+  const P=BEEPLAN, ints=beeInterns(), avail=ints.filter(i=>!P.off.includes(i.username));
+  const days=beeDays(), up=days.filter(d=>d>=todayStr).slice(0,8);
+  const sent=(BL.day&&BL.day.sent)||{};const sentN=Object.keys(sent).length;
+  const mtgs=beeMeetings(day);
+  const picker=`<div class="card"><div class="bee-daybar"><div class="field"><label for="beeDayIn">Day</label><input type="date" id="beeDayIn" value="${esc(day)}"></div>
+    <div class="bee-chips">${up.length?up.map(d=>`<a href="#beeline-plan-${d}" class="chip ${d===day?'on':''}">${esc(beeDayLabel(d))}</a>`).join(''):`<span class="small muted">No committee meetings are on the ${esc(sessName(UI.session))} calendar after today.${days.length?' To practice, pick a past day:':''}</span>${days.length?`<select id="beeDayPick" aria-label="Past meeting days"><option value="">Pick a day…</option>${days.slice().reverse().map(d=>`<option value="${d}" ${d===day?'selected':''}>${esc(beeDayLabel(d))}, ${d.slice(0,4)}</option>`).join('')}</select>`:''}`}</div></div>
+   <div class="bee-status"><span><b>${esc(beeDayLabel(day))}</b> · ${plural(mtgs.length,'committee meeting')} · ${P.mtgs.filter(m=>m.cover).length} covered</span>
+    <span class="small muted" id="beeState">${esc(BEESTATE||(BL.day?`Saved by ${pn(BL.day.by)} ${fmtAP(new Date(BL.day.at))}`:'Not saved yet'))}</span>
+    ${sentN?`<span class="pill pass">${ic('check')}Sent to ${plural(sentN,'intern')}</span>`:''}</div>
+   <div class="bee-actions"><button class="btn primary" id="beeRotate">${ic('repeat')}Auto-rotate</button><label class="check sm"><input type="checkbox" id="beeDouble" checked><span>Double up when there are more interns than meetings</span></label>
+    <span style="flex:1"></span><button class="btn" id="beeSave">Save</button><button class="btn primary" id="beeSend">${ic('mail')}${sentN?'Send again':'Send assignments'}</button></div>
+   ${ints.length?`<div class="bee-ints"><span class="flabel">Interns in today</span>${ints.map(i=>`<label class="chip ${P.off.includes(i.username)?'':'on'}"><input type="checkbox" data-beein="${esc(i.username)}" ${P.off.includes(i.username)?'':'checked'}> ${esc(i.name)}${i.lead?' <span class="tiny">(lead)</span>':''}${i.email?'':' <span class="tiny" title="No email on this account, so the assignment email can’t go out">⚠ no email</span>'}</label>`).join('')}</div>`
+     :`<p class="small rev-banner">${ic('user')} No interns are registered yet. Accounts with the section <b>Executive → Intern</b> show up here.</p>`}</div>`;
+  const slot=s=>{const list=P.mtgs.filter(m=>m.slot===s);
+    return `<div class="card"><h2>${s==='am'?'☀️ Morning committees':'🌇 Afternoon committees'}</h2>${list.length?`<p class="desc">Check <b>Send an intern</b> on the meetings worth covering (meetings with a ⚑ start out checked). Click a ⚑ to add or remove a flag.</p>${list.map(m=>beeMtgCard(m,avail)).join('')}`:'<p class="empty">No committee meetings.</p>'}</div>`};
+  const fl=P.floor;
+  const floor=`<div class="card"><h2>🏛️ Floor time</h2><div class="bee-floorbar"><label class="check"><input type="checkbox" id="beeFloorOn" ${fl.on?'checked':''}><span>Send interns to floor time</span></label>
+    <div class="field"><label for="beeFloorT">Time</label><input id="beeFloorT" value="${esc(fl.time)}" placeholder="11:00 a.m." style="width:120px"></div>
+    <div class="field"><label for="beeFloorW">When</label><select id="beeFloorW">${[['before','Before the committees'],['between','Between morning and afternoon'],['after','After the committees']].map(([v,l])=>`<option value="${v}" ${fl.when===v?'selected':''}>${l}</option>`).join('')}</select></div></div>
+    ${fl.on?`<div class="bee-floor">${avail.map(i=>`<div class="bee-frow"><span>${esc(i.name)}</span><span class="seg">${['H','S',''].map(c=>`<label><input type="radio" name="bf-${esc(i.username)}" data-beefl="${esc(i.username)}" value="${c}" ${(fl.who[i.username]||'')===c?'checked':''}>${c?BEE_CH[c]:'None'}</label>`).join('')}</span></div>`).join('')||'<p class="small muted">No interns in today.</p>'}</div>`:''}</div>`;
+  const md=P.media;
+  const media=`<div class="card"><h2>🎤 Media availability</h2><p class="desc">The House and Senate leaders’ media availabilities stream on Facebook. Whoever covers one writes a report from its summary on the <a href="#beeline-media">Media availabilities</a> page, and the bills that come up get a line on their bill pages.</p>
+   <div class="bee-floorbar"><label class="check"><input type="checkbox" id="beeMediaOn" ${md.on||md.who.length?'checked':''}><span>Assign someone</span></label>
+    ${md.on||md.who.length?`<div class="field"><label for="beeMediaWho">Intern</label><select id="beeMediaWho"><option value="">— nobody —</option>${avail.map(i=>`<option value="${esc(i.username)}" ${md.who.includes(i.username)?'selected':''}>${esc(i.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="beeMediaT">Time</label><input id="beeMediaT" value="${esc(md.time)}" placeholder="e.g. 12:15 p.m." style="width:130px"></div>
+    <div class="field grow"><label for="beeMediaN">Note</label><input id="beeMediaN" value="${esc(md.note)}" placeholder="House, Senate or both; anything to listen for"></div>`:''}</div></div>`;
+  const note=`<div class="card"><h2>Note to the interns</h2><textarea id="beeNote" placeholder="Optional: shows at the top of everyone’s email (dress code, a hearing to watch closely, where to meet…)">${esc(P.note)}</textarea></div>`;
+  return picker+beeWhoTable(avail,sent)+slot('am')+floor+slot('pm')+media+note+beeFairness(ints);
+}
+function beeMtgCard(m,avail){
+  const src=beeSrc(m.id);const items=src?beeItems(src,m):[];const nf=items.filter(x=>x.on).length;
+  const sel=(u,i)=>`<select data-beewho="${esc(m.id)}" data-i="${i}" aria-label="Intern for ${esc(m.committee)}"><option value="">— nobody —</option>${avail.map(x=>`<option value="${esc(x.username)}" ${u===x.username?'selected':''}>${esc(x.name)}${beeBusy(x.username,m)?' (already assigned)':''}</option>`).join('')}${u&&!avail.some(x=>x.username===u)?`<option value="${esc(u)}" selected>${esc(beeName(u))}</option>`:''}</select>`;
+  return `<div class="bee-mtg ${m.cover?'on':''}"><div class="bee-mh"><label class="check"><input type="checkbox" data-beecov="${esc(m.id)}" ${m.cover?'checked':''}><span>Send an intern</span></label>
+     <div class="bee-mt"><b>${esc(m.time)} · ${esc(m.committee)}</b> ${beeChPill(m.chamber)} ${nf?`<span class="pill warn">⚑ ${nf}</span>`:''}${m.gone?' <span class="pill muted">No longer on the calendar</span>':''}
+      <div class="small muted">${m.place?'📍 '+esc(m.place)+' · ':''}${plural(m.items||items.length,'item')} on the agenda${m.url?` · <a href="${esc(m.url)}" target="_blank" rel="noopener">Agenda</a>`:''}</div></div>
+     ${m.cover?`<div class="bee-who">${(m.who.length?m.who:['']).map(sel).join('')}${m.who.length?`<button type="button" class="linkbtn tiny" data-beeadd="${esc(m.id)}">+ another</button>`:''}</div>`:''}</div>
+    ${items.length?`<details class="bee-ag" ${m.cover?'open':''}><summary class="small">Agenda items${nf?` (${nf} flagged)`:''}</summary><div class="bee-items">${items.map(x=>`<div class="bee-it ${x.on?'flag':''}"><button type="button" class="bee-flag" data-beeflag="${esc(m.id)}|${esc(x.b.key)}" aria-pressed="${x.on}" title="${x.on?'Remove the flag':'Flag this for the office'}">⚑</button>
+      <div><a class="billnum" href="${billHref(x.b)}">${esc(billLabel(x.b))}</a> <span class="serif">${esc(x.b.title)}</span> <span class="tiny muted">${esc((x.b.sponsor||'').replace(/^(Rep|Sen)\.\s*/,''))}</span>${x.why.length?`<div class="tiny bee-why">${esc(x.why.join(' · '))}${x.on?'':' (flag removed)'}</div>`:''}</div></div>`).join('')}</div></details>`:''}</div>`;
+}
+const beeBusy=(u,m)=>BEEPLAN.mtgs.some(o=>o!==m&&o.cover&&o.slot===m.slot&&o.who.includes(u));
+function beeWhoTable(avail,sent){
+  if(!avail.length)return '';
+  const P=BEEPLAN;
+  const cell=(u,s)=>P.mtgs.filter(m=>m.cover&&m.slot===s&&m.who.includes(u)).map(m=>`${esc(m.committee.replace(/ Committee$/,''))} ${beeChPill(m.chamber)}`).join('<br>')||'<span class="muted">—</span>';
+  return `<div class="card"><h2>Who goes where</h2><div class="tablewrap" style="border:0"><table class="compact bee-who-t"><thead><tr><th>Intern</th><th>Morning</th><th>Floor</th><th>Afternoon</th><th>Media</th><th>Email</th></tr></thead><tbody>
+   ${avail.map(i=>`<tr><td><b>${esc(i.name)}</b></td><td>${cell(i.username,'am')}</td><td>${P.floor.on&&P.floor.who[i.username]?beeChPill(P.floor.who[i.username]):'<span class="muted">—</span>'}</td><td>${cell(i.username,'pm')}</td><td>${P.media.who.includes(i.username)?ic('mic'):''}</td>
+    <td class="small">${sent[i.username]?`${ic('check')}Sent ${fmtAP(new Date(sent[i.username]))} <button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Resend</button>`:`<button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Send just this one</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+function beeFairness(ints){
+  if(!ints.length||!BEEHIST)return '';
+  const {T,t}=beeTally(BEEHIST,BEEPLAN);ints.forEach(i=>t(i.username));
+  for(const [u,c] of Object.entries(BEEPLAN.floor.on?BEEPLAN.floor.who:{}))if(T[u])T[u][c]++;
+  return `<div class="card"><details><summary><b>Rotation so far</b> <span class="small muted">· earlier saved days plus this one</span></summary><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Intern</th><th>House</th><th>Senate</th><th>Committee meetings</th><th>Different committees</th><th>Media</th></tr></thead><tbody>
+   ${ints.map(i=>{const x=T[i.username];const d=Math.abs(x.H-x.S);return `<tr><td>${esc(i.name)}</td><td>${x.H}</td><td>${x.S}${d>1?` <span class="pill warn" title="House and Senate time are ${d} apart">±${d}</span>`:''}</td><td>${x.n}</td><td>${Object.keys(x.comm).length}</td><td>${x.media}</td></tr>`}).join('')}</tbody></table></div>
+   <p class="tiny muted">House and Senate count committee meetings and floor time. Auto-rotate favors committees an intern hasn’t covered and the chamber they’ve had less of.</p></details></div>`;
+}
+
+// ---------- My assignments (interns, and the lead if she's going too)
+let BEEMINEAT=0;
+function beeMinePage(){
+  if(Date.now()-BEEMINEAT>60000){BEEMINEAT=Date.now();api('beeline').then(j=>{const ch=JSON.stringify(j.mine)!==JSON.stringify(BL.mine);BL.mine=j.mine;if(ch){BEEREP={};route(true)}}).catch(()=>{})}
+  const mine=(BL.mine||[]).slice().sort((a,b)=>a.day<b.day?1:-1);
+  if(!mine.length)return `<div class="card"><h2>My assignments</h2><p class="empty">Nothing yet. When the lead intern sends tomorrow’s assignments, they show up here and in your email.</p></div>`;
+  const up=mine.filter(d=>d.day>=todayStr).reverse(), past=mine.filter(d=>d.day<todayStr);
+  for(const d of mine)if(!BEEREP[d.day]){BEEREP[d.day]={loading:1};api('beeline/reports?day='+d.day).then(j=>{BEEREP[d.day]=j;route(true)}).catch(()=>{BEEREP[d.day]={reports:[]}})}
+  const dayCard=d=>{const reps=(BEEREP[d.day]&&BEEREP[d.day].reports)||[];
+    return `<div class="card"><h2>${d.day===todayStr?'Today · ':''}${esc(beeDayLabel(d.day))}</h2>${d.note?`<p class="small rev-banner" style="white-space:pre-wrap">${esc(d.note)}</p>`:''}
+     ${d.sched.map(x=>{const r=reps.find(r=>r.slot===x.slot);
+       return `<div class="bee-mtg on bee-${x.kind}"><div class="bee-mh"><div class="bee-mt"><b>${esc(x.time||'')}${x.time?' · ':''}${esc(x.committee)}</b> ${x.chamber?beeChPill(x.chamber):''}
+         <div class="small muted">${x.place?'📍 '+esc(x.place):''}${x.url?` · <a href="${esc(x.url)}" target="_blank" rel="noopener">Agenda</a>`:''}${x.partners&&x.partners.length?` · with ${esc(x.partners.map(beeName).join(', '))}`:''}</div>
+         ${x.note?`<div class="small">${esc(x.note)}</div>`:''}</div>
+         <a class="btn ${r&&r.status==='submitted'?'':'primary'}" href="#beeline-report-${d.day}-${x.slot}">${r?r.status==='submitted'?`${ic('check')}Report sent · edit`:'Finish report':'Write report'}</a></div>
+        ${(x.fx||[]).length?`<div class="bee-items">${x.fx.map(f=>{const b=BYKEY[f.key];return `<div class="bee-it flag"><span class="bee-flag" aria-hidden="true">⚑</span><div>${b?`<a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a>`:esc(shortNum(f.num))} <span class="serif">${esc(f.title)}</span>${f.why?`<div class="tiny bee-why">${esc(f.why)}</div>`:''}</div></div>`}).join('')}</div>`:''}</div>`}).join('')}</div>`};
+  return (up.length?up.map(dayCard).join(''):'<div class="card"><p class="empty">No upcoming assignments.</p></div>')+(past.length?`<h3 class="learn-sec">Earlier</h3>${past.map(dayCard).join('')}`:'');
+}
+
+// ---------- the report: filled in from the agenda, the actions, the transcript and the media availability
+function beeSchedItem(day,slot){const d=(BL.mine||[]).find(x=>x.day===day);return d?d.sched.find(x=>x.slot===slot):null}
+const beeCut=(s,n=260)=>{s=String(s||'').replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n).replace(/\s+\S*$/,'')+'…':s};
+async function beeTxLines(b,t){try{const c=await loadTx(b.session,b.txc);return ((c[b.num]||{})[t.key])||[]}catch{return []}}
+async function beeAutofill(day,x){
+  if(x.kind==='media')return beeMediaAutofill(day,x);
+  const items=[];let over='';
+  if(x.kind==='committee'){
+    const src=meetings(UI.session).find(m=>m.d&&ymd(m.d)===day&&m.committee===x.committee);
+    const bills=src?src.bills.slice().sort((a,c)=>a.num.localeCompare(c.num)):[];
+    const flagged=new Set((x.fx||[]).map(f=>f.key));const outs=[];
+    for(const b of bills){const parts=[];
+      if(b.description)parts.push(`What it does: ${b.description}`);
+      parts.push(`Sponsor: ${(b.sponsor||'').replace(/^(Rep|Sen)\.\s*/,'')}.`);
+      const acts=b.hist.filter(h=>(h[0]||'').slice(0,10)===day&&/^(House|Senate) Comm\b/i.test(h[1]||''));
+      if(acts.length){parts.push(`Committee action: ${acts.map(h=>h[1]+(h[3]?` (${h[3]})`:'')).join('; ')}.`);outs.push(`${shortNum(b.num)}: ${acts[acts.length-1][1].replace(/^(House|Senate) Comm - /,'')}${acts[acts.length-1][3]?' '+acts[acts.length-1][3]:''}`)}
+      const t=(b.tx||[]).find(t=>t.kind==='committee'&&(t.date||'').slice(0,10)===day&&t.label===x.committee);
+      if(t){const n=(t.notes||[]).map(z=>z[2]).filter(Boolean);if(n.length)parts.push(`From the minutes: ${n.join(' ')}`);
+        if((t.ag||[]).length)parts.push(`The AG’s office came up: “${beeCut(t.ag[0][1],220)}” (${clock(t.ag[0][0])} in the video).`);
+        else{const lines=await beeTxLines(b,t);const ag=lines.find(l=>{AG_JS.lastIndex=0;return AG_JS.test(l[1])});AG_JS.lastIndex=0;if(ag)parts.push(`The AG’s office came up: “${beeCut(ag[1],220)}” (${clock(ag[0])}).`)}
+        if(t.video)parts.push(`Video from ${clock(t.t0)}: ${vAt(t,t.t0)}`)}
+      else parts.push('Transcript not posted yet. It usually appears after the evening data update; press “Refresh from the agenda and transcript” then.');
+      items.push({key:b.key,num:b.num,title:b.title,flag:flagged.has(b.key),auto:parts.join('\n'),ok:false,note:''});
+    }
+    over=`${x.committee} met ${beeDayLabel(day)} at ${x.time}${x.place?' in '+x.place:''}. ${plural(bills.length,'item')} on the agenda${flagged.size?`, ${flagged.size} flagged for the office`:''}.${outs.length?' Outcomes: '+outs.join('; ')+'.':''}`;
+  } else if(x.kind==='floor'){
+    const ch=x.chamber==='H'?'House':'Senate';
+    const bills=(BILLS[UI.session]||[]).filter(b=>b.hist.some(h=>(h[0]||'').slice(0,10)===day&&(h[1]||'').startsWith(ch+'/')&&/reading|passed|fail|circled|concur|amend|substitut|motion/i.test(h[1]||'')));
+    for(const b of bills){const acts=b.hist.filter(h=>(h[0]||'').slice(0,10)===day&&(h[1]||'').startsWith(ch+'/'));const parts=[`Floor action: ${acts.map(h=>h[1].replace(ch+'/ ','')+(h[3]?` (${h[3]})`:'')).join('; ')}.`];
+      if(b.description)parts.push(`What it does: ${b.description}`);
+      const t=(b.tx||[]).find(t=>t.kind==='floor'&&(t.date||'').slice(0,10)===day&&(t.label||'').startsWith(ch));
+      if(t){if((t.ag||[]).length)parts.push(`The AG’s office came up: “${beeCut(t.ag[0][1],220)}”.`);if(t.video)parts.push(`Video from ${clock(t.t0)}: ${vAt(t,t.t0)}`)}
+      items.push({key:b.key,num:b.num,title:b.title,flag:beeAuto(b).length>0,auto:parts.join('\n'),ok:false,note:''})}
+    items.sort((a,c)=>(c.flag-a.flag)||a.num.localeCompare(c.num));
+    over=`${ch} floor time, ${beeDayLabel(day)}. ${bills.length?`${plural(bills.length,'bill')} came up on the floor${items.filter(i=>i.flag).length?`, ${items.filter(i=>i.flag).length} the office is tracking`:''}.`:'No floor actions are in the data yet; they appear with the next data update.'}`;
+  }
+  items.sort((a,c)=>(c.flag-a.flag));
+  return {overview:over,items};
+}
+// What legislators said about each bill at a media availability: the transcript lines that name the bill.
+// Indexed once per load of the media availabilities, so bill tables stay fast.
+const MAV_RE=/\b(H\.?\s?J\.?\s?R|S\.?\s?J\.?\s?R|H\.?\s?C\.?\s?R|S\.?\s?C\.?\s?R|H\.?\s?B|S\.?\s?B|H\.?\s?R|S\.?\s?R|(?:House|Senate)\s+(?:Joint\s+|Concurrent\s+)?(?:Bill|Resolution))\.?\s*(?:No\.?\s*|number\s+)?(\d{1,4})\b/gi;
+const mavPrefix=p=>{p=p.replace(/[\s.]/g,'').toUpperCase();if(/^[A-Z]{2,3}$/.test(p))return p;
+  return (p.startsWith('HOUSE')?'H':'S')+(p.includes('JOINT')?'J':p.includes('CONCURRENT')?'C':'')+(p.endsWith('BILL')?'B':'R')};
+const mavNum=(pre,n)=>pre+String(n).padStart(4,'0');
+let MAVIDX={src:null,m:{}};
+function mavIndex(){
+  const V=typeof loadMAV==='function'?loadMAV():null;if(!V||!V.items)return {};
+  if(MAVIDX.src===V)return MAVIDX.m;const m={};
+  for(const x of V.items){const yr=x.date?String(x.date).slice(0,4):'';const seen={};
+    const add=(num,hit)=>{const k=yr+'/'+num;const e=seen[k]||(seen[k]={x,hits:[]});if(!m[k])m[k]=[];if(!m[k].includes(e))m[k].push(e);if(hit&&e.hits.length<3)e.hits.push(hit)};
+    const tr=x.transcript||[];
+    for(let i=0;i<tr.length;i++){MAV_RE.lastIndex=0;let r;const got=new Set();while((r=MAV_RE.exec(tr[i][1]||''))){const num=mavNum(mavPrefix(r[1]),r[2]);if(got.has(num))continue;got.add(num);
+      const t=tr[i][0];const q=(x.quotes||[]).filter(q=>Math.abs((q.t||0)-t)<=60).sort((a,c)=>Math.abs(a.t-t)-Math.abs(c.t-t))[0];
+      add(num,{t,who:q&&q.who&&q.who!=='Unclear'?q.who:'',text:beeCut(tr[i][1]+' '+((tr[i+1]||[])[1]||''),240)})}}
+    for(const n of (x.bills||[])){const r=String(n).replace(/[\s.]/g,'').toUpperCase().match(/^([A-Z]+)(\d+)$/);if(r)add(mavNum(r[1],r[2]),null)}}
+  MAVIDX={src:V,m};return m;
+}
+function mavMentions(b){if(!b||b.file)return [];return mavIndex()[b.session.slice(0,4)+'/'+b.num]||[]}
+async function beeMediaAutofill(day){
+  const V=typeof loadMAV==='function'?loadMAV():null;
+  const list=(V&&V.items||[]).filter(x=>x.date&&ymd(new Date(x.date))===day);
+  if(!list.length)return {overview:`No media availability for ${beeDayLabel(day)} has been analyzed yet. Recordings are picked up from Facebook about every 30 minutes on session weekdays, or an admin can paste the link on the Media availabilities page. Press “Refresh” once it’s there.`,items:[],mref:''};
+  const items=[];
+  for(const x of list){
+    for(const n of (x.bills||[])){const num=String(n).replace(/[\s.]/g,'').toUpperCase().replace(/^([A-Z]+)(\d+)$/,(m,a,d)=>a+d.padStart(4,'0'));const b=BYKEY[`${UI.session}/${num}`];
+      const mm=(mavIndex()[day.slice(0,4)+'/'+num]||[]).find(z=>z.x===x);
+      items.push({key:b?b.key:'',num,title:b?b.title:String(n),flag:b?beeAuto(b).length>0:false,auto:[(mm&&mm.hits.length?mm.hits.map(h=>`${clock(h.t)}${h.who?' '+h.who:''}: “${h.text}”`).join('\n'):'Named in the summary; no transcript line found.'),`Watch: ${x.url}`].join('\n'),ok:false,note:''})}}
+  const over=list.map(x=>`${x.label}${x.mins?` (${x.mins} min)`:''}: ${x.summary||''}${(x.topics||[]).length?`\nTopics: ${x.topics.join(', ')}`:''}${(x.quotes||[]).length?`\nNotable: ${x.quotes.slice(0,4).map(q=>`${q.who&&q.who!=='Unclear'?q.who+': ':''}“${beeCut(q.text,140)}”`).join(' ')}`:''}`).join('\n\n');
+  return {overview:over,items:items.sort((a,c)=>c.flag-a.flag),mref:list[0].url};
+}
+function beeReportPage(day,slot){
+  const x=beeSchedItem(day,slot);
+  if(!x)return `<div class="card"><h2>Report</h2><p class="empty">That assignment isn’t in your list. <a href="#beeline-mine">Back to your assignments</a></p></div>`;
+  if(x.kind==='media'&&typeof loadMAV==='function'&&!loadMAV())return '<div class="card"><p>Loading the media availabilities…</p></div>';
+  const key=day+'|'+slot;
+  if(!BEEREP[day]||BEEREP[day].loading){if(!BEEREP[day]){BEEREP[day]={loading:1};api('beeline/reports?day='+day).then(j=>{BEEREP[day]=j;route(true)}).catch(()=>{BEEREP[day]={reports:[]};route(true)})}return '<div class="card"><p>Loading…</p></div>'}
+  if(!BEEREPORT||BEEREPORT.key!==key){
+    const saved=(BEEREP[day].reports||[]).find(r=>r.slot===slot);
+    if(saved){BEEREPORT={key,day,slot,status:saved.status,data:saved.data,at:saved.updated_at}}
+    else{BEEREPORT={key,day,slot,status:'new',data:null,loading:1};
+      beeAutofill(day,x).then(a=>{BEEREPORT.data={kind:x.kind,ref:{committee:x.committee,chamber:x.chamber||'',time:x.time||'',place:x.place||'',url:x.url||a.mref||'',mtg:x.id||''},overview:a.overview,overviewOk:false,items:a.items,notes:'',follow:''};BEEREPORT.loading=0;route(true)})}
+  }
+  const R=BEEREPORT;if(R.loading||!R.data)return '<div class="card"><p>Filling in your report from the agenda and transcript…</p></div>';
+  const d=R.data;const left=d.items.filter(i=>!i.ok).length+(d.overview&&!d.overviewOk?1:0);
+  return `<div class="card"><p class="small"><a href="#beeline-mine">← My assignments</a></p><h2>${esc(d.ref.committee)} <span class="small muted">· ${esc(beeDayLabel(day))}</span></h2>
+    <p class="small muted">${esc([d.ref.time,d.ref.place].filter(Boolean).join(' · '))}${d.ref.url?` · <a href="${esc(d.ref.url)}" target="_blank" rel="noopener">${d.kind==='media'?'Watch':'Agenda'}</a>`:''} · ${R.status==='submitted'?`<span class="pill pass">${ic('check')}Sent to the lead intern</span>`:R.status==='draft'?'Draft saved':'Not saved yet'}</p>
+    <p class="desc">This is filled in from ${d.kind==='media'?'the media availability’s summary and transcript':'the agenda, the committee’s actions and the transcript'}. Fix anything that’s wrong, check off each part, and add what only you saw: tone, testimony, side conversations, anything the office should know.</p>
+    <div class="bee-actions"><button class="btn" id="beeRefill">${ic('repeat')}Refresh from the ${d.kind==='media'?'media availability':'agenda and transcript'}</button></div></div>
+   ${d.overview?`<div class="card"><div class="bee-sec ${d.overviewOk?'ok':''}" style="border-top:0;padding-top:0"><div class="bee-sech"><h3>Overview</h3><label class="check"><input type="checkbox" data-beeok="ov" ${d.overviewOk?'checked':''}><span>Checked</span></label></div><textarea data-beef="overview" rows="${Math.min(12,3+Math.ceil(d.overview.length/110))}">${esc(d.overview)}</textarea></div></div>`:''}
+   ${d.items.length?`<div class="card"><h3>${d.kind==='media'?'Bills that came up':d.kind==='floor'?'Bills on the floor':'Agenda items'}</h3>${d.items.map((it,i)=>{const b=it.key&&BYKEY[it.key];return `<div class="bee-sec ${it.ok?'ok':''} ${it.flag?'flag':''}"><div class="bee-sech"><div>${it.flag?'<span class="bee-flag on" aria-label="Flagged">⚑</span> ':''}${b?`<a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a>`:`<b>${esc(shortNum(it.num))}</b>`} <span class="serif">${esc(it.title)}</span></div><label class="check"><input type="checkbox" data-beeok="${i}" ${it.ok?'checked':''}><span>Checked</span></label></div>
+      <textarea data-beef="auto" data-i="${i}" rows="${Math.min(10,2+Math.ceil(it.auto.length/110))}">${esc(it.auto)}</textarea>
+      <textarea data-beef="note" data-i="${i}" rows="2" placeholder="Your notes on ${esc(shortNum(it.num)||'this')} (optional)">${esc(it.note)}</textarea></div>`}).join('')}</div>`:''}
+   <div class="card"><div class="field"><label for="beeNotes">Your notes${d.kind==='committee'?' on the meeting':d.kind==='floor'?' on floor time':''}</label><textarea id="beeNotes" data-beef="notes" rows="4" placeholder="Who testified, how the committee leaned, questions members asked, anything said about the AG’s office…">${esc(d.notes)}</textarea></div>
+    <div class="field"><label for="beeFollow">Anything the office should follow up on?</label><textarea id="beeFollow" data-beef="follow" rows="2" placeholder="Optional">${esc(d.follow)}</textarea></div>
+    <div class="bee-actions"><button class="btn" id="beeRepSave">Save draft</button><button class="btn primary" id="beeRepSend" ${left?'aria-disabled="true"':''}>${ic('mail')}${R.status==='submitted'?'Send the update':'Send to the lead intern'}</button>${left?`<span class="small muted">${plural(left,'part')} left to check</span>`:''}</div></div>`;
+}
+async function beeRepSave(submit,quiet){const R=BEEREPORT;if(!R||!R.data)return;R.dirty=0;
+  try{const j=await api('beeline/report',{day:R.day,slot:R.slot,title:R.data.ref.committee,data:R.data,status:submit?'submitted':'draft'});R.status=j.report.status;
+    const L=BEEREP[R.day]&&BEEREP[R.day].reports;if(L){const i=L.findIndex(r=>r.slot===R.slot);if(i>=0)L[i]=j.report;else L.push(j.report)}
+    if(!quiet){toast(submit?'Sent to the lead intern':'Draft saved');route(true)}}catch(e){toast(e.message)}}
+
+// ---------- Reports (the lead intern)
+function beeReportsPage(day){
+  if(!day){location.replace('#beeline-reports-'+(BEEDAY&&BEEDAY<=todayStr?BEEDAY:todayStr));return '<div class="card"><p>Loading…</p></div>'}
+  if(!BEEREP[day]||BEEREP[day].loading){if(!BEEREP[day]){BEEREP[day]={loading:1};api('beeline/reports?day='+day).then(j=>{BEEREP[day]=j;route(true)}).catch(e=>{BEEREP[day]={reports:[],error:e.message};route(true)})}return '<div class="card"><p>Loading…</p></div>'}
+  const R=BEEREP[day];
+  if(R.plan===undefined){R.plan=null;api('beeline?day='+day).then(j=>{R.plan=j.day?j.day.plan:false;if(j.cfg)BL.cfg=j.cfg;route(true)}).catch(()=>{R.plan=false})}
+  const reps=R.reports||[],names=R.names||{},plan=R.plan||null;
+  const who=u=>names[u]||beeName(u);
+  const exp=[];if(plan){for(const i of beeInterns()){for(const m of plan.mtgs)if(m.cover&&m.who.includes(i.username))exp.push({u:i.username,slot:m.slot,t:m.committee});
+    if(plan.floor.on&&plan.floor.who[i.username])exp.push({u:i.username,slot:'floor',t:BEE_CH[plan.floor.who[i.username]]+' floor time'});if((plan.media.who||[]).includes(i.username))exp.push({u:i.username,slot:'media',t:'Media availability'})}}
+  const sub=reps.filter(r=>r.status==='submitted');const cfg=BL.cfg||{};const dl=R.delivered||{};
+  const status=exp.length?`<div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Intern</th><th>Assignment</th><th>Report</th></tr></thead><tbody>${exp.map(e=>{const r=reps.find(r=>r.username===e.u&&r.slot===e.slot);return `<tr><td>${esc(who(e.u))}</td><td>${e.slot==='media'?'Media availability':`${esc(BEE_SLOTN[e.slot])}: ${esc(e.t)}`}</td><td>${r?r.status==='submitted'?`<span class="pill pass">${ic('check')}In ${fmtAP(new Date(r.submitted_at))}</span>`:'<span class="pill muted">Draft</span>':'<span class="muted">Not started</span>'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="small muted">No plan was sent for this day, so there’s no list of expected reports. Any report an intern sends in still shows below.</p>';
+  const one=r=>{const d=r.data;return `<div class="bee-rep"><div class="bee-reph"><div><b>${esc(d.ref.committee||r.title)}</b> ${d.ref.chamber&&BEE_CH[d.ref.chamber]?beeChPill(d.ref.chamber):''}<div class="small muted">By <b>${esc(who(r.username))}</b> · ${r.status==='submitted'?'sent in '+fmtAP(new Date(r.submitted_at)):'draft, not sent in yet'}${d.ref.url?` · <a href="${esc(d.ref.url)}" target="_blank" rel="noopener">${d.kind==='media'?'Watch':'Agenda'}</a>`:''}</div></div></div>
+    ${d.overview?`<p class="bee-pre">${esc(d.overview)}</p>`:''}
+    ${d.items.length?`<div class="bee-items">${d.items.map(it=>{const b=it.key&&BYKEY[it.key];return `<div class="bee-it ${it.flag?'flag':''}">${it.flag?'<span class="bee-flag on" aria-hidden="true">⚑</span>':'<span class="bee-flag" aria-hidden="true"></span>'}<div>${b?`<a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a>`:`<b>${esc(shortNum(it.num))}</b>`} <span class="serif">${esc(it.title)}</span><div class="small bee-pre">${esc(it.auto)}</div>${it.note?`<div class="small bee-inote"><b>${esc(who(r.username).split(' ')[0])}:</b> ${esc(it.note)}</div>`:''}</div></div>`}).join('')}</div>`:''}
+    ${d.notes?`<p class="small"><b>Notes:</b> ${esc(d.notes)}</p>`:''}${d.follow?`<p class="small" style="color:var(--red)"><b>Follow up:</b> ${esc(d.follow)}</p>`:''}</div>`};
+  const order={am:0,floor:1,pm:2,media:3,extra:4};
+  return `<div class="card"><div class="bee-daybar"><div class="field"><label for="beeRepDay">Day</label><input type="date" id="beeRepDay" value="${esc(day)}"></div><button class="btn" id="beeRepRefresh">${ic('repeat')}Refresh</button><span class="small muted">${plural(sub.length,'report')} in${reps.length>sub.length?`, ${reps.length-sub.length} still drafts`:''}. Checks for new ones every minute while this page is open.</span></div>${status}</div>
+   <div class="card"><h2>Send to Dan and Katie</h2>${dl.at?`<p class="small"><span class="pill pass">${ic('check')}Sent</span> ${fmtAP(new Date(dl.at))} by ${esc(pn(dl.by))} to ${esc((dl.to||[]).join(', '))} (${plural(dl.count||0,'report')})</p>`:''}
+    ${(cfg.recipients||[]).length?`<div class="daypick">${cfg.recipients.map((r,i)=>`<label><input type="checkbox" data-beeto="${esc(r.email)}" checked>${esc(r.name||r.email)}</label>`).join('')}</div>`:`<p class="small rev-banner">Add Dan’s and Katie’s emails under <a href="#beeline-settings">Settings</a> first.</p>`}
+    <div class="field"><label for="beeDelNote">Note at the top (optional)</label><textarea id="beeDelNote" rows="2" placeholder="Anything you want to call out"></textarea></div>
+    <div class="bee-actions"><button class="btn" id="beePreview">Preview the email</button><button class="btn primary" id="beeDeliver" ${sub.length?'':'disabled'}>${ic('mail')}Send ${plural(sub.length,'report')}</button></div><div id="beePrevBox"></div></div>
+   <div class="card"><h2>The reports</h2>${reps.length?reps.slice().sort((a,b)=>order[a.slot]-order[b.slot]).map(one).join(''):'<p class="empty">No reports yet. They appear here as interns send them in.</p>'}</div>`;
+}
+
+// ---------- Settings
+function beeSettingsPage(){
+  const c=BL.cfg||{};const rs=(c.recipients||[]).length?c.recipients:[{name:'Dan',email:''},{name:'Katie',email:''}];
+  return `<div class="card"><h2>Who gets the compiled reports</h2><p class="desc">The lead intern sends each day’s reports to these people from the Reports page.</p>
+   <div id="beeRcpts">${rs.map(r=>`<div class="grid2 bee-rrow" style="gap:10px;margin-bottom:8px"><input data-rn value="${esc(r.name)}" placeholder="Name" aria-label="Name"><input data-re type="email" value="${esc(r.email)}" placeholder="name@agutah.gov" aria-label="Email"></div>`).join('')}</div>
+   <p><button type="button" class="linkbtn" id="beeAddR">+ Add someone</button></p></div>
+   <div class="card"><h2>Floor time defaults</h2><div class="grid2" style="gap:12px"><div class="field"><label for="beeCfT">Usual floor time</label><input id="beeCfT" value="${esc(c.floorTime||'')}" placeholder="11:00 a.m."></div>
+    <div class="field"><label for="beeCfW">Usually</label><select id="beeCfW">${[['before','Before the committees'],['between','Between morning and afternoon'],['after','After the committees']].map(([v,l])=>`<option value="${v}" ${c.floorWhen===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="field"><label for="beeCfH">Where interns watch the House</label><input id="beeCfH" value="${esc((c.rooms||{}).H||'')}"></div><div class="field"><label for="beeCfS">Where interns watch the Senate</label><input id="beeCfS" value="${esc((c.rooms||{}).S||'')}"></div></div>
+    <p><button class="btn primary" id="beeCfSave">Save settings</button></p></div>`;
+}
+
+// ---------- events
+function beeBind(){
+  if(!location.hash.startsWith('#beeline'))return;
+  const go=d=>{if(/^\d{4}-\d{2}-\d{2}$/.test(d))location.hash='#beeline-plan-'+d};
+  on('beeDayIn','onchange',e=>go(e.target.value));on('beeDayPick','onchange',e=>go(e.target.value));
+  on('beeRotate','onclick',()=>{const n=BEEPLAN.mtgs.filter(m=>m.cover&&m.who.length&&!m.gone).length;if(n&&!confirm('Auto-rotate replaces the interns you’ve picked for this day. Go ahead?'))return;beeRotate()});
+  on('beeSave','onclick',()=>beeSaveNow().then(()=>toast(BEESTATE)));
+  const send=async only=>{await beeSaveNow();
+    const ints=beeInterns().filter(i=>!only||i.username===only);const p=BEEPLAN;const has=u=>p.mtgs.some(m=>m.cover&&m.who.includes(u))||(p.floor.on&&p.floor.who[u])||p.media.who.includes(u);
+    const go2=ints.filter(i=>has(i.username));if(!go2.length){toast('Nobody has an assignment yet.');return}
+    const unc=p.mtgs.filter(m=>m.cover&&!m.who.length&&!m.gone);
+    if(!confirm(`Email ${go2.map(i=>i.name).join(', ')} their assignments for ${beeDayLabel(BEEDAY)}?${unc.length?`\n\n${plural(unc.length,'covered meeting')} still ha${unc.length===1?'s':'ve'} nobody: ${unc.map(m=>m.committee).join(', ')}.`:''}`))return;
+    try{const j=await api('beeline/send',{day:BEEDAY,plan:beeForSave(),only:only?[only]:null});BL.day=j.day;BEEMINEAT=0;const bad=j.results.filter(r=>r.error&&!/^Resend/.test(r.error));
+      toast(`Sent to ${plural(j.results.filter(r=>!r.error||/^Resend/.test(r.error)).length,'intern')}${bad.length?`. Not sent: ${bad.map(r=>r.name+' ('+r.error+')').join(', ')}`:''}`);route(true)}catch(e){toast(e.message)}};
+  on('beeSend','onclick',()=>send(null));
+  app.querySelectorAll('[data-beeone]').forEach(b=>b.onclick=()=>send(b.dataset.beeone));
+  app.querySelectorAll('[data-beein]').forEach(x=>x.onchange=()=>{const u=x.dataset.beein;BEEPLAN.off=x.checked?BEEPLAN.off.filter(v=>v!==u):[...BEEPLAN.off,u];if(!x.checked){BEEPLAN.mtgs.forEach(m=>m.who=m.who.filter(v=>v!==u));delete BEEPLAN.floor.who[u];BEEPLAN.media.who=BEEPLAN.media.who.filter(v=>v!==u)}beeDirty();x.blur();route(true)});
+  app.querySelectorAll('[data-beecov]').forEach(x=>x.onchange=()=>{const m=beeMtg(x.dataset.beecov);m.cover=x.checked;if(!m.cover)m.who=[];beeDirty();x.blur();route(true)});
+  app.querySelectorAll('[data-beewho]').forEach(x=>x.onchange=()=>{const m=beeMtg(x.dataset.beewho);const i=+x.dataset.i;const w=m.who.slice();if(x.value)w[i]=x.value;else w.splice(i,1);m.who=[...new Set(w.filter(Boolean))];
+    if(x.value)for(const o of BEEPLAN.mtgs)if(o!==m&&o.slot===m.slot&&o.who.includes(x.value)){o.who=o.who.filter(v=>v!==x.value);toast(`${beeName(x.value)} moved from ${o.committee}`)}
+    beeDirty();x.blur();route(true)});
+  app.querySelectorAll('[data-beeadd]').forEach(b=>b.onclick=()=>{const m=beeMtg(b.dataset.beeadd);const u=beeInterns().find(i=>!BEEPLAN.off.includes(i.username)&&!m.who.includes(i.username)&&!beeBusy(i.username,m));if(!u){toast('Everyone in today already has a meeting at that time.');return}m.who.push(u.username);beeDirty();route(true)});
+  app.querySelectorAll('[data-beeflag]').forEach(b=>b.onclick=()=>{const [id,key]=b.dataset.beeflag.split('|');const m=beeMtg(id);const on=b.getAttribute('aria-pressed')==='true';const src=beeSrc(id);const bill=src&&src.bills.find(x=>x.key===key);const auto=bill&&beeAuto(bill).length>0;
+    m.flags=m.flags.filter(k=>k!==key);m.unflags=m.unflags.filter(k=>k!==key);if(on){if(auto)m.unflags.push(key)}else if(!auto)m.flags.push(key);beeDirty();route(true)});
+  on('beeFloorOn','onchange',e=>{BEEPLAN.floor.on=e.target.checked;beeDirty();e.target.blur();route(true)});
+  on('beeFloorT','onchange',e=>{BEEPLAN.floor.time=e.target.value.trim();beeDirty()});
+  on('beeFloorW','onchange',e=>{BEEPLAN.floor.when=e.target.value;beeDirty()});
+  app.querySelectorAll('[data-beefl]').forEach(x=>x.onchange=()=>{if(x.value)BEEPLAN.floor.who[x.dataset.beefl]=x.value;else delete BEEPLAN.floor.who[x.dataset.beefl];beeDirty();x.blur();route(true)});
+  on('beeMediaOn','onchange',e=>{BEEPLAN.media.on=e.target.checked;if(!e.target.checked)BEEPLAN.media.who=[];beeDirty();e.target.blur();route(true)});
+  on('beeMediaWho','onchange',e=>{BEEPLAN.media.who=e.target.value?[e.target.value]:[];beeDirty();e.target.blur();route(true)});
+  on('beeMediaT','onchange',e=>{BEEPLAN.media.time=e.target.value.trim();beeDirty()});
+  on('beeMediaN','onchange',e=>{BEEPLAN.media.note=e.target.value.trim();beeDirty()});
+  on('beeNote','onchange',e=>{BEEPLAN.note=e.target.value;beeDirty()});
+  // report editor
+  if(BEEREPORT&&BEEREPORT.data){const d=BEEREPORT.data;
+    app.querySelectorAll('[data-beeok]').forEach(x=>x.onchange=()=>{if(x.dataset.beeok==='ov')d.overviewOk=x.checked;else d.items[+x.dataset.beeok].ok=x.checked;x.closest('.bee-sec')&&x.closest('.bee-sec').classList.toggle('ok',x.checked);
+      const left=d.items.filter(i=>!i.ok).length+(d.overview&&!d.overviewOk?1:0);const s=$('beeRepSend');if(s){if(left)s.setAttribute('aria-disabled','true');else s.removeAttribute('aria-disabled')}});
+    app.querySelectorAll('[data-beef]').forEach(x=>x.oninput=()=>{const f=x.dataset.beef;if(x.dataset.i!==undefined)d.items[+x.dataset.i][f]=x.value;else d[f]=x.value;BEEREPORT.dirty=1;clearTimeout(beeBind.t);beeBind.t=setTimeout(()=>{if(BEEREPORT&&BEEREPORT.status!=='submitted')beeRepSave(false,true)},4000)});
+    on('beeRepSave','onclick',()=>beeRepSave(false));
+    on('beeRepSend','onclick',()=>{const left=d.items.filter(i=>!i.ok).length+(d.overview&&!d.overviewOk?1:0);if(left){toast(`Check off ${plural(left,'part')} first.`);return}beeRepSave(true)});
+    on('beeRefill','onclick',async()=>{const x=beeSchedItem(BEEREPORT.day,BEEREPORT.slot);if(!x)return;if(!confirm('Refresh the filled-in parts? Your notes are kept; the filled-in text and check marks are redone.'))return;
+      const a=await beeAutofill(BEEREPORT.day,x);const old=new Map(d.items.map(i=>[i.key||i.num,i]));d.overview=a.overview;d.overviewOk=false;d.items=a.items.map(i=>({...i,note:(old.get(i.key||i.num)||{}).note||''}));if(a.mref)d.ref.url=a.mref;route(true);toast('Refreshed')});
+  }
+  // reports
+  on('beeRepDay','onchange',e=>{if(/^\d{4}-\d{2}-\d{2}$/.test(e.target.value))location.hash='#beeline-reports-'+e.target.value});
+  const refresh=()=>{const m=location.hash.match(/^#beeline-reports-(\d{4}-\d{2}-\d{2})/);if(!m)return;const keep=BEEREP[m[1]]&&BEEREP[m[1]].plan;api('beeline/reports?day='+m[1]).then(j=>{BEEREP[m[1]]={...j,plan:keep};route(true)}).catch(()=>{})};
+  on('beeRepRefresh','onclick',refresh);
+  clearInterval(beeBind.iv);if(/^#beeline-reports-/.test(location.hash))beeBind.iv=setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&!(document.activeElement&&['INPUT','TEXTAREA'].includes(document.activeElement.tagName)))refresh()},60000);
+  const rday=()=>(location.hash.match(/^#beeline-reports-(\d{4}-\d{2}-\d{2})/)||[])[1];
+  on('beePreview','onclick',async()=>{try{const j=await api(`beeline/preview?day=${rday()}&note=${encodeURIComponent(($('beeDelNote')||{}).value||'')}`);const box=$('beePrevBox');box.innerHTML=`<iframe class="bee-prev" title="Email preview" sandbox></iframe>`;box.querySelector('iframe').srcdoc=j.html}catch(e){toast(e.message)}});
+  on('beeDeliver','onclick',async()=>{const to=[...app.querySelectorAll('[data-beeto]')].filter(x=>x.checked).map(x=>x.dataset.beeto);if(!to.length){toast('Pick who gets it.');return}
+    if(!confirm(`Send the compiled reports for ${beeDayLabel(rday())} to ${to.join(', ')}?`))return;
+    try{const j=await api('beeline/deliver',{day:rday(),to,note:($('beeDelNote')||{}).value||''});BEEREP[rday()].delivered=j.delivered;toast(j.results.some(r=>r.sent)?'Sent':'Saved to the Outbox (email isn’t connected yet)');route(true)}catch(e){toast(e.message)}});
+  // settings
+  on('beeAddR','onclick',()=>{const d=document.createElement('div');d.className='grid2 bee-rrow';d.style.cssText='gap:10px;margin-bottom:8px';d.innerHTML='<input data-rn placeholder="Name" aria-label="Name"><input data-re type="email" placeholder="name@agutah.gov" aria-label="Email">';$('beeRcpts').appendChild(d)});
+  on('beeCfSave','onclick',async()=>{const recipients=[...app.querySelectorAll('.bee-rrow')].map(r=>({name:r.querySelector('[data-rn]').value.trim(),email:r.querySelector('[data-re]').value.trim()})).filter(r=>r.email);
+    try{const j=await api('beeline/settings',{recipients,floorTime:$('beeCfT').value,floorWhen:$('beeCfW').value,rooms:{H:$('beeCfH').value,S:$('beeCfS').value}});BL.cfg=j.cfg;toast('Settings saved');route(true)}catch(e){toast(e.message)}});
+}
+// Don't lose the plan when someone leaves the page right after a change.
+addEventListener('beforeunload',()=>{if(BEESAVE&&BEEPLAN&&BEEDAY){try{fetch('/api/beeline/plan',{method:'POST',keepalive:true,credentials:'same-origin',headers:{'Content-Type':'application/json','X-Docket':'1'},body:JSON.stringify({day:BEEDAY,plan:beeForSave()})})}catch{}}});
+addEventListener('hashchange',()=>{if(BEESAVE)beeSaveNow();
+  if(BEEREPORT&&!location.hash.startsWith('#beeline-report-'+BEEREPORT.day+'-'+BEEREPORT.slot)){if(BEEREPORT.dirty&&BEEREPORT.status!=='submitted'){clearTimeout(beeBind.t);beeRepSave(false,true)}BEEREPORT=null}});
+
+// ---------- bill pages: what was said about the bill at a media availability
+function mavBillHTML(b){
+  const mm=mavMentions(b);if(!mm.length)return '';
+  return `<section id="bs-mav"><h2>🎤 Said at media availabilities</h2>${mm.map(({x,hits})=>`<div class="bee-mav"><div class="small"><b>${esc(x.label)}</b>${x.date?' · '+esc(fmtLong(new Date(x.date))):''} · <a href="${esc(x.url)}" target="_blank" rel="noopener">Watch the media availability</a></div>
+   ${hits.length?hits.map(h=>`<p class="small" style="margin:4px 0"><span class="ts">${clock(h.t)}</span> ${h.who?`<b>${esc(h.who)}:</b> `:''}“${esc(h.text)}”</p>`).join(''):'<p class="small muted" style="margin:4px 0">Named in the summary; no exact line found in the automatic transcript.</p>'}</div>`).join('')}
+   <p class="tiny muted">From the automatic transcript; names come from context and can be wrong. Times are minutes into the video.</p></section>`;
+}
+function mavTag(b){const mm=mavMentions(b);if(!mm.length)return '';const h=mm[0].hits[0];
+  return `<a class="pill ink tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|overview|mav" data-full="${esc(`Came up at ${plural(mm.length,'media availability','media availabilities')}`+(h?`:\n“${h.text}”${h.who?' (' +h.who+')':''}\n${mm[0].x.label}`:'')+'\n\nClick to read it and watch.')}">${ic('mic')}Media avail.</a>`}

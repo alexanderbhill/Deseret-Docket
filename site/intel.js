@@ -59,6 +59,7 @@ function runBefore(b){
 function billExtraTags(b){const t=[];
   if(floorMoves(b,3).length)t.push(`<a class="pill warn tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|hearings|floor" data-full="${esc('Floor calendar, last 3 days:\n'+floorMoves(b,3).map(h=>`• ${h[1]} (${fmtMD(pd(h[0]))})`).join('\n')+'\n\nClick to open the floor calendar for this bill.')}">${esc(floorWords(floorMoves(b,3)[0][1]))}</a>`);
   if(ME&&subWatchHits(b).length)t.push('<span class="pill warn">Sub touches watched code</span>');
+  if(typeof mavTag==='function'){const m=mavTag(b);if(m)t.push(m)}
   if(!b.file&&(collisions()[b.key]||[]).some(x=>x.nd))t.push(`<a class="pill ink tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|text|collisions" data-full="${esc(collTip(b))}">${ic('merge')}Collision</a>`);
   return t.join('');
 }

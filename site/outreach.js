@@ -32,7 +32,7 @@ function outDueTag(it){const d=outDue(it);if(!d||!outIsOpen(it))return d?`<span 
 // Each chip carries a checked checkbox, so forms read it the same way as a list of checkboxes.
 const CPK={};
 const outLegItems=()=>outLegs().map(l=>({v:l.id,l:`${l.house==='H'?'Rep.':'Sen.'} ${l.name}`,sub:`${l.party||''} · ${l.house==='H'?'HD':'SD'} ${l.district}${l.counties?' · '+l.counties:''}`,img:typeof legPhoto==='function'?legPhoto(l):''}));
-const outDivItems=()=>CONFIG.divisions.filter(x=>x.id!=='ex-intern').map(x=>({v:x.id,l:x.name,sub:deptName(x.dept),c:deptColor(x.dept)}));
+const outDivItems=()=>CONFIG.divisions.filter(x=>x.id!=='ex-intern'&&x.id!=='ex-lead-intern').map(x=>({v:x.id,l:x.name,sub:deptName(x.dept),c:deptColor(x.dept)}));
 function cpkChip(id,v){const it=(CPK[id]||[]).find(x=>x.v===v)||{v,l:v};
   return `<span class="cpk-chip" data-v="${esc(v)}">${it.img?`<img src="${esc(it.img)}" alt="" loading="lazy">`:it.c?`<span class="dot" style="--c:${it.c}"></span>`:''}<input type="checkbox" value="${esc(v)}" checked hidden>${esc(it.l)}<button type="button" class="cpk-x" aria-label="Remove ${esc(it.l)}">×</button></span>`}
 function chipPicker(id,items,selected,ph){CPK[id]=items;

@@ -1481,3 +1481,60 @@ tr.grp-row .tiny{font-weight:400;color:var(--muted);margin-left:6px}
 @media (max-width:560px){.int-row{grid-template-columns:1fr}}
 dialog.wide{max-width:min(980px,calc(100vw - 32px))}
 tr.int-miss td{background:var(--red-bg)}
+
+/* Beeline (beeline.js): the lead intern's plan, interns' assignments and reports */
+.bee-head h2{margin-bottom:2px}
+.bee-daybar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.bee-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-bottom:4px}
+.bee-chips a.chip{text-decoration:none;color:var(--navy);background:#fff;border-color:var(--line-2)}
+.bee-chips a.chip.on,.bee-ints label.chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.bee-status{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0 4px}
+.bee-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.bee-actions .check.sm{font-size:13.5px;margin:0}
+.bee-actions [aria-disabled=true]{opacity:.55}
+.bee-ints{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:14px}
+.bee-ints .flabel{margin:0 6px 0 0}
+.bee-ints label.chip{cursor:pointer;background:#fff;color:var(--ink);padding:4px 11px}
+.bee-ints label.chip input{position:absolute;opacity:0;width:1px;height:1px}
+.bee-ints label.chip:focus-within{outline:2px solid var(--link);outline-offset:2px}
+.bee-mtg{border:1px solid var(--line);border-left:4px solid var(--line-2);border-radius:9px;padding:10px 12px;margin:10px 0;background:#fff}
+.bee-mtg.on{border-left-color:var(--steel)}
+.bee-mtg.bee-floor{border-left-color:var(--goldc)}
+.bee-mtg.bee-media{border-left-color:var(--maroon)}
+.bee-mh{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-start}
+.bee-mh .check{margin:2px 0 0;white-space:nowrap}
+.bee-mt{flex:1;min-width:240px}
+.bee-who{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.bee-who select{min-width:200px}
+.bee-ch{font-size:11.5px;padding:0 7px}
+.bee-ag{margin-top:8px}
+.bee-ag>summary{cursor:pointer;color:var(--link)}
+.bee-items{margin-top:6px}
+.bee-it{display:grid;grid-template-columns:30px minmax(0,1fr);gap:6px;padding:6px 4px;border-top:1px solid var(--line);align-items:start}
+.bee-it:nth-child(even){background:var(--row-alt)}
+.bee-it.flag .serif{font-weight:600}
+.bee-flag{width:26px;height:26px;border-radius:6px;border:1px solid var(--line-2);background:#fff;color:var(--line-2);cursor:pointer;font-size:14px;line-height:1;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.bee-flag[aria-pressed=true],.bee-it.flag .bee-flag,.bee-flag.on{color:var(--maroon);border-color:var(--maroon);background:var(--red-bg)}
+span.bee-flag{cursor:default;border-color:transparent;background:transparent}
+.bee-why{color:var(--muted)}
+.bee-floorbar{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end}
+.bee-floorbar .check{margin:0 0 8px}
+.bee-floor{margin-top:10px}
+.bee-frow{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:6px 8px;border-top:1px solid var(--line)}
+.bee-frow:nth-child(even){background:var(--row-alt)}
+.bee-frow .seg label{padding:5px 12px;font-size:14px;cursor:pointer;display:inline-flex;gap:5px;align-items:center;background:#fff}
+.bee-frow .seg label+label{border-left:1px solid var(--field)}
+.bee-frow .seg label:has(input:checked){background:var(--navy);color:#fff}
+.bee-who-t td{vertical-align:top}
+.bee-sec{border-top:1px solid var(--line);padding:10px 0}
+.bee-sec.ok .bee-sech .check span{color:var(--green);font-weight:600}
+.bee-sec.flag{border-left:3px solid var(--maroon);padding-left:10px}
+.card.bee-sec{border-top:0}
+.bee-sech{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:6px}
+.bee-sech h3{margin:0}
+.bee-sec textarea{width:100%;margin-top:4px}
+.bee-rep{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin:12px 0;background:#fff}
+.bee-pre{white-space:pre-wrap;margin:6px 0}
+.bee-inote{margin-top:4px;padding:4px 8px;background:var(--cream);border-left:3px solid var(--goldc)}
+.bee-prev{width:100%;height:560px;border:1px solid var(--line);border-radius:8px;margin-top:12px;background:#fff}
+.bee-mav{padding:8px 10px;border-left:3px solid var(--maroon);background:var(--surface-2);border-radius:6px;margin:8px 0}
