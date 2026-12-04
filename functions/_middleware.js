@@ -12,7 +12,7 @@
 import { COOKIE, USER_COOKIE, findUser, checkPassword, makeSession, sessionUser, ITER, pbkdf2 } from "../lib/auth.js";
 import { landingPage } from "../lib/landing.js";
 import { flushQueue } from "../lib/fiscal.js";
-import { ensureUsersTable, hashPassword, parseEnvAdmins } from "../lib/auth.js";
+import { ensureUsersTable, hashPassword, parseEnvAdmins, cleanPhone, setPhoneOp } from "../lib/auth.js";
 
 
 async function sectionList(env, origin) {
@@ -90,7 +90,7 @@ export async function onRequest(context) {
   if (url.pathname === "/signup" && request.method === "POST") {
     const f = await request.formData();
     const v = (k, n) => String(f.get(k) || "").trim().slice(0, n);
-    const signup = { first: v("first", 40), last: v("last", 40), email: v("email", 120).toLowerCase(), section: v("section", 60), username: v("username", 40).toLowerCase() };
+    const signup = { first: v("first", 40), last: v("last", 40), email: v("email", 120).toLowerCase(), section: v("section", 60), username: v("username", 40).toLowerCase(), phone: cleanPhone(f.get("phone")) };
     const pw = String(f.get("password") || "");
     const invite = v("invite", 80);
     const back = (msg) => loginPage(env, url, msg, 400, "/", false, { mode: "signup", signup, ...(invite ? { invite } : {}) });
@@ -116,6 +116,7 @@ export async function onRequest(context) {
         env.DB.prepare("INSERT INTO users (username, pass, role, perms, name, email, ver, disabled, created_at, created_by, first, last, section) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)")
           .bind(signup.username, await hashPassword(pw), inv.role === "admin" ? "admin" : "member", inv.perms, `${signup.first} ${signup.last}`.trim(), signup.email, now, inv.created_by, signup.first, signup.last, signup.section),
         env.DB.prepare("UPDATE invites SET used_at = ?, used_by = ? WHERE token = ?").bind(now, signup.username, inv.token),
+        ...(signup.phone ? [setPhoneOp(env.DB, signup.username, signup.phone)] : []),
       ]);
       const u = await findUser(env, signup.username);
       const s = await makeSession(env, u, +(env.SESSION_DAYS || 14));
@@ -127,8 +128,8 @@ export async function onRequest(context) {
     const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM account_requests WHERE status = 'pending'").first();
     if (recent && recent.n > 200) return back("Too many requests are waiting right now. Try again later.");
     const id = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    await env.DB.prepare("INSERT INTO account_requests (id, first, last, email, section, username, pass, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
-      .bind(id, signup.first, signup.last, signup.email, signup.section, signup.username, await hashPassword(pw), new Date().toISOString()).run();
+    await env.DB.prepare("INSERT INTO account_requests (id, first, last, email, section, username, pass, status, created_at, phone) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)")
+      .bind(id, signup.first, signup.last, signup.email, signup.section, signup.username, await hashPassword(pw), new Date().toISOString(), signup.phone).run();
     return Response.redirect(new URL("/login?requested=1", url), 303);
   }
 

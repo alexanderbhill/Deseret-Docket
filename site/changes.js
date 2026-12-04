@@ -8,6 +8,7 @@ const CHANGES=[
    'Two new sections under Executive: <b>Chief Deputy Attorney General</b> and <b>Director of External Relations</b>. They get access to everything, and they’re the only accounts that get Outreach automatically.',
    'Beeline: the lead intern picks who gets the compiled reports from a list of accounts (the two leadership positions are always included), and the button is now <b>Submit report</b>.',
    'Updates: the shared tracker and the .csv download share one tile, and media availabilities live only in Beeline. Budget: the warm and pushback lists are compact and open on hover or click.',
+   'Phone numbers: <b>Beeline → Phone list</b> shows everyone with an account; admins can add or fix any number there or in the account form, people can add their own when they sign up or in their profile, and interns without one are asked on Beeline.',
    'Learn marks the tiles you haven’t opened yet. Frozen table headings no longer show text scrolling underneath.']],
  ['2026-11-26','Intern contacts, and Learn tweaks',[
    'Each legislator’s profile can show a <b>Contact their intern</b> button (email, phone, copy). An admin uploads the Legislature’s intern list on the Admin tab, checks how each row matched, and imports it; one-off fixes can be made from the profile. Guests never see intern contacts.',

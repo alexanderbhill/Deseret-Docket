@@ -224,6 +224,14 @@ meetings and emails with legislators to `POST /api/cron/activity` with the `X-Cr
 Outreach also has **Quick log** (one line after a call, email, text or hallway conversation; saved as a meeting with
 how it happened) and **Legislators**, every legislator with when the office last talked with them.
 
+## Phone numbers
+
+Phone numbers live in the `profiles` table (`phone`), so they work for every kind of account. People add their own when they ask for an
+account or accept an invitation (optional field), under Your account → Your profile, or from the prompt Beeline shows interns without one
+(`POST /api/profile/phone`). Admins add or fix anyone's number in the account form, with the Phone button next to admins set in Cloudflare,
+or inline on **Beeline → Phone list** (`POST /api/users { action: "phone" }`). Beeline shows the numbers on the Phone list, the plan's
+interns and who-goes-where table, the Reports status table, and next to the interns you're paired with.
+
 ## Leadership positions
 
 **Executive → Chief Deputy Attorney General** (`ex-cdag`) and **Executive → Director of External Relations** (`ex-der`) get access to everything

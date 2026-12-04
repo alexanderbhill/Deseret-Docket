@@ -32,7 +32,7 @@ import { ensureFiscal, flushQueue, sendReminders, fiscalTick, contactsFor, conta
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
 import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
-import { ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS } from "../../lib/auth.js";
+import { ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS, cleanPhone, setPhoneOp } from "../../lib/auth.js";
 import { ensureActivity, logActivity, listActivity, itemActivity, SOURCES as ACT_SOURCES } from "../../lib/activity.js";
 import { ensureBeeline, isLead, isIntern, internList, beeCfg, saveCfg, getDay, savePlan, history as beeHistory, myDays, sendAssignments, listReports, saveReport, compiledHTML, deliver as beeDeliver, DAY_RE } from "../../lib/beeline.js";
 
@@ -504,7 +504,7 @@ export async function onRequest(context) {
       if (!user) return bad("Sign in first.", 401);
       await ensureUsersTable(db);
       const clean = (v, n) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
-      const first = clean(body.first, 40), last = clean(body.last, 60), title = clean(body.title, 100), phone = clean(body.phone, 30);
+      const first = clean(body.first, 40), last = clean(body.last, 60), title = clean(body.title, 100), phone = cleanPhone(body.phone);
       const email = clean(body.email, 200).toLowerCase(), section = String(body.section || "");
       if (!first || !last) return bad("Add your first and last name.");
       if (email && !/^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/.test(email)) return bad("That email address doesn't look right.");
@@ -518,6 +518,15 @@ export async function onRequest(context) {
       if (user.source === "db") ops.push(db.prepare("UPDATE users SET name = ?, first = ?, last = ?, email = ?, section = ? WHERE username = ?").bind(`${first} ${last}`, first, last, email, section, user.name));
       await db.batch(ops);
       return json({ ok: true, display: `${first} ${last}`, email, section, first, last, title, phone });
+    }
+    if (route === "profile/phone" && method === "POST") {
+      // Just the phone number (Beeline asks interns for it), without touching the rest of the profile.
+      if (!user) return bad("Sign in first.", 401);
+      await ensureUsersTable(db);
+      const phone = cleanPhone(body.phone);
+      if (phone && phone.replace(/\D/g, "").length < 7) return bad("That phone number looks too short.");
+      await setPhoneOp(db, user.name, phone).run();
+      return json({ ok: true, phone });
     }
     if (route === "me" && method === "GET") {
       if (!user) return json({ user: null });
@@ -1306,7 +1315,7 @@ export async function onRequest(context) {
     if (route === "requests") {
       if (user.role !== "admin") return bad("Only an admin can do that.", 403);
       if (method === "GET") {
-        const rows = (await db.prepare("SELECT id, first, last, email, section, username, created_at FROM account_requests WHERE status = 'pending' ORDER BY created_at").all()).results || [];
+        const rows = (await db.prepare("SELECT id, first, last, email, section, username, phone, created_at FROM account_requests WHERE status = 'pending' ORDER BY created_at").all()).results || [];
         return json({ requests: rows });
       }
       const r = await db.prepare("SELECT * FROM account_requests WHERE id = ? AND status = 'pending'").bind(String(body.id || "")).first();
@@ -1324,6 +1333,7 @@ export async function onRequest(context) {
           db.prepare("INSERT INTO users (username, pass, role, perms, name, email, ver, disabled, created_at, created_by, first, last, section) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)")
             .bind(r.username, r.pass, role, perms, `${r.first} ${r.last}`.trim(), r.email, now, user.name, r.first, r.last, r.section),
           db.prepare("UPDATE account_requests SET status = 'approved', decided_by = ?, decided_at = ?, pass = NULL WHERE id = ?").bind(user.name, now, r.id),
+          ...(body.phone !== undefined || r.phone ? [setPhoneOp(db, r.username, body.phone !== undefined ? body.phone : r.phone)] : []),
         ]);
         return json({ ok: true });
       }
@@ -1341,10 +1351,12 @@ export async function onRequest(context) {
       }
       if (method === "GET") {
         const rows = (await db.prepare("SELECT username, name, email, role, perms, disabled, created_at, created_by, section FROM users ORDER BY username").all()).results || [];
+        const phones = Object.fromEntries((((await db.prepare("SELECT username, phone FROM profiles WHERE phone <> ''").all()).results) || []).map((x) => [x.username, x.phone]));
         const pending = (await db.prepare("SELECT COUNT(*) AS n FROM account_requests WHERE status = 'pending'").first() || {}).n || 0;
         return json({
           admins: [...parseEnvAdmins(env).keys()],
-          users: rows.map((r) => ({ ...r, perms: cleanPerms(obj(r.perms)), disabled: !!r.disabled })),
+          users: rows.map((r) => ({ ...r, perms: cleanPerms(obj(r.perms)), disabled: !!r.disabled, phone: phones[r.username] || "" })),
+          adminPhones: Object.fromEntries([...parseEnvAdmins(env).keys()].map((a) => [a, phones[a] || ""])),
           people: await allPeople(env, db),
           pending,
         });
@@ -1352,6 +1364,14 @@ export async function onRequest(context) {
       if (method === "POST") {
         const username = String(body.username || "").trim().toLowerCase();
         if (!/^[a-z0-9._-]{2,40}$/.test(username)) return bad("Usernames are 2-40 letters, numbers, dots, dashes, or underscores.");
+        if (body.action === "phone") {
+          // Any account's phone number, including admins set in Cloudflare.
+          const phone = cleanPhone(body.phone);
+          if (phone && phone.replace(/\D/g, "").length < 7) return bad("That phone number looks too short.");
+          if (!parseEnvAdmins(env).has(username) && !await db.prepare("SELECT 1 FROM users WHERE username = ?").bind(username).first()) return bad("No account with that username.", 404);
+          await setPhoneOp(db, username, phone).run();
+          return json({ ok: true, phone });
+        }
         if (parseEnvAdmins(env).has(username)) return bad("That account is set in Cloudflare (DOCKET_USERS) and can't be changed here.");
         const cur = await db.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
         if (body.action === "save") {
@@ -1370,6 +1390,7 @@ export async function onRequest(context) {
           } else {
             await db.prepare("UPDATE users SET role = ?, perms = ?, name = ?, email = ?, section = ? WHERE username = ?").bind(role, perms, name, email, section, username).run();
           }
+          if (body.phone !== undefined) await setPhoneOp(db, username, body.phone).run();
           return json({ ok: true });
         }
         if (!cur) return bad("No account with that username.", 404);

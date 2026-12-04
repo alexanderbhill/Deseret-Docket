@@ -24,6 +24,9 @@ const beeChPill=c=>`<span class="pill ${c==='H'?'ink':c==='S'?'solid':'muted'} b
 const beeDayLabel=day=>{const d=pd(day);return d?`${WD[d.getDay()]}, ${MONTHS_AP[d.getMonth()]} ${d.getDate()}`:day};
 const beeName=u=>{const i=(BL&&BL.interns||[]).find(x=>x.username===u);return i?i.name:pn(u)};
 const beeInterns=()=>(BL&&BL.interns)||[];
+// A person's phone number (from their account), as a tap-to-call link, or '' when there isn't one.
+const beePhoneOf=u=>{const i=beeInterns().find(x=>x.username===u);const s=typeof staffBy==='function'?staffBy(u):null;return (i&&i.phone)||(s&&s.phone)||''};
+const beeTel=(u,cls='small')=>{const p=beePhoneOf(u);return p?`<a class="${cls} bee-tel" href="${esc(telLink(p))}">${ic('phone')}${esc(p)}</a>`:''};
 function beeLoad(){if(BL===null&&ME){BL=undefined;api('beeline'+(BEEDAY?'?day='+BEEDAY:'')).then(j=>{BL=j;route(true)}).catch(e=>{BL={error:e.message}});}return BL||null}
 
 // ---------- which items are flagged, and why
@@ -136,13 +139,13 @@ function beeRotate(){
 }
 
 // ---------- page
-const BEE_TABS=()=>{const g=typeof isInternMe==='function'&&(isInternMe()||isAdmin())?[['guide','📘 Intern guide']]:[];return beeLead()?[...g,['plan','Plan a day'],['reports','Reports'],['mine','My assignments'],['media','Media availabilities'],['settings','Settings']]:[...g,['mine','My assignments'],['media','Media availabilities']]};
+const BEE_TABS=()=>{const g=typeof isInternMe==='function'&&(isInternMe()||isAdmin())?[['guide','📘 Intern guide']]:[];return beeLead()?[...g,['plan','Plan a day'],['reports','Reports'],['mine','My assignments'],['media','Media availabilities'],['phones','📞 Phone list'],['settings','Settings']]:[...g,['mine','My assignments'],['media','Media availabilities'],['phones','📞 Phone list']]};
 function pageBeeline(sub){
   if(!canBeeline())return shell('',`<div class="card"><h2>Beeline</h2><p class="desc">Beeline is for interns. Ask an admin to set your section to Executive → Intern.</p></div>`);
   const B=beeLoad();
   if(!B)return shell('beeline','<div class="card"><p>Loading…</p></div>');
   if(B.error)return shell('beeline',`<div class="card"><h2>Beeline</h2><p class="desc">${esc(B.error)}</p></div>`);
-  const m=String(sub||'').match(/^(plan|reports|report|mine|settings|media|guide)(?:-(\d{4}-\d{2}-\d{2}))?(?:-([a-z]+))?$/);
+  const m=String(sub||'').match(/^(plan|reports|report|mine|settings|media|guide|phones)(?:-(\d{4}-\d{2}-\d{2}))?(?:-([a-z]+))?$/);
   let view=m?m[1]:(beeLead()?'plan':'mine');const day=m&&m[2]||'';
   if(!beeLead()&&['plan','reports','settings'].includes(view))view='mine';
   const tab=view==='report'?'mine':view;
@@ -155,6 +158,7 @@ function pageBeeline(sub){
   else if(view==='reports')body=beeReportsPage(day);
   else if(view==='report')body=beeReportPage(day,m[3]);
   else if(view==='settings')body=beeSettingsPage();
+  else if(view==='phones')body=beePhonesPage();
   else if(view==='guide')body=typeof beeGuidePage==='function'?beeGuidePage():'';
   else if(view==='media')body=`<div class="card">${typeof mavHTML==='function'?mavHTML():''}</div>`;
   else body=beeMinePage();
@@ -179,7 +183,7 @@ function beePlanPage(day){
     ${sentN?`<span class="pill pass">${ic('check')}Sent to ${plural(sentN,'intern')}</span>`:''}</div>
    <div class="bee-actions"><button class="btn primary" id="beeRotate">${ic('repeat')}Auto-rotate</button><label class="check sm"><input type="checkbox" id="beeDouble" checked><span>Double up when there are more interns than meetings</span></label>
     <span style="flex:1"></span><button class="btn" id="beeSave">Save</button><button class="btn primary" id="beeSend">${ic('mail')}${sentN?'Send again':'Send assignments'}</button></div>
-   ${ints.length?`<div class="bee-ints"><span class="flabel">Interns in today</span>${ints.map(i=>`<label class="chip ${P.off.includes(i.username)?'':'on'}"><input type="checkbox" data-beein="${esc(i.username)}" ${P.off.includes(i.username)?'':'checked'}> ${esc(i.name)}${i.lead?' <span class="tiny">(lead)</span>':''}${i.email?'':' <span class="tiny" title="No email on this account, so the assignment email can’t go out">⚠ no email</span>'}</label>`).join('')}</div>`
+   ${ints.length?`<div class="bee-ints"><span class="flabel">Interns in today</span>${ints.map(i=>`<label class="chip ${P.off.includes(i.username)?'':'on'}"><input type="checkbox" data-beein="${esc(i.username)}" ${P.off.includes(i.username)?'':'checked'}> ${esc(i.name)}${i.lead?' <span class="tiny">(lead)</span>':''}${i.email?'':' <span class="tiny" title="No email on this account, so the assignment email can’t go out">⚠ no email</span>'}${i.phone?'':' <span class="tiny" title="No phone number on this account. Add one on Beeline → Phone list (admins) or Your account → Your profile.">⚠ no phone</span>'}</label>`).join('')}</div>`
      :`<p class="small rev-banner">${ic('user')} No interns are registered yet. Accounts with the section <b>Executive → Intern</b> show up here.</p>`}</div>`;
   const slot=s=>{const list=P.mtgs.filter(m=>m.slot===s);
     return `<div class="card"><h2>${s==='am'?'☀️ Morning committees':'🌇 Afternoon committees'}</h2>${list.length?`<p class="desc">Check <b>Send an intern</b> on the meetings worth covering (meetings with a ⚑ start out checked). Click a ⚑ to add or remove a flag.</p>${list.map(m=>beeMtgCard(m,avail)).join('')}`:'<p class="empty">No committee meetings.</p>'}</div>`};
@@ -213,7 +217,7 @@ function beeWhoTable(avail,sent){
   const P=BEEPLAN;
   const cell=(u,s)=>P.mtgs.filter(m=>m.cover&&m.slot===s&&m.who.includes(u)).map(m=>`${esc(m.committee.replace(/ Committee$/,''))} ${beeChPill(m.chamber)}`).join('<br>')||'<span class="muted">—</span>';
   return `<div class="card"><h2>Who goes where</h2><div class="tablewrap" style="border:0"><table class="compact bee-who-t"><thead><tr><th>Intern</th><th>Morning</th><th>Floor</th><th>Afternoon</th><th>Media</th><th>Email</th></tr></thead><tbody>
-   ${avail.map(i=>`<tr><td><b>${esc(i.name)}</b></td><td>${cell(i.username,'am')}</td><td>${P.floor.on&&P.floor.who[i.username]?beeChPill(P.floor.who[i.username]):'<span class="muted">—</span>'}</td><td>${cell(i.username,'pm')}</td><td>${P.media.who.includes(i.username)?ic('mic'):''}</td>
+   ${avail.map(i=>`<tr><td><b>${esc(i.name)}</b>${i.phone?`<div>${beeTel(i.username,'tiny')}</div>`:''}</td><td>${cell(i.username,'am')}</td><td>${P.floor.on&&P.floor.who[i.username]?beeChPill(P.floor.who[i.username]):'<span class="muted">—</span>'}</td><td>${cell(i.username,'pm')}</td><td>${P.media.who.includes(i.username)?ic('mic'):''}</td>
     <td class="small">${sent[i.username]?`${ic('check')}Sent ${fmtAP(new Date(sent[i.username]))} <button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Resend</button>`:`<button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Send just this one</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 function beeFairness(ints){
@@ -225,9 +229,26 @@ function beeFairness(ints){
    <p class="tiny muted">House and Senate count committee meetings and floor time. Auto-rotate favors committees an intern hasn’t covered and the chamber they’ve had less of.</p></details></div>`;
 }
 
+// ---------- Phone list: everyone with an account, with their phone numbers. Admins can add or fix any number here.
+function beePhonesPage(){
+  const all=(typeof OFFSTAFF==='function'?OFFSTAFF():[]).map(s=>({...s,phone:beePhoneOf(s.u)||s.phone}));
+  const grp=[['Leadership',x=>isLeadershipSection(x.section)],['Interns',x=>isInternSection(x.section)],['Everyone else',()=>true]];
+  const used=new Set();const adm=isAdmin();
+  const row=s=>`<tr><td>${staffChip(s)}${s.section==='ex-lead-intern'?' <span class="pill muted">Lead intern</span>':''}</td><td class="small muted">${esc(s.title||sectionName(s.section)||'')}</td>
+    <td>${adm?`<form class="bee-phform" data-phu="${esc(s.u)}"><label class="sr" for="ph-${esc(s.u)}">Phone for ${esc(s.name)}</label><input id="ph-${esc(s.u)}" type="tel" value="${esc(s.phone||'')}" placeholder="Add a number"><button class="btn sm">Save</button></form>`:s.phone?`<a href="${esc(telLink(s.phone))}">${esc(s.phone)}</a>`:'<span class="muted small">Not added yet</span>'}</td>
+    <td class="small">${s.email?`<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`:''}</td></tr>`;
+  const body=grp.map(([t,f])=>{const l=all.filter(x=>!used.has(x.u)&&f(x)).sort((a,b)=>(b.section==='ex-lead-intern')-(a.section==='ex-lead-intern')||a.name.localeCompare(b.name));l.forEach(x=>used.add(x.u));
+    return l.length?`<h3>${t}</h3><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Name</th><th>Title</th><th>Phone</th><th>Email</th></tr></thead><tbody>${l.map(row).join('')}</tbody></table></div>`:''}).join('');
+  return `<div class="card"><h2>📞 Phone list</h2><p class="desc">Everyone with an account. ${adm?'As an admin you can add or fix anyone’s number here; people':'People'} add their own under Your account → Your profile.</p>${body||'<p class="empty">No accounts yet.</p>'}</div>`;
+}
+
 // ---------- My assignments (interns, and the lead if she's going too)
 let BEEMINEAT=0;
-function beeMinePage(){
+// Interns without a phone number on their account get asked for one at the top of My assignments.
+function beeAskPhone(){return ME&&!ME.phone&&isInternSection(ME.section||'')?`<div class="card bee-askph"><h2>${ic('phone')}Add your phone number</h2><p class="desc">The lead intern and office staff use the Phone list to reach you during the session.</p>
+  <form id="beeMyPh" class="bee-phform"><label class="sr" for="beeMyPhIn">Your phone number</label><input id="beeMyPhIn" type="tel" autocomplete="tel" placeholder="(801) 555-0123" required><button class="btn primary">Save</button></form></div>`:''}
+function beeMinePage(){return beeAskPhone()+beeMineBody()}
+function beeMineBody(){
   if(Date.now()-BEEMINEAT>60000){BEEMINEAT=Date.now();api('beeline').then(j=>{const ch=JSON.stringify(j.mine)!==JSON.stringify(BL.mine);BL.mine=j.mine;if(ch){BEEREP={};route(true)}}).catch(()=>{})}
   const mine=(BL.mine||[]).slice().sort((a,b)=>a.day<b.day?1:-1);
   if(!mine.length)return `<div class="card"><h2>My assignments</h2><p class="empty">Nothing yet. When the lead intern sends tomorrow’s assignments, they show up here and in your email.</p></div>`;
@@ -237,7 +258,7 @@ function beeMinePage(){
     return `<div class="card"><h2>${d.day===todayStr?'Today · ':''}${esc(beeDayLabel(d.day))}</h2>${d.note?`<p class="small rev-banner" style="white-space:pre-wrap">${esc(d.note)}</p>`:''}
      ${d.sched.map(x=>{const r=reps.find(r=>r.slot===x.slot);
        return `<div class="bee-mtg on bee-${x.kind}"><div class="bee-mh"><div class="bee-mt"><b>${esc(x.time||'')}${x.time?' · ':''}${esc(x.committee)}</b> ${x.chamber?beeChPill(x.chamber):''}
-         <div class="small muted">${x.place?'📍 '+esc(x.place):''}${x.url?` · <a href="${esc(x.url)}" target="_blank" rel="noopener">Agenda</a>`:''}${x.partners&&x.partners.length?` · with ${esc(x.partners.map(beeName).join(', '))}`:''}</div>
+         <div class="small muted">${x.place?'📍 '+esc(x.place):''}${x.url?` · <a href="${esc(x.url)}" target="_blank" rel="noopener">Agenda</a>`:''}${x.partners&&x.partners.length?` · with ${x.partners.map(u=>esc(beeName(u))+(beePhoneOf(u)?` (${beeTel(u,'')})`:'')).join(', ')}`:''}</div>
          ${x.note?`<div class="small">${esc(x.note)}</div>`:''}</div>
          <a class="btn ${r&&r.status==='submitted'?'':'primary'}" href="#beeline-report-${d.day}-${x.slot}">${r?r.status==='submitted'?`${ic('check')}Report sent · edit`:'Finish report':'Write report'}</a></div>
         ${(x.fx||[]).length?`<div class="bee-items">${x.fx.map(f=>{const b=BYKEY[f.key];return `<div class="bee-it flag"><span class="bee-flag" aria-hidden="true">⚑</span><div>${b?`<a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a>`:esc(shortNum(f.num))} <span class="serif">${esc(f.title)}</span>${f.why?`<div class="tiny bee-why">${esc(f.why)}</div>`:''}</div></div>`}).join('')}</div>`:''}</div>`}).join('')}</div>`};
@@ -357,7 +378,7 @@ function beeReportsPage(day){
   const exp=[];if(plan){for(const i of beeInterns()){for(const m of plan.mtgs)if(m.cover&&m.who.includes(i.username))exp.push({u:i.username,slot:m.slot,t:m.committee});
     if(plan.floor.on&&plan.floor.who[i.username])exp.push({u:i.username,slot:'floor',t:BEE_CH[plan.floor.who[i.username]]+' floor time'});if((plan.media.who||[]).includes(i.username))exp.push({u:i.username,slot:'media',t:'Media availability'})}}
   const sub=reps.filter(r=>r.status==='submitted');const cfg=BL.cfg||{};const dl=R.delivered||{};
-  const status=exp.length?`<div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Intern</th><th>Assignment</th><th>Report</th></tr></thead><tbody>${exp.map(e=>{const r=reps.find(r=>r.username===e.u&&r.slot===e.slot);return `<tr><td>${esc(who(e.u))}</td><td>${e.slot==='media'?'Media availability':`${esc(BEE_SLOTN[e.slot])}: ${esc(e.t)}`}</td><td>${r?r.status==='submitted'?`<span class="pill pass">${ic('check')}In ${fmtAP(new Date(r.submitted_at))}</span>`:'<span class="pill muted">Draft</span>':'<span class="muted">Not started</span>'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="small muted">No plan was sent for this day, so there’s no list of expected reports. Any report an intern sends in still shows below.</p>';
+  const status=exp.length?`<div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Intern</th><th>Assignment</th><th>Report</th></tr></thead><tbody>${exp.map(e=>{const r=reps.find(r=>r.username===e.u&&r.slot===e.slot);return `<tr><td>${esc(who(e.u))}${beePhoneOf(e.u)?`<div>${beeTel(e.u,'tiny')}</div>`:''}</td><td>${e.slot==='media'?'Media availability':`${esc(BEE_SLOTN[e.slot])}: ${esc(e.t)}`}</td><td>${r?r.status==='submitted'?`<span class="pill pass">${ic('check')}In ${fmtAP(new Date(r.submitted_at))}</span>`:'<span class="pill muted">Draft</span>':'<span class="muted">Not started</span>'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="small muted">No plan was sent for this day, so there’s no list of expected reports. Any report an intern sends in still shows below.</p>';
   const one=r=>{const d=r.data;return `<div class="bee-rep"><div class="bee-reph"><div><b>${esc(d.ref.committee||r.title)}</b> ${d.ref.chamber&&BEE_CH[d.ref.chamber]?beeChPill(d.ref.chamber):''}<div class="small muted">By <b>${esc(who(r.username))}</b> · ${r.status==='submitted'?'sent in '+fmtAP(new Date(r.submitted_at)):'draft, not sent in yet'}${d.ref.url?` · <a href="${esc(d.ref.url)}" target="_blank" rel="noopener">${d.kind==='media'?'Watch':'Agenda'}</a>`:''}</div></div></div>
     ${d.overview?`<p class="bee-pre">${esc(d.overview)}</p>`:''}
     ${d.items.length?`<div class="bee-items">${d.items.map(it=>{const b=it.key&&BYKEY[it.key];return `<div class="bee-it ${it.flag?'flag':''}">${it.flag?'<span class="bee-flag on" aria-hidden="true">⚑</span>':'<span class="bee-flag" aria-hidden="true"></span>'}<div>${b?`<a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a>`:`<b>${esc(shortNum(it.num))}</b>`} <span class="serif">${esc(it.title)}</span><div class="small bee-pre">${esc(it.auto)}</div>${it.note?`<div class="small bee-inote"><b>${esc(who(r.username).split(' ')[0])}:</b> ${esc(it.note)}</div>`:''}</div></div>`}).join('')}</div>`:''}
@@ -444,6 +465,10 @@ function beeBind(){
   const beeBoxes=()=>[...app.querySelectorAll('[data-beetou]')];
   const beeTo=()=>beeBoxes().filter(x=>x.checked&&!x.dataset.lead).map(x=>x.dataset.beetou);
   const beeSkip=()=>beeBoxes().filter(x=>!x.checked&&x.dataset.lead).map(x=>x.dataset.beetou);
+  // Phone numbers: an admin fixing anyone's (Phone list), or an intern adding their own (My assignments).
+  const setLocalPhone=(u,phone)=>{const st=(ME&&ME.staff||[]).find(x=>x.u===u);if(st)st.phone=phone;const it=beeInterns().find(x=>x.username===u);if(it)it.phone=phone;if(ME&&ME.user===u)ME.phone=phone};
+  app.querySelectorAll('form[data-phu]').forEach(f=>f.onsubmit=async e=>{e.preventDefault();const u=f.dataset.phu;try{const j=await api('users',{action:'phone',username:u,phone:f.querySelector('input').value});setLocalPhone(u,j.phone);toast(j.phone?'Phone saved':'Phone removed');route(true)}catch(err){toast(err.message)}});
+  on('beeMyPh','onsubmit',async e=>{e.preventDefault();try{const j=await api('profile/phone',{phone:$('beeMyPhIn').value});setLocalPhone(ME.user,j.phone);toast('Thanks! Your number is saved.');route(true)}catch(err){toast(err.message)}});
   app.querySelectorAll('[data-beetou]').forEach(x=>x.onchange=async()=>{const s=$('beeToSum');if(s)s.textContent=[...app.querySelectorAll('[data-beetou]')].filter(y=>y.checked).map(y=>y.closest('label').querySelector('span').childNodes[0].textContent.trim()).join(', ')||'Pick people…';
     try{const j=await api('beeline/settings',{to:beeTo(),skip:beeSkip()});BL.cfg=j.cfg;toast('Saved')}catch(e){toast(e.message)}});
   on('beeCfSave','onclick',async()=>{
