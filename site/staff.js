@@ -39,4 +39,4 @@ function staffCard(u){
 }
 // One contact card (the guide's Contacts section).
 function staffContact(s,role){if(!s)return '';const t=role||staffTitle(s);
-  return `<div class="ig-p"><b>${staffChip(s)}</b>${t?`<i>${esc(t)}</i>`:''}${s.note?`<span class="tiny muted">${esc(s.note)}</span>`:''}${s.phone?`<a href="${esc(telLink(s.phone))}">${esc(s.phone)}</a>`:''}${s.email?`<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`:''}</div>`}
+  return `<div class="ig-p"><b>${staffChip(s)}</b>${t?`<i>${esc(t)}</i>`:''}</div>`}

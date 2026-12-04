@@ -6,10 +6,10 @@
 const isInternMe=()=>!!ME&&isInternSection(ME.section||'');
 // The pop-up is waiting: an intern who hasn't closed it yet.
 const igPending=()=>isInternMe()&&!(ME.prefs&&ME.prefs.guideSeen);
-const IG_SECS=[['role','Your role'],['day','A day at the Capitol'],['docket','Deseret Docket'],['reports','Reports'],['protocol','Protocol'],['conduct','Code of conduct'],['tips','Advice'],['contacts','Contacts']];
-const IG_BP=`<div class="nm">Business professional</div><p class="small" style="margin:4px 0 8px">Every day of the session is a Capitol day, so dress this way every day.</p>
- <div class="ig-bp"><div><b>Women</b><ul><li>A suit (pants or skirt), or a dress with a blazer</li><li>A blouse or fine-knit top under the jacket</li><li>Skirts and dresses at or below the knee</li><li>Closed-toe flats or modest heels</li><li>Simple jewelry</li></ul></div>
- <div><b>Men</b><ul><li>A suit, or a blazer with dress slacks</li><li>A collared dress shirt and a tie</li><li>Dress shoes, a matching belt, and dark socks</li><li>Clean-shaven or a neatly kept beard</li></ul></div></div>
+const IG_SECS=[['role','Your role'],['day','A day at the Capitol'],['lunch','Lunch'],['docket','Deseret Docket'],['reports','Reports'],['protocol','Protocol'],['conduct','Code of conduct'],['tips','Advice'],['contacts','Contacts']];
+const IG_BP=`<div class="nm">Business professional</div><p class="small" style="margin:4px 0 8px">You represent the office, so dress this way every day. You’ll walk a lot, so choose comfortable shoes.</p>
+ <div class="ig-bp"><div><b>Women</b><ul><li>A suit (pants or skirt), or a dress with a blazer</li><li>A blouse or fine-knit top under the jacket</li><li>Skirts and dresses at or below the knee</li><li>Comfortable closed-toe flats or low heels</li><li>Simple jewelry</li></ul></div>
+ <div><b>Men</b><ul><li>A suit, or a blazer with dress slacks</li><li>A collared dress shirt and a tie</li><li>Comfortable dress shoes, a matching belt, and dark socks</li><li>Clean-shaven or a neatly kept beard</li></ul></div></div>
  <p class="tiny muted" style="margin:8px 0 0"><b>Not at the Capitol:</b> jeans, sneakers, leggings, T-shirts, hoodies, shorts, hats, or flip-flops.</p>`;
 
 function igLearnTiles(){
@@ -72,6 +72,16 @@ function internGuideHTML(opts={}){
  </ol>
 </section>
 
+<section class="ig-card" id="ig-lunch">
+ <h2>Lunch</h2>
+ <p class="ig-desc">Food options on Capitol Hill are limited, so plan ahead.</p>
+ <div class="ig-g2">
+  <div class="ig-box"><h3>🥪 Bring your own</h3><p class="small">The easiest option. Bring a lunch from home and keep it in the office fridge.</p></div>
+  <div class="ig-box"><h3>🏛️ On the Capitol complex</h3><ul class="small"><li><b>Vending machines</b> on the first floor of the Capitol. Your access card gets you into the room.</li><li><b>The café in the Senate Building</b>, which sells premade food.</li></ul><p class="small" style="margin-top:8px">Those are the only options on the Capitol complex.</p></div>
+ </div>
+ <p class="small" style="margin-top:14px">The office will have snacks, but don’t rely on them for a meal.</p>
+</section>
+
 <section class="ig-card" id="ig-docket">
  <h2>Deseret Docket in five steps</h2>
  <p class="ig-desc">Deseret Docket is the office’s bill tracker and the one place you’ll work from all session. It updates with Legislature data four times every weekday.</p>
@@ -118,7 +128,7 @@ function internGuideHTML(opts={}){
   <li><b>Media and social media</b>Refer every reporter to ${C}. Don’t post about office positions, bill strategy, or private conversations you see or hear at the Capitol.</li>
   <li><b>State property</b>Your badge, laptop, accounts, and office supplies are for office work. Care for them and return everything at the end of the session.</li>
   <li><b>Drugs, alcohol, and smoking</b>The office is a drug-free workplace. No alcohol at the Capitol or the office, and no smoking or vaping in state buildings or near their entrances. Off duty, drink responsibly or not at all; you’re still seen as part of the office.</li>
-  <li><b>Dress and grooming</b>Every day of the session is a Capitol day, so dress <span class="infox" tabindex="0" data-info="html:bp" data-infohtml="${esc(IG_BP)}">business professional</span> every day. Be neat and well groomed.</li>
+  <li><b>Dress and grooming</b>You represent the office, so dress <span class="infox" tabindex="0" data-info="html:bp" data-infohtml="${esc(IG_BP)}">business professional</span> every day. Be neat and well groomed. You’ll walk a ton between committee rooms and floors, so wear comfortable shoes.</li>
   <li><b>Schedule and attendance</b>Work the schedule you agree on with ${L}. If you’ll be late or out, tell ${L} as early as you can, or ${C} directly.</li>
  </ol>
  <div class="ig-sign"><b>Acknowledgment</b><p class="small" style="margin-top:6px">I have read the Intern Code of Conduct and agree to follow it. I understand that a violation may be grounds for ending my internship with the Office of the Utah Attorney General.</p>
@@ -140,7 +150,7 @@ function internGuideHTML(opts={}){
 
 <section class="ig-card" id="ig-contacts">
  <h2>Contacts</h2>
- <p class="ig-desc">Hover over or tap a name for their phone number and profile.</p>
+ <p class="ig-desc">Hover over or tap a name for their phone number, email, and profile.</p>
  <h3>Office</h3>${igStaff()}
  <h3>Interns</h3>${igInterns()}
 </section>
