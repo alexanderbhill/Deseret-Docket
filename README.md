@@ -135,9 +135,9 @@ The lead intern's desk, and each intern's assignments and reports. Server code i
   (with any mention of the AG's office), or for floor time, the day's floor actions. For a media availability it pulls the summary, topics and the
   transcript lines about each bill. They fix anything wrong, check off every part, add notes and send it in.
 - **Compile and submit:** Beeline → Reports shows each report as it comes in, who wrote it and what's missing. **Submit report** emails the compilation to
-  whoever has the section Chief Deputy Attorney General or Director of External Relations (always included, with the email on their account) plus anyone
-  else with an account picked from the list under Beeline → Settings (stored as usernames in the `beeline` setting's `to`).
-- **Intern guide:** `site/internguide.js`. Interns (Executive → Intern or Lead Intern) see it on Beeline → Intern guide, with a link at the top of Beeline,
+  whoever has the section Chief Deputy Attorney General or Director of External Relations (on by default, with the email on their account; unchecking
+  them stores their username in the `beeline` setting's `skip`) plus anyone else with an account picked under Beeline → Settings (stored in `to`).
+- **Intern guide:** `site/internguide.js`. Interns (Executive → Intern or Lead Intern) and all admins see it on Beeline → Intern guide; interns also get a link at the top of Beeline
   and as a pop-up the first time they sign in (the `guideSeen` pref). Names come from accounts by section; `site/staff.js` makes the hover cards (phone and
   email from Your account → Your profile, photo and bio from the org chart) and holds the office contacts who may not have accounts.
 - **See how Beeline works** (top of the tab) walks through the whole day as a demo, built from a real agenda; nothing is saved or sent.

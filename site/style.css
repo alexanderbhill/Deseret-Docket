@@ -1666,3 +1666,7 @@ table.frz-on th.frz{background:var(--surface);background-clip:padding-box}
 table.frz-on.bills th.frz,.budpage table.frz-on th.frz{background:var(--navy)}
 table.frz-on td.frz{background-clip:padding-box}
 table.frz-on td.frz::after,table.frz-on th.frz::after{content:"";position:absolute;top:0;bottom:0;right:-1px;width:1px;background:inherit}
+
+/* Beeline heading: the same flying-bee mark as the tab, in honey */
+.bee-title{display:flex;align-items:center;gap:2px}
+.bee-title .ic{width:1.35em;height:1.35em;color:var(--honey);--navy:var(--bee-ink);stroke-width:1.6}

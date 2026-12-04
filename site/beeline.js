@@ -136,7 +136,7 @@ function beeRotate(){
 }
 
 // ---------- page
-const BEE_TABS=()=>{const g=typeof isInternMe==='function'&&isInternMe()?[['guide','📘 Intern guide']]:[];return beeLead()?[...g,['plan','Plan a day'],['reports','Reports'],['mine','My assignments'],['media','Media availabilities'],['settings','Settings']]:[...g,['mine','My assignments'],['media','Media availabilities']]};
+const BEE_TABS=()=>{const g=typeof isInternMe==='function'&&(isInternMe()||isAdmin())?[['guide','📘 Intern guide']]:[];return beeLead()?[...g,['plan','Plan a day'],['reports','Reports'],['mine','My assignments'],['media','Media availabilities'],['settings','Settings']]:[...g,['mine','My assignments'],['media','Media availabilities']]};
 function pageBeeline(sub){
   if(!canBeeline())return shell('',`<div class="card"><h2>Beeline</h2><p class="desc">Beeline is for interns. Ask an admin to set your section to Executive → Intern.</p></div>`);
   const B=beeLoad();
@@ -146,7 +146,7 @@ function pageBeeline(sub){
   let view=m?m[1]:(beeLead()?'plan':'mine');const day=m&&m[2]||'';
   if(!beeLead()&&['plan','reports','settings'].includes(view))view='mine';
   const tab=view==='report'?'mine':view;
-  const head=`<div class="card bee-head"><div class="bee-top"><div><h2>🐝 Beeline</h2><p class="desc">${beeLead()?`Plan where interns go each day and compile their reports for ${typeof whoIs==='function'?whoIs('ex-cdag')+' and '+whoIs('ex-der'):'the Chief Deputy Attorney General and the Director of External Relations'}.`:'Your committee, floor, and media assignments, and the reports you write after each one.'}</p></div></div>
+  const head=`<div class="card bee-head"><div class="bee-top"><div><h2 class="bee-title">${ic('beeline')}Beeline</h2><p class="desc">${beeLead()?`Plan where interns go each day and compile their reports for ${typeof whoIs==='function'?whoIs('ex-cdag')+' and '+whoIs('ex-der'):'the Chief Deputy Attorney General and the Director of External Relations'}.`:'Your committee, floor, and media assignments, and the reports you write after each one.'}</p></div></div>
    <p style="margin:6px 0 0"><button type="button" class="btn sm" data-demo="beeline">${ic('spark')}See how Beeline works</button></p>
    ${view==='guide'||typeof igBanner!=='function'?'':igBanner()}
    <nav class="out-nav" aria-label="Beeline">${BEE_TABS().map(([k,l])=>`<a href="#beeline-${k}" class="${tab===k?'on':''}" ${tab===k?'aria-current="page"':''}>${l}</a>`).join('')}</nav></div>`;
@@ -365,7 +365,7 @@ function beeReportsPage(day){
   const order={am:0,floor:1,pm:2,media:3,extra:4};
   return `<div class="card"><div class="bee-daybar"><div class="field"><label for="beeRepDay">Day</label><input type="date" id="beeRepDay" value="${esc(day)}"></div><button class="btn" id="beeRepRefresh">${ic('repeat')}Refresh</button><span class="small muted">${plural(sub.length,'report')} in${reps.length>sub.length?`, ${reps.length-sub.length} still drafts`:''}. Checks for new ones every minute while this page is open.</span></div>${status}</div>
    <div class="card"><h2>Submit report</h2>${dl.at?`<p class="small"><span class="pill pass">${ic('check')}Submitted</span> ${fmtAP(new Date(dl.at))} by ${esc(pn(dl.by))} to ${esc((dl.to||[]).join(', '))} (${plural(dl.count||0,'report')})</p>`:''}
-    ${(cfg.recipients||[]).length?`<span class="flabel">Goes to</span><div class="daypick">${cfg.recipients.map(r=>`<label><input type="checkbox" data-beeto="${esc(r.email)}" checked>${staffBy(r.username)?staffChip(staffBy(r.username)):esc(r.name||r.email)}</label>`).join('')}</div><p class="tiny muted">Change who’s on this list under <a href="#beeline-settings">Settings</a>.</p>`:`<p class="small rev-banner">Nobody to send it to yet. The Chief Deputy Attorney General and the Director of External Relations are added automatically once their accounts have those sections and an email; add anyone else under <a href="#beeline-settings">Settings</a>.</p>`}
+    ${(cfg.recipients||[]).length?`<span class="flabel">Goes to</span><div class="daypick">${cfg.recipients.map(r=>`<label><input type="checkbox" data-beeto="${esc(r.email)}" checked>${staffBy(r.username)?staffChip(staffBy(r.username)):esc(r.name||r.email)}</label>`).join('')}</div><p class="tiny muted">Change who’s on this list under <a href="#beeline-settings">Settings</a>.</p>`:`<p class="small rev-banner">Nobody to send it to yet. The Chief Deputy Attorney General and the Director of External Relations are on the list by default once their accounts have those sections and an email; pick or uncheck people under <a href="#beeline-settings">Settings</a>.</p>`}
     <div class="field"><label for="beeDelNote">Note at the top (optional)</label><textarea id="beeDelNote" rows="2" placeholder="Anything you want to call out"></textarea></div>
     <div class="bee-actions"><button class="btn" id="beePreview">Preview the email</button><button class="btn primary" id="beeDeliver" ${sub.length?'':'disabled'}>${ic('mail')}Submit report</button><span class="small muted">${plural(sub.length,'intern report')} in the compilation</span></div><div id="beePrevBox"></div></div>
    <div class="card"><h2>The reports</h2>${reps.length?reps.slice().sort((a,b)=>order[a.slot]-order[b.slot]).map(one).join(''):'<p class="empty">No reports yet. They appear here as interns send them in.</p>'}</div>`;
@@ -373,11 +373,13 @@ function beeReportsPage(day){
 
 // ---------- Settings
 function beeSettingsPage(){
-  const c=BL.cfg||{};const accts=c.accounts||[];const auto=(c.recipients||[]).filter(r=>r.auto);const to=new Set(c.to||[]);
+  const c=BL.cfg||{};const accts=c.accounts||[];const to=new Set(c.to||[]);const skip=new Set(c.skip||[]);
   const lbl=a=>`${esc(a.name)}${a.section?` <span class="tiny muted">${esc(sectionName(a.section))}</span>`:''}`;
-  return `<div class="card"><h2>Who gets the compiled reports</h2><p class="desc">The lead intern submits each day’s reports to these people from the Reports page. Whoever is listed as Chief Deputy Attorney General and Director of External Relations is always included${auto.length?` (${auto.map(r=>esc(r.name)).join(' and ')})`:''}; pick anyone else with an account.</p>
-   <details class="ms" id="beeTo"><summary><span id="beeToSum">${esc([...auto.map(r=>r.name),...accts.filter(a=>to.has(a.username)&&!auto.some(r=>r.username===a.username)).map(a=>a.name)].join(', ')||'Pick people…')}</span></summary>
-    <div class="ms-list">${accts.length?accts.map(a=>{const isAuto=auto.some(r=>r.username===a.username);return `<label class="check"><input type="checkbox" data-beetou="${esc(a.username)}" ${isAuto||to.has(a.username)?'checked':''} ${isAuto?'disabled':''}><span>${lbl(a)}${isAuto?' <span class="pill muted">Always</span>':''}</span></label>`}).join(''):'<p class="small muted">No accounts with an email address yet.</p>'}</div></details>
+  const isLead=a=>typeof isLeadershipSection==='function'&&isLeadershipSection(a.section);
+  const on=a=>isLead(a)?!skip.has(a.username):to.has(a.username);
+  return `<div class="card"><h2>Who gets the compiled reports</h2><p class="desc">The lead intern submits each day’s reports to these people from the Reports page. Whoever is listed as Chief Deputy Attorney General and Director of External Relations is on the list by default; uncheck them if they shouldn’t get it, and pick anyone else with an account.</p>
+   <details class="ms" id="beeTo"><summary><span id="beeToSum">${esc(accts.filter(on).map(a=>a.name).join(', ')||'Pick people…')}</span></summary>
+    <div class="ms-list">${accts.length?accts.map(a=>`<label class="check"><input type="checkbox" data-beetou="${esc(a.username)}" data-lead="${isLead(a)?1:''}" ${on(a)?'checked':''}><span>${lbl(a)}${isLead(a)?' <span class="pill muted">Default</span>':''}</span></label>`).join(''):'<p class="small muted">No accounts with an email address yet.</p>'}</div></details>
    <p class="tiny muted">Only accounts with an email address are listed. People set their email under Your account → Your profile.</p></div>
    <div class="card"><h2>Floor time defaults</h2><div class="grid2" style="gap:12px"><div class="field"><label for="beeCfT">Usual floor time</label><input id="beeCfT" value="${esc(c.floorTime||'')}" placeholder="11:00 a.m."></div>
     <div class="field"><label for="beeCfW">Usually</label><select id="beeCfW">${[['before','Before the committees'],['between','Between morning and afternoon'],['after','After the committees']].map(([v,l])=>`<option value="${v}" ${c.floorWhen===v?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -439,11 +441,13 @@ function beeBind(){
     if(!confirm(`Submit the compiled reports for ${beeDayLabel(rday())} to ${to.join(', ')}?`))return;
     try{const j=await api('beeline/deliver',{day:rday(),to,note:($('beeDelNote')||{}).value||''});BEEREP[rday()].delivered=j.delivered;toast(j.results.some(r=>r.sent)?'Submitted':'Saved to the Outbox (email isn’t connected yet)');route(true)}catch(e){toast(e.message)}});
   // settings
-  const beeTo=()=>[...app.querySelectorAll('[data-beetou]')].filter(x=>x.checked&&!x.disabled).map(x=>x.dataset.beetou);
+  const beeBoxes=()=>[...app.querySelectorAll('[data-beetou]')];
+  const beeTo=()=>beeBoxes().filter(x=>x.checked&&!x.dataset.lead).map(x=>x.dataset.beetou);
+  const beeSkip=()=>beeBoxes().filter(x=>!x.checked&&x.dataset.lead).map(x=>x.dataset.beetou);
   app.querySelectorAll('[data-beetou]').forEach(x=>x.onchange=async()=>{const s=$('beeToSum');if(s)s.textContent=[...app.querySelectorAll('[data-beetou]')].filter(y=>y.checked).map(y=>y.closest('label').querySelector('span').childNodes[0].textContent.trim()).join(', ')||'Pick people…';
-    try{const j=await api('beeline/settings',{to:beeTo()});BL.cfg=j.cfg;toast('Saved')}catch(e){toast(e.message)}});
+    try{const j=await api('beeline/settings',{to:beeTo(),skip:beeSkip()});BL.cfg=j.cfg;toast('Saved')}catch(e){toast(e.message)}});
   on('beeCfSave','onclick',async()=>{
-    try{const j=await api('beeline/settings',{to:beeTo(),floorTime:$('beeCfT').value,floorWhen:$('beeCfW').value,rooms:{H:$('beeCfH').value,S:$('beeCfS').value}});BL.cfg=j.cfg;toast('Settings saved');route(true)}catch(e){toast(e.message)}});
+    try{const j=await api('beeline/settings',{to:beeTo(),skip:beeSkip(),floorTime:$('beeCfT').value,floorWhen:$('beeCfW').value,rooms:{H:$('beeCfH').value,S:$('beeCfS').value}});BL.cfg=j.cfg;toast('Settings saved');route(true)}catch(e){toast(e.message)}});
 }
 // Don't lose the plan when someone leaves the page right after a change.
 addEventListener('beforeunload',()=>{if(BEESAVE&&BEEPLAN&&BEEDAY){try{fetch('/api/beeline/plan',{method:'POST',keepalive:true,credentials:'same-origin',headers:{'Content-Type':'application/json','X-Docket':'1'},body:JSON.stringify({day:BEEDAY,plan:beeForSave()})})}catch{}}});
