@@ -150,7 +150,7 @@ function pageBeeline(sub){
   if(!beeLead()&&['plan','reports','settings'].includes(view))view='mine';
   const tab=view==='report'?'mine':view;
   const head=`<div class="card bee-head"><div class="bee-top"><div><h2 class="bee-title">${ic('beeline')}Beeline</h2><p class="desc">${beeLead()?`Plan where interns go each day and compile their reports for ${typeof whoIs==='function'?whoIs('ex-cdag')+' and '+whoIs('ex-der'):'the Chief Deputy Attorney General and the Director of External Relations'}.`:'Your committee, floor, and media assignments, and the reports you write after each one.'}</p></div></div>
-   <p style="margin:6px 0 0"><button type="button" class="btn sm" data-demo="beeline">${ic('spark')}See how Beeline works</button></p>
+   <p style="margin:6px 0 0">${walkBtn('beeline')}</p>
    ${view==='guide'||typeof igBanner!=='function'?'':igBanner()}
    <nav class="out-nav" aria-label="Beeline">${BEE_TABS().map(([k,l])=>`<a href="#beeline-${k}" class="${tab===k?'on':''}" ${tab===k?'aria-current="page"':''}>${l}</a>`).join('')}</nav></div>`;
   let body='';

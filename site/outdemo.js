@@ -1,11 +1,9 @@
-/* The Outreach walk-through: shown at the top of Outreach → Overview, step by step, and in a pop-up from the
-   "Walk me through it" button. It follows one idea from the wish list to a bill (the language, the divisions'
+/* The Outreach walk-through, opened from the "Walk me through it" button on Outreach in the same walk-through window
+   as every other one (demo.js → openDemo). It follows one idea from the wish list to a bill (the language, the divisions'
    input, redlines, sending it to the sponsor and drafter, the draft coming back) and then the rest of the tab
    (meetings, asks, testimony, interim, follow-ups). Everything is a mock-up with the signed-in person as the
    sender; nothing is saved or sent. */
 'use strict';
-let OUTDEMO_I=0;
-const odHide=()=>{try{return localStorage.getItem('dd-outdemo')==='hide'}catch(e){return false}};
 function outreachDemo(){
   const me=demoMe(),first=demoFirst(),b=demoBill(),name=b.file?b.title:`${shortNum(b.num)} ${b.title}`;
   const div=demoDiv(b),divs=[...new Set([...(b.sug||[]),...CONFIG.divisions.filter(d=>d.dept!=='executive').map(d=>d.id)])].slice(0,3).map(divName);
@@ -55,18 +53,3 @@ function outreachDemo(){
      <div class="demo-page"><div><b>Outreach</b> <span class="badge">2</span></div><div class="small">Follow up: ${esc(sp)} on the 90-day change · <span class="pill warn">Today</span></div></div>`],
   ];
 }
-function outDemoCard(){
-  if(odHide())return `<div class="out-demo-mini"><button type="button" class="linkbtn" id="odShow">${ic('spark')}Show the walk-through of how Outreach works</button></div>`;
-  const S=outreachDemo();OUTDEMO_I=Math.max(0,Math.min(S.length-1,OUTDEMO_I));const [t,who,html]=S[OUTDEMO_I];
-  return `<div class="card out-demo"><div class="demo-top"><div><span class="kicker">How Outreach works · Step ${OUTDEMO_I+1} of ${S.length}</span><h2>${esc(t)}</h2><span class="chip">${ic('user')}${esc(who)}</span></div>
-     <div style="display:flex;gap:6px"><button type="button" class="btn sm" data-demo="outreach" data-step="${OUTDEMO_I}">Full screen</button><button type="button" class="btn sm" id="odHide">Hide</button></div></div>
-    <div class="demo-dots">${S.map((s,j)=>`<button type="button" class="${j===OUTDEMO_I?'on':j<OUTDEMO_I?'done':''}" data-odgo="${j}" aria-label="Step ${j+1}: ${esc(s[0])}"></button>`).join('')}</div>
-    <div class="out-demo-body">${html}</div>
-    <div class="demo-nav"><button type="button" class="btn" data-odgo="${OUTDEMO_I-1}" ${OUTDEMO_I===0?'disabled':''}>← Back</button><span class="tiny muted">A mock-up. Nothing here is saved or sent.</span><button type="button" class="btn primary" data-odgo="${OUTDEMO_I+1}">${OUTDEMO_I===S.length-1?'Done':'Next →'}</button></div></div>`;
-}
-document.addEventListener('click',e=>{
-  const g=e.target.closest&&e.target.closest('[data-odgo]');
-  if(g){e.preventDefault();const n=+g.dataset.odgo,S=outreachDemo();if(n>=S.length){try{localStorage.setItem('dd-outdemo','hide')}catch(_){}OUTDEMO_I=0}else OUTDEMO_I=Math.max(0,n);route(true);const c=document.querySelector('.out-demo');if(c&&c.getBoundingClientRect().top<0)c.scrollIntoView({block:'start'});return}
-  if(e.target.closest&&e.target.closest('#odHide')){try{localStorage.setItem('dd-outdemo','hide')}catch(_){}route(true);return}
-  if(e.target.closest&&e.target.closest('#odShow')){try{localStorage.removeItem('dd-outdemo')}catch(_){}OUTDEMO_I=0;route(true)}
-});

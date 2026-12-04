@@ -81,7 +81,7 @@ function pageFiscal(){
   else if(FHVIEW==='board') body=fhBoard();
   else body=fhSettings();
   return shell('fiscal',`
-   <div class="card fh-head"><div class="fh-title"><div><h2>Fiscal Hive</h2><p class="desc">Route each new bill and substitute to the divisions that should estimate its cost. Divisions answer by email; their answers land here.</p><button type="button" class="btn sm demo-btn" data-demo="fiscal">▶ See how it works, start to finish</button></div>${fhAccuracy()}</div>
+   <div class="card fh-head"><div class="fh-title"><div><h2>Fiscal Hive</h2><p class="desc">Route each new bill and substitute to the divisions that should estimate its cost. Divisions answer by email; their answers land here.</p>${walkBtn('fiscal')}</div>${fhAccuracy()}</div>
     ${q.length?`<div class="fh-queue" role="status"><b>${plural(qBills,'bill')} queued for ${plural(qDivs,'division')}.</b> <span>One email per division goes out when you leave the Fiscal Hive, sign out, or after 10 idle minutes.</span><button class="btn sm primary" id="fhSend">Send now</button></div>`:''}
     ${FH.mailReady?'':`<div class="fh-note">Email isn’t connected yet, so messages are saved to the <a href="#fiscal" data-fhview="settings">Outbox</a> instead of being sent. Everything else works, including the answer links.</div>`}
     <nav class="fh-tabs" aria-label="Fiscal Hive views">${views.map(([k,l,n])=>`<button type="button" data-fhview="${k}" class="${FHVIEW===k?'on':''}" aria-pressed="${FHVIEW===k}">${l}${n!==''?` <span class="n">${n}</span>`:''}</button>`).join('')}</nav></div>

@@ -11,7 +11,7 @@ function trkLoad(force){
   if(!TRK||force){TRK={loading:true};api('tracker').then(j=>{TRK=j;route(true)}).catch(e=>{TRK={error:e.message}})}
   return TRK;
 }
-const TRK_TIMES='about 6:40 am, 12:40 pm, 5:25 pm and 7:40 pm on weekdays';
+const TRK_TIMES='about 6:40 am, 12:40 pm, 5:25 pm, and 7:40 pm on weekdays';
 function trkSyncLine(sy){
   if(!sy)return `<p class="small muted">Not synced yet. It updates ${TRK_TIMES}, right after the Legislature data refresh.</p>`;
   const when=`${fmtLong(new Date(sy.at))} at ${fmtTime(new Date(sy.at))}`;
@@ -34,12 +34,12 @@ function trackerHTML(dl=''){
   const c=(T&&!T.error&&T.cfg)||{};
   if(T.error||!c.url){
     if(!isAdmin())return '';
-    return `<div class="card trk-card"><h2>${ic('file')}${esc(c.name||'2027 Bill Tracker (Draft)')}</h2><p class="desc">${T.error?esc(T.error):'Paste the workbook’s Share link on the <a href="#admin">Admin tab</a> to show it here and keep it up to date from Deseret Docket.'}</p>${dl}<div class="trk-btns">${dlBtn}</div></div>`;
+    return `<div class="card trk-card"><h2>${ic('file')}${esc(c.name||'2027 Bill Tracker (Draft)')}</h2><p class="desc">${T.error?esc(T.error):'Paste the workbook’s Share link on the <a href="#admin">Admin tab</a> to show it here and keep it up to date from Deseret Docket.'}</p>${dl}<div class="trk-btns">${dlBtn}${walkBtn('tracker')}</div></div>`;
   }
   return `<div class="card trk-card"><h2>${ic('file')}${esc(c.name)}</h2><p class="desc">The office’s shared Excel tracker. Deseret Docket fills in the <b>${esc(c.sheet||'Deseret Docket')}</b> sheet ${TRK_TIMES}.</p>
     ${trkSyncLine(T.sync)}${trkPreview(T.sync)}
     ${dl}
-    <div class="trk-btns"><a class="btn primary" href="${esc(c.url)}" target="_blank" rel="noopener">${ic('external')}Open in Excel</a>${dlBtn}</div>
+    <div class="trk-btns"><a class="btn primary" href="${esc(c.url)}" target="_blank" rel="noopener">${ic('external')}Open in Excel</a>${dlBtn}${walkBtn('tracker')}</div>
     ${isAdmin()?`<p class="tiny muted" style="margin-top:8px">Only accounts you allow see the workbook (Admin → Edit → “Can see the shared bill tracker workbook”). Only admins see the download.</p>`:''}</div>`;
 }
 function adminTrackerHTML(){
@@ -50,7 +50,7 @@ function adminTrackerHTML(){
   const c=T.cfg||{};
   const who=(ADMIN&&ADMIN.users||[]).filter(u=>!u.disabled&&(u.role==='admin'||u.perms.tracker));
   const sessions=(INDEX&&INDEX.sessions||[]).map(x=>x.id);
-  return `<div class="card" id="trkAdmin"><h2>Bill tracker workbook</h2><p class="desc">The shared Excel workbook the office keeps on SharePoint. Deseret Docket writes its office list into one sheet of it four times each weekday, right after the Legislature data update, and the Updates page shows a preview with the link to the people you choose.</p>
+  return `<div class="card" id="trkAdmin"><h2>Bill tracker workbook</h2><p class="desc">The shared Excel workbook the office keeps on SharePoint. Deseret Docket writes its office list into one sheet of it four times each weekday, right after the Legislature data update, and the Updates page shows a preview with the link to the people you choose.</p><p style="margin:0 0 12px">${walkBtn('tracker')}</p>
    <form id="trkForm" class="grid2" style="gap:12px;align-items:end">
     <div class="field" style="grid-column:1/-1"><label for="trkUrl">Share link to the workbook</label><input id="trkUrl" value="${esc(c.url)}" placeholder="https://agutah-my.sharepoint.com/:x:/g/personal/…" style="width:100%"></div>
     <div class="field"><label for="trkName">Name people see</label><input id="trkName" value="${esc(c.name)}" maxlength="80" style="width:100%"></div>

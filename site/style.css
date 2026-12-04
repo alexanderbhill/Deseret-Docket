@@ -1678,3 +1678,32 @@ table.frz-on td.frz::after,table.frz-on th.frz::after{content:"";position:absolu
 .bee-phform input{flex:1;min-width:0}
 .bee-askph{border-top-color:var(--honey)}
 .bee-askph h2{display:flex;align-items:center;gap:6px}
+
+/* Every walk-through: the same fixed-size window, so Back and Next stay put and every step is the same size */
+dialog.demo-dlg{width:min(900px,94vw);height:min(720px,90vh);max-height:90vh;display:none;flex-direction:column;overflow:hidden}
+dialog.demo-dlg[open]{display:flex}
+.demo-dlg .demo-top h2{min-height:1.3em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.demo-dlg .demo-top>div{min-width:0}
+.demo-dlg .demo-top .kicker{display:inline-flex;align-items:center;gap:5px}
+.demo-dlg .demo-body{flex:1;min-height:0;max-height:none;overflow:auto;padding-right:4px}
+.demo-dlg .demo-nav{flex:none}
+.demo-dots button{height:8px}
+.demo-dots button:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.demo-keys kbd{font:600 11px var(--sans);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:#fff;color:var(--navy)}
+@media (max-width:600px){.demo-keys{display:none}dialog.demo-dlg{height:90vh}}
+.walk-btn{gap:6px}
+/* the Excel mock-up in the bill tracker walk-through */
+.xl{border:1px solid #c8c6c4;border-radius:8px;overflow:hidden;background:#fff;font:13px/1.35 "Segoe UI",-apple-system,Arial,sans-serif;color:#252423;margin-top:8px}
+.xl-bar{display:flex;align-items:center;gap:10px;background:#107c41;color:#fff;padding:7px 12px}
+.xl-logo{display:grid;place-items:center;width:20px;height:20px;border-radius:3px;background:#fff;color:#107c41;font-weight:800;font-size:12px}
+.xl-saved{margin-left:auto;font-size:12px;opacity:.85}
+.xl-rib{display:flex;gap:16px;padding:6px 12px;background:#f3f2f1;border-bottom:1px solid #e1dfdd;font-size:12.5px}
+.xl-rib .on{color:#107c41;font-weight:600;border-bottom:2px solid #107c41}
+.xl-grid{overflow:auto}
+.xl-grid table{border-collapse:collapse;width:100%;min-width:640px}
+.xl-grid th,.xl-grid td{border:1px solid #e1dfdd;padding:4px 8px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.xl-grid thead th,.xl-grid tbody th{background:#f3f2f1;color:#605e5c;font-weight:400;text-align:center;width:28px}
+.xl-h td{font-weight:700;background:#e6f2ea}
+.xl-hi{background:#fff4ce!important;outline:2px solid #107c41;outline-offset:-2px;font-weight:600}
+.xl-tabs{display:flex;gap:2px;background:#f3f2f1;border-top:1px solid #e1dfdd;padding:0 8px;font-size:12.5px}
+.xl-tabs span{padding:5px 12px;color:#605e5c}.xl-tabs .on{background:#fff;color:#107c41;font-weight:600;border-bottom:2px solid #107c41}

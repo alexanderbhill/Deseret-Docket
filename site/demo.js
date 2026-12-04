@@ -1,4 +1,5 @@
-/* Walk-through demos, for while email isn't connected: the whole Fiscal Hive round trip (POC → division
+/* Walk-throughs ("Walk me through it"), all in one fixed-size window with keyboard shortcuts: the bill tracker workbook,
+   and, for while email isn't connected: the whole Fiscal Hive round trip (POC → division
    email → answer → reminder → dashboard), the alert emails people sign up for on Updates, and the draft review
    loop with Outlook connected (drafter's email → divisions → POC → back to the drafter in the same thread). Everything
    here is a mock-up built from a real bill; nothing is saved or sent. The email designs match
@@ -120,20 +121,53 @@ function reviewDemo(){
    ['Today, and what connecting adds','Admins',`<p><b>Works today:</b> logging drafts, the three columns, the division emails and their answer pages, reminders, the “all in” email to whoever sent the request, the feedback draft, and the trail. Until the office’s sending domain is set up, the division emails wait in Fiscal Hive → Settings → <b>Outbox</b>, where you can open them and test the links.</p>
      <p><b>Connecting Outlook adds</b> the three green steps: spotting drafts in ${esc(first)}’s inbox, sending the feedback from their own mailbox in the same thread, and logging replies on its own. IT would add two Microsoft Graph permissions to the app registration the office already uses for the bill tracker workbook: <b>Mail.Send</b> and <b>Mail.Read</b>, limited to the mailboxes of the people who use Draft review. That’s best done once Deseret Docket is running on the office’s own servers.</p>`]];
 }
+// The bill tracker workbook: how Deseret Docket fills in the office's Excel tracker. A mock-up with real bills.
+function trackerDemo(){
+  const pool=Object.values(BILLS).flat().filter(b=>!b.file&&b.title&&!(typeof isBudgetBill==='function'&&isBudgetBill(b)));
+  const mine=pool.filter(b=>typeof onOffice==='function'&&ME&&onOffice(b));
+  const rows=(mine.length>=5?mine:pool.filter(b=>(b.sug||[]).length)).slice(0,6);
+  const pos=['Support','Monitor','Oppose','Monitor','Support','No position'],pri=['High','Medium','High','Low','Medium','Low'];
+  const dept=b=>{const d=(b.sug||[])[0];return d?(typeof divName==='function'?divName(d):d):'Civil'};
+  const tc=(typeof TRK!=='undefined'&&TRK&&TRK.cfg)||{};const name=tc.name||'2027 Bill Tracker (Draft)';const sheet=tc.sheet||'Deseret Docket';
+  const xl=(hiRow,hiCol,tab)=>`<div class="xl"><div class="xl-bar"><span class="xl-logo">X</span><b>${esc(name)}.xlsx</b><span class="xl-saved">Saved to SharePoint</span></div>
+   <div class="xl-rib">${['File','Home','Insert','Data','Review','View'].map((t,i)=>`<span class="${i===1?'on':''}">${t}</span>`).join('')}</div>
+   <div class="xl-grid"><table><thead><tr><th></th>${['A','B','C','D','E','F'].map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>
+    <tr class="xl-h"><th>1</th><td>Bill</td><td>Title</td><td>Division</td><td>Position</td><td>Priority</td><td>Last action</td></tr>
+    ${rows.map((b,i)=>`<tr><th>${i+2}</th><td>${esc(shortNum(b.num))}</td><td>${esc(b.title)}</td><td>${esc(dept(b))}</td><td class="${hiRow===i&&hiCol==='pos'?'xl-hi':''}">${esc(hiRow===i&&hiCol==='pos'?'Support':pos[i])}</td><td>${pri[i]}</td><td>${esc(String(b.act||'In committee').slice(0,34))}</td></tr>`).join('')}
+   </tbody></table></div>
+   <div class="xl-tabs"><span class="${tab==='team'?'on':''}">Team notes</span><span class="${tab!=='team'?'on':''}">${esc(sheet)}</span><span>+</span></div></div>`;
+  const b0=rows[0]||{num:'HB0101',title:'Example Bill'};
+  return [
+   ['The office’s tracker, in Excel','Everyone with access',`<p>The office keeps its bill tracker as an Excel workbook on SharePoint. Deseret Docket keeps one sheet of it up to date, so the workbook always matches the office list.</p>${xl(-1,'',0)}`],
+   ['Deseret Docket fills in its own sheet','Automatic',`<p>Four times each weekday (${esc(TRK_TIMES)}), Deseret Docket rewrites the <b>${esc(sheet)}</b> sheet with every bill on the office list. Every other sheet, like your team’s notes, is left alone.</p>${xl(-1,'',0)}`],
+   ['Change a bill on Deseret Docket…','You',`<p>Set the office position on ${esc(shortNum(b0.num))} in the Bills table, the way you always do.</p><div class="demo-page"><div><b class="billnum">${esc(shortNum(b0.num))}</b> <span class="serif">${esc(b0.title)}</span></div><div class="small" style="margin-top:6px">Position: <span class="pill pass">Support</span> <span class="tiny muted">saved just now</span></div></div>`],
+   ['…and the workbook catches up','Automatic',`<p>At the next update the row changes in Excel too. Nobody has to copy anything across.</p>${xl(0,'pos',0)}`],
+   ['Open it, or download a .csv','Updates page',`<p>The tracker tile on the Updates page has <b>Open in Excel</b> and, for admins, <b>Download .csv</b>: the office list with the same columns, ready for Excel, Numbers, or Google Sheets.</p><div class="demo-page"><div><b>${esc(name)}</b></div><div style="margin-top:8px">${dbtn('Open in Excel','#002147','#fff')}${dbtn('Download .csv','#fff','#002147')}</div></div>`],
+   ['Who can see it','Admins',`<p>Only the people an admin allows see the workbook: Admin → Edit → <b>Can see the shared bill tracker workbook</b>. Admins see it and the download automatically.</p>`]];
+}
+const DEMO_NAMES={fiscal:'Fiscal Hive',review:'Draft review',beeline:'Beeline',outreach:'Outreach',alerts:'Email alerts',tracker:'Bill tracker workbook'};
+// The one launcher every walk-through uses.
+const walkBtn=(kind,step)=>`<button type="button" class="btn sm walk-btn" data-demo="${kind}"${step!=null?` data-step="${step}"`:''}>${ic('spark')}Walk me through it</button>`;
+// Every walk-through opens in the same fixed-size window: same place for Back and Next on every step, and keyboard
+// shortcuts (← → or J K to move, Home and End, 1–9 to jump, Esc to close).
 function openDemo(kind,start){
-  const steps=kind==='fiscal'?fiscalDemo():kind==='review'?reviewDemo():kind==='beeline'&&typeof beelineDemo==='function'?beelineDemo():kind==='outreach'&&typeof outreachDemo==='function'?outreachDemo():alertsDemo();let i=Math.max(0,Math.min(steps.length-1,+start||0));
+  const steps=kind==='fiscal'?fiscalDemo():kind==='review'?reviewDemo():kind==='beeline'&&typeof beelineDemo==='function'?beelineDemo():kind==='outreach'&&typeof outreachDemo==='function'?outreachDemo():kind==='tracker'?trackerDemo():alertsDemo();let i=Math.max(0,Math.min(steps.length-1,+start||0));
   let dlg=$('demoDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='demoDlg';dlg.className='demo-dlg';document.body.appendChild(dlg)}
+  const go=n=>{n=Math.max(0,Math.min(steps.length-1,n));if(n!==i){i=n;draw()}};
   const draw=()=>{const [t,who,html]=steps[i];
-    dlg.innerHTML=`<div class="demo-top"><div><span class="kicker">${kind==='fiscal'?'Fiscal Hive demo':kind==='review'?'Draft review demo':kind==='outreach'?'How Outreach works':kind==='beeline'?'How Beeline works':'Email alerts demo'} · Step ${i+1} of ${steps.length}</span><h2>${esc(t)}</h2><span class="chip">${ic('user')}${esc(who)}</span></div><button type="button" class="btn sm" data-dx>Close</button></div>
-     <div class="demo-dots">${steps.map((s,j)=>`<button type="button" class="${j===i?'on':j<i?'done':''}" data-dgo="${j}" aria-label="Step ${j+1}: ${esc(s[0])}"></button>`).join('')}</div>
-     <div class="demo-body">${html}</div>
-     <div class="demo-nav"><button type="button" class="btn" data-dprev ${i===0?'disabled':''}>← Back</button><span class="tiny muted">A mock-up with a real bill. Nothing is saved or sent.</span><button type="button" class="btn primary" data-dnext>${i===steps.length-1?'Done':'Next →'}</button></div>`;
+    dlg.innerHTML=`<div class="demo-top"><div><span class="kicker">${ic('spark')}Walk-through · ${esc(DEMO_NAMES[kind]||'Deseret Docket')} · Step ${i+1} of ${steps.length}</span><h2>${esc(t)}</h2><span class="chip">${ic('user')}${esc(who)}</span></div><button type="button" class="btn sm" data-dx aria-label="Close the walk-through">Close</button></div>
+     <div class="demo-dots" role="tablist">${steps.map((s,j)=>`<button type="button" role="tab" aria-selected="${j===i}" class="${j===i?'on':j<i?'done':''}" data-dgo="${j}" title="${j+1}. ${esc(s[0])}" aria-label="Step ${j+1}: ${esc(s[0])}"></button>`).join('')}</div>
+     <div class="demo-body" tabindex="-1">${html}</div>
+     <div class="demo-nav"><button type="button" class="btn" data-dprev ${i===0?'disabled':''}>← Back</button><span class="tiny muted demo-keys"><kbd>←</kbd> <kbd>→</kbd> to move · <kbd>Esc</kbd> to close · A mock-up; nothing is saved or sent.</span><button type="button" class="btn primary" data-dnext>${i===steps.length-1?'Done':'Next →'}</button></div>`;
     dlg.querySelector('[data-dx]').onclick=()=>dlg.close();
-    dlg.querySelector('[data-dprev]').onclick=()=>{if(i>0){i--;draw()}};
-    dlg.querySelector('[data-dnext]').onclick=()=>{if(i<steps.length-1){i++;draw()}else dlg.close()};
-    dlg.querySelectorAll('[data-dgo]').forEach(b=>b.onclick=()=>{i=+b.dataset.dgo;draw()});
+    dlg.querySelector('[data-dprev]').onclick=()=>go(i-1);
+    dlg.querySelector('[data-dnext]').onclick=()=>{if(i<steps.length-1)go(i+1);else dlg.close()};
+    dlg.querySelectorAll('[data-dgo]').forEach(b=>b.onclick=()=>go(+b.dataset.dgo));
+    dlg.querySelector('[data-dnext]').focus({preventScroll:true});
   };
-  draw();if(!dlg.open)dlg.showModal();
-  dlg.onkeydown=e=>{if(e.key==='ArrowRight'&&i<steps.length-1){i++;draw()}else if(e.key==='ArrowLeft'&&i>0){i--;draw()}};
+  draw();if(!dlg.open)dlg.showModal();dlg.querySelector('[data-dnext]').focus({preventScroll:true});
+  dlg.onkeydown=e=>{if(e.target.matches&&e.target.matches('input,textarea,select'))return;
+    const k=e.key;if(k==='ArrowRight'||k==='j'||k==='PageDown'){e.preventDefault();go(i+1)}else if(k==='ArrowLeft'||k==='k'||k==='PageUp'){e.preventDefault();go(i-1)}
+    else if(k==='Home'){e.preventDefault();go(0)}else if(k==='End'){e.preventDefault();go(steps.length-1)}else if(/^[1-9]$/.test(k)){go(+k-1)}};
 }
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-demo]');if(b){e.preventDefault();openDemo(b.dataset.demo,b.dataset.step)}});
