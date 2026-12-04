@@ -48,10 +48,10 @@ let infoEl=null, infoT=null;
 function closeInfo(){clearTimeout(infoT);if(infoEl){infoEl.remove();infoEl=null}}
 function openInfo(t){
   const [kind,...rest]=t.dataset.info.split(':');const id=rest.join(':');
-  const html=kind==='leg'?legCard(id):kind==='com'?comCard(id):kind==='div'?divCard(id):kind==='agp'&&typeof agPersonCard==='function'?agPersonCard(id):kind==='html'?t.dataset.infohtml:'';
+  const html=kind==='leg'?legCard(id):kind==='com'?comCard(id):kind==='div'?divCard(id):kind==='agp'&&typeof agPersonCard==='function'?agPersonCard(id):kind==='staff'&&typeof staffCard==='function'?staffCard(id):kind==='html'?t.dataset.infohtml:'';
   if(!html)return;
   closeInfo();infoEl=document.createElement('div');infoEl.className='spcard infocard';infoEl.setAttribute('role','dialog');infoEl.innerHTML=html;infoEl.dataset.for=t.dataset.info;
-  document.body.appendChild(infoEl);
+  (t.closest('dialog[open]')||document.body).appendChild(infoEl); // inside a pop-up, the card has to live in it to show on top
   const r=t.getBoundingClientRect(),w=300;infoEl.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';
   let top=r.bottom+6;if(top+infoEl.offsetHeight>innerHeight-50)top=Math.max(8,r.top-infoEl.offsetHeight-6);infoEl.style.top=top+'px';
   infoEl.onmouseenter=()=>clearTimeout(infoT);infoEl.onmouseleave=()=>{infoT=setTimeout(closeInfo,250)};

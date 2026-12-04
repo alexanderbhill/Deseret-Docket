@@ -46,7 +46,7 @@ function adminInternsHTML(){
   const legs=(LEGS||[]).filter(l=>l.id), keys=new Set(legs.map(legBK)), list=I.list||{};
   const have=legs.filter(l=>(list[legBK(l)]||[]).length).length, orphan=Object.keys(list).filter(k=>!keys.has(k)).length;
   return `<div class="card" id="intCard"><h2>${ic('user','h')}Legislative interns</h2>
-   <p class="desc">Upload the Legislature’s list of interns, and every legislator’s profile gets a <b>Contact their intern</b> button for anyone signed in (guests never see it). Excel or CSV. The columns don’t need exact names: it looks for the legislator (their name, or chamber and district) and the intern’s name, email and phone. You’ll see how each row matched before anything is saved.</p>
+   <p class="desc">Upload the Legislature’s list of interns, and every legislator’s profile gets a <b>Contact their intern</b> button for anyone signed in (guests never see it). Excel or CSV. The columns don’t need exact names: it looks for the legislator (their name, or chamber and district) and the intern’s name, email, and phone. You’ll see how each row matched before anything is saved.</p>
    <div class="bd-prog"><i><b style="width:${legs.length?have/legs.length*100:0}%"></b></i><span><b>${have}</b> of ${legs.length} legislators have an intern contact${I.at?` · last changed by ${esc(I.by||'')} on ${esc(fmtLong(new Date(I.at)))}${I.file?` (${esc(I.file)})`:''}`:''}</span></div>
    ${orphan?`<p class="tiny muted">${plural(orphan,'contact')} for legislators not in the Legislature’s current list (they’ll attach once they are).</p>`:''}
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="btn primary">${ic('file')}Upload the intern list<input type="file" id="intImp" accept=".xlsx,.xls,.csv" hidden></label>

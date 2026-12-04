@@ -1,7 +1,7 @@
 /* Learn → AG Office Showdown: a timed quiz built from the AG's Office fun facts, recent big cases and
    the office's priorities. Ten timed questions, four colored answers, more points for faster answers,
    a streak bonus, and after each question the fact itself, phrased the way you'd say it to other
-   interns, legislators, friends and family. Best scores go on the Learn leaderboard (game "agquiz").
+   interns, legislators, friends, and family. Best scores go on the Learn leaderboard (game "agquiz").
    Sources: attorneygeneral.utah.gov (history, Executive Team, staff bios, newsroom, 2025 Impact report)
    and news coverage of the Kalshi (Oct. 2026), Live Nation (Apr. 2026) and Snap cases. */
 'use strict';
@@ -15,13 +15,13 @@ const AGK_BANK=[
  ['Derek Brown is Utah’s ___ Attorney General.',['22nd','12th','18th','30th'],'Derek Brown, who took office in January 2025, is Utah’s 22nd Attorney General.'],
  ['Who was Utah’s first woman Attorney General?',['Jan Graham','Christine Durham','Olene Walker','Deidre Henderson'],'Jan Graham, elected in 1992, was the first woman to hold the office.'],
  ['Who served the longest as Attorney General?',['Mark Shurtleff, 12 years','Sean Reyes, 11 years','Jan Graham, 8 years','Vernon Romney, 8 years'],'Mark Shurtleff served 12 years, from 2001 to 2013.'],
- ['The office describes its work with three words. Which are they?',['Counselors, protectors and stewards','Prosecutors, defenders and judges','Lawyers, lobbyists and leaders','Investigators, auditors and advisers'],'Think three hats: counselors to state government, protectors of Utahns, and stewards of public lands, water and taxpayer dollars.'],
- ['About how many state agencies, boards, commissions and schools does the office represent?',['About 60','About 6','About 600','Only the governor’s office'],'The AG is the state’s lawyer: it represents nearly 60 agencies, boards, commissions, colleges and universities.'],
- ['Which of these is NOT one of the office’s five departments?',['Federal Affairs','Appellate','Public Protection','Criminal'],'The five departments are Appellate, Civil, Criminal, Public Protection and Administration, led by the AG and the Executive Team.'],
+ ['The office describes its work with three words. Which are they?',['Counselors, protectors, and stewards','Prosecutors, defenders, and judges','Lawyers, lobbyists, and leaders','Investigators, auditors, and advisers'],'Think three hats: counselors to state government, protectors of Utahns, and stewards of public lands, water, and taxpayer dollars.'],
+ ['About how many state agencies, boards, commissions, and schools does the office represent?',['About 60','About 6','About 600','Only the governor’s office'],'The AG is the state’s lawyer: it represents nearly 60 agencies, boards, commissions, colleges, and universities.'],
+ ['Which of these is NOT one of the office’s five departments?',['Federal Affairs','Appellate','Public Protection','Criminal'],'The five departments are Appellate, Civil, Criminal, Public Protection, and Administration, led by the AG and the Executive Team.'],
  ['Which of these does the AG’s Office NOT run?',['Local police departments','Statewide prosecutions that cross county lines','Defending state laws in court','Legal advice to state agencies'],'It doesn’t oversee local police or the courts. It prosecutes cases that need special skills or cross county lines, and it defends the state.'],
  ['Who leads the Appellate Department and defends Utah’s laws on appeal?',['Solicitor General Stanford Purser','Administrator John Dougall','Daniel Burton','Douglas Crapo'],'Solicitor General Stanford Purser oversees appeals and defending Utah’s laws and constitution.'],
- ['Who is the Chief Deputy Attorney General and General Counsel, the office’s senior executive?',['Daniel Burton','Mark E. Burns','Stewart Young','Katie Hass'],'Daniel Burton runs the office’s legal, legislative, administrative and communications work under AG Brown.'],
- ['Who leads the office’s work with the Legislature, agencies, business leaders and advocacy groups?',['Katie Hass, Director of External Relations','Stanford Purser, Solicitor General','John Dougall, Administrator','Stewart Young, Criminal Deputy'],'Katie Hass, Deputy General Counsel and Director of External Relations, is the office’s point person with the Legislature.'],
+ ['Who is the Chief Deputy Attorney General and General Counsel, the office’s senior executive?',['Daniel Burton','Mark E. Burns','Stewart Young','Katie Hass'],'Daniel Burton runs the office’s legal, legislative, administrative, and communications work under AG Brown.'],
+ ['Who leads the office’s work with the Legislature, agencies, business leaders, and advocacy groups?',['Katie Hass, Director of External Relations','Stanford Purser, Solicitor General','John Dougall, Administrator','Stewart Young, Criminal Deputy'],'Katie Hass, Deputy General Counsel and Director of External Relations, is the office’s point person with the Legislature.'],
  ['Before becoming AG, Derek Brown served in which part of state government?',['The Utah House of Representatives','The Utah Supreme Court','The governor’s cabinet','The State Tax Commission'],'He represented House District 49, was counsel to U.S. Sens. Bennett and Hatch, and later chaired the Utah Republican Party.'],
  ['In October 2026, Utah sued which “prediction market” for taking sports and other bets from Utahns?',['Kalshi','DraftKings','Robinhood','Polymarket'],'Utah has banned gambling since statehood. The office says Kalshi made an estimated $30 million to $61 million in fees from Utah bets and is asking a court to stop it.'],
  ['Right after Utah sued Kalshi, who sued Utah over its gambling enforcement?',['The U.S. government and the Commodity Futures Trading Commission','The Utah Legislature','The NCAA','Nevada'],'The federal government and the CFTC sued Utah and AG Brown in federal court on October 26, 2026, so this fight is now on two tracks.'],
@@ -56,7 +56,7 @@ function agkNext(){if(AGK.i+1>=AGK.qs.length){AGK.state='end';if(typeof lgBest==
 const AGK_SHAPES=[['▲','red'],['◆','blue'],['●','yellow'],['■','green']];
 function gameAG(){
   if(AGK.state==='start'){agkStop();return `<div class="card agk agk-start"><div class="agk-logo">⚡</div><h2>AG Office Showdown</h2>
-    <p class="desc">${AGK_N} questions about the Utah Attorney General’s Office: its history, who leads it, the big cases lately and what it’s focused on now. You get ${AGK_SECS} seconds each. Faster right answers score more, and streaks add a bonus.</p>
+    <p class="desc">${AGK_N} questions about the Utah Attorney General’s Office: its history, who leads it, the big cases lately, and what it’s focused on now. You get ${AGK_SECS} seconds each. Faster right answers score more, and streaks add a bonus.</p>
     <p><button class="btn primary agk-go" id="agkStart">Start</button></p>${LG.best.agquiz?`<p class="small muted">Your best: ${LG.best.agquiz.toLocaleString()} points</p>`:''}
     <p class="tiny muted">Keys: <kbd>1</kbd>–<kbd>4</kbd> to answer · <kbd>Enter</kbd> for the next question</p></div>`}
   if(AGK.state==='end'){const pct=Math.round(AGK.right/AGK.qs.length*100);

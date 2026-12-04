@@ -9,7 +9,7 @@
    Stored as Outreach items of kind "wish" (lib/outreach.js). */
 'use strict';
 let WISHSES='';
-const WISH_LISTS=[['office','OAG wish list','What the office itself wants changed.'],['client','Client wish list','Requests from the agencies the office represents.'],['outside','Outside ideas','Ideas from legislators, advocacy groups and others that the office is weighing in on.']];
+const WISH_LISTS=[['office','OAG wish list','What the office itself wants changed.'],['client','Client wish list','Requests from the agencies the office represents.'],['outside','Outside ideas','Ideas from legislators, advocacy groups, and others that the office is weighing in on.']];
 const WISH_STEPS=[['idea','Idea'],['drafting','Writing the language'],['ready','Language ready'],['sent','Sent to sponsor or drafter'],['filed','Bill file opened'],['numbered','Numbered bill'],['passed','Passed']];
 const wishStep=s=>Math.max(0,WISH_STEPS.findIndex(x=>x[0]===s));
 const wishPill=it=>it.status==='parked'?'<span class="pill muted">Parked</span>':`<span class="wish-st s${wishStep(it.status)}">${esc((WISH_STEPS.find(x=>x[0]===it.status)||WISH_STEPS[0])[1])}</span>`;

@@ -1538,3 +1538,131 @@ span.bee-flag{cursor:default;border-color:transparent;background:transparent}
 .bee-inote{margin-top:4px;padding:4px 8px;background:var(--cream);border-left:3px solid var(--goldc)}
 .bee-prev{width:100%;height:560px;border:1px solid var(--line);border-radius:8px;margin-top:12px;background:#fff}
 .bee-mav{padding:8px 10px;border-left:3px solid var(--maroon);background:var(--surface-2);border-radius:6px;margin:8px 0}
+
+/* Updates: one tracker tile with the workbook and the download, each with its own button */
+.trk-dl{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.trk-dl h3{margin:0 0 4px;font-size:16px;color:var(--navy)}
+.trk-dl p{margin:0}
+.trk-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+
+/* Budget → warm vs pushback: compact rows that open on hover, focus or click */
+.talk-item.tc{padding:7px 8px;gap:10px;cursor:pointer;align-items:center}
+.talk-item.tc .kicker{font-size:11px}
+.talk-item.tc .tc-l{display:block;font-size:14.5px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.talk-item.tc .tc-more{display:none}
+.talk-item.tc .talk-m{transform:scale(.85);transform-origin:right center;cursor:pointer}
+.talk-item.tc:hover,.talk-item.tc:focus-visible,.talk-item.tc.open{background:var(--surface-2)}
+.talk-item.tc:hover .tc-l,.talk-item.tc:focus-within .tc-l,.talk-item.tc.open .tc-l{white-space:normal}
+.talk-item.tc:hover .tc-more,.talk-item.tc:focus-within .tc-more,.talk-item.tc.open .tc-more{display:block}
+@media (hover:none){.talk-item.tc:hover:not(.open) .tc-more,.talk-item.tc:focus-within:not(.open) .tc-more{display:none}.talk-item.tc.open .tc-more{display:block}}
+
+/* Learn: tiles not opened yet */
+.learn-tile{position:relative}
+.learn-tile.unseen{border-top-color:var(--honey);box-shadow:0 0 0 2px rgba(227,165,42,.28)}
+.lt-new{position:absolute;top:10px;right:10px;font-size:11.5px;font-weight:700;letter-spacing:.02em;color:var(--bee-ink);background:#f7dc9a;border:1px solid var(--honey);border-radius:999px;padding:2px 9px}
+.lt-new.static{position:static;display:inline-block;vertical-align:1px}
+.learn-nav a.unseen{position:relative}
+.learn-nav a.unseen::after{content:"";position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--honey);border:2px solid #fff}
+.learn-left{background:var(--gold-bg);border-left:4px solid var(--honey);border-radius:8px;padding:12px 16px;margin:4px 0 18px;font-size:15px}
+.learn-left.done{border-left-color:var(--green);background:var(--green-bg)}
+
+/* staff names with a hover card (phone, email, org-chart profile) */
+.staffx{border-bottom:1px dotted var(--steel);cursor:pointer;font-weight:inherit;color:inherit}
+.staff-ct{display:grid;gap:4px;font-size:14px}
+.staff-ct a{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.spcard .hd .agface{width:52px;height:52px;margin:0}
+
+/* Beeline: the intern guide link and the multi-pick list of recipients */
+.ig-banner{display:flex;align-items:center;gap:14px;margin:12px 0 4px;padding:14px 16px;border-radius:10px;background:var(--gold-bg);border:1px solid var(--goldc);border-left:5px solid var(--honey);text-decoration:none;color:var(--ink)}
+.ig-banner:hover{border-color:var(--honey)}
+.ig-banner .ig-bi{font-size:30px;line-height:1}
+.ig-banner>span:nth-child(2){flex:1;display:grid;gap:2px}.ig-banner b{color:var(--navy);font-size:17px}
+@media (max-width:600px){.ig-banner{flex-wrap:wrap}.ig-banner .btn{width:100%;justify-content:center}}
+details.ms{position:relative;max-width:560px}
+details.ms>summary{list-style:none;cursor:pointer;border:1px solid var(--field);border-radius:8px;padding:9px 34px 9px 12px;background:#fff;position:relative}
+details.ms>summary::-webkit-details-marker{display:none}
+details.ms>summary::after{content:"▾";position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--steel)}
+details.ms[open]>summary{border-color:var(--navy)}
+.ms-list{margin-top:6px;border:1px solid var(--line-2);border-radius:8px;background:#fff;max-height:300px;overflow:auto;padding:6px 10px;box-shadow:var(--shadow)}
+.ms-list .check{margin:4px 0}
+
+/* ---------- the Legislative Intern Guide (Beeline → Intern guide, and the welcome pop-up) ---------- */
+.ig-wrap{padding:0;overflow:hidden}
+.ig{font-size:16px;line-height:1.55}
+.ig h2{font-family:var(--serif);font-weight:500;font-size:clamp(24px,3vw,30px);line-height:1.15;margin:0 0 6px;color:var(--navy)}
+.ig h3{font-size:17px;margin:20px 0 8px;color:var(--navy)}
+.ig p{max-width:74ch}
+.ig-mast{background:var(--navy);color:#fff;border-bottom:4px solid var(--goldc);padding:20px 24px 0}
+.ig-brand{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-size:19px;color:#d4dde6}.ig-brand svg{width:36px;height:36px}
+.ig-mast h1{font-family:var(--serif);font-weight:500;font-size:clamp(28px,4vw,42px);line-height:1.08;margin:12px 0 14px;color:#fff}
+.ig-nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;align-items:flex-end}
+.ig-nav::-webkit-scrollbar{display:none}
+.ig-nav button{flex:none;background:none;border:0;border-bottom:3px solid transparent;color:#c9d5e1;padding:9px 12px 11px;cursor:pointer;font-size:15.5px;white-space:nowrap}
+.ig-nav button:hover{color:#fff;border-bottom-color:var(--goldc)}
+.ig-nav .ig-print{margin-left:auto;display:inline-flex;align-items:center;color:var(--goldc)}
+.ig-card{padding:24px 26px;border-bottom:1px solid var(--line);scroll-margin-top:12px}
+.ig-desc{color:var(--muted);font-size:15.5px;margin:0 0 16px}
+.ig-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.ig-box{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:14px 16px}.ig-box h3{margin-top:0}
+.ig ul{margin:0;padding-left:20px}.ig li{margin:0 0 6px}
+.ig-alert{background:var(--red-bg);border-left:4px solid var(--maroon);border-radius:6px;padding:14px 16px;margin:16px 0 0}.ig-alert>b:first-child{color:var(--maroon)}
+.ig-sched{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid var(--line)}
+.ig-sched li{display:grid;grid-template-columns:140px minmax(0,1fr);gap:18px;padding:12px 0;border-bottom:1px solid var(--line);align-items:baseline;margin:0}
+.ig-sched li:nth-child(even){background:linear-gradient(90deg,var(--row-alt),transparent 70%)}
+.ig-sched .t{font-family:var(--serif);font-size:22px;color:var(--navy);white-space:nowrap;font-variant-numeric:tabular-nums;padding-left:8px}
+.ig-sched b{display:block;font-size:16.5px;color:var(--navy)}.ig-sched li span:not(.t){color:var(--muted);font-size:15px}
+.ig-steps{counter-reset:s;list-style:none;margin:0;padding:0}
+.ig-steps>li{position:relative;padding:0 0 16px 50px;counter-increment:s;margin:0}
+.ig-steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;background:var(--navy);color:#fff;font-family:var(--serif);font-size:18px;display:grid;place-items:center}
+.ig-steps>li:not(:last-child)::after{content:"";position:absolute;left:16px;top:38px;bottom:4px;width:2px;background:var(--goldc)}
+.ig-steps b.h{display:block;font-size:16.5px;color:var(--navy);margin-bottom:2px}
+.ig-ui{display:inline-block;font-size:13.5px;font-weight:600;background:var(--surface-2);border:1px solid var(--line-2);border-radius:6px;padding:0 7px;color:var(--navy);white-space:nowrap}
+.ig-flag{color:var(--maroon);font-weight:700}
+.ig-lts{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.ig-lt{position:relative;display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-top:3px solid var(--goldc);border-radius:10px;background:#fff;text-decoration:none;color:var(--ink)}
+.ig-lt:hover{box-shadow:var(--shadow)}
+.ig-lt .ico{font-size:26px;line-height:1.1}
+.ig-lt b{display:block;color:var(--navy);font-size:15.5px}.ig-lt b .ic{margin-left:4px;width:.85em}
+.ig-lt .small{color:var(--muted);display:block;margin-top:2px}
+.ig-lt.unseen{border-top-color:var(--honey);box-shadow:0 0 0 2px rgba(227,165,42,.25)}
+.ig-new{position:absolute;top:-9px;right:10px;font-size:11px;font-weight:700;color:var(--bee-ink);background:#f7dc9a;border:1px solid var(--honey);border-radius:999px;padding:1px 8px}
+.ig-code{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 28px;margin:0;padding:0;list-style:none;counter-reset:c}
+.ig-code li{counter-increment:c;padding:12px 0 12px 38px;position:relative;border-bottom:1px solid var(--line);font-size:15px;margin:0}
+.ig-code li::before{content:counter(c);position:absolute;left:0;top:12px;font-family:var(--serif);font-size:20px;color:var(--gold)}
+.ig-code li>b{display:block;color:var(--navy);font-size:16px}
+.ig-bp{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13.5px}.ig-bp ul{padding-left:16px;margin:4px 0 0}.ig-bp li{margin:0 0 3px}
+.ig-sign{margin-top:20px;border:1px solid var(--line-2);border-radius:8px;padding:16px 18px;background:var(--surface-2)}.ig-sign>b{color:var(--navy)}
+.ig-lines{display:grid;grid-template-columns:2fr 2fr 1fr;gap:26px;margin-top:28px}
+.ig-lines div{border-top:1px solid var(--ink);padding-top:4px;font-size:13px;color:var(--muted)}
+.ig-tips{list-style:none;padding:0!important;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px}
+.ig-tips li{padding:10px 0 10px 14px;border-left:3px solid var(--goldc);font-size:15px;margin:0}.ig-tips b{color:var(--navy)}
+.ig-ppl{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.ig-p{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-size:14.5px;display:grid;gap:2px;align-content:start}
+.ig-p>b{font-size:16px;color:var(--navy)}.ig-p i{font-style:normal;color:var(--muted);font-size:13.5px}
+.ig-p a{overflow-wrap:anywhere}
+.ig-foot{background:var(--navy);color:#d4dde6;font-size:13.5px;padding:16px 24px}
+@media (max-width:760px){.ig-g2,.ig-code,.ig-tips,.ig-bp{grid-template-columns:minmax(0,1fr)}.ig-card{padding:20px 16px}.ig-sched li{grid-template-columns:minmax(0,1fr);gap:2px}.ig-sched .t{font-size:19px}.ig-lines{grid-template-columns:minmax(0,1fr)}}
+/* the welcome pop-up */
+dialog.ig-dlg{width:min(1000px,96vw);max-width:96vw;max-height:92vh;padding:0;border:0;border-radius:12px;overflow:hidden;display:none;flex-direction:column}
+dialog.ig-dlg[open]{display:flex}
+dialog.ig-dlg::backdrop{background:rgba(0,33,71,.55)}
+.ig-dlg-top{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 18px;background:var(--gold-bg);border-bottom:1px solid var(--goldc);flex-wrap:wrap}
+.ig-dlg-body{overflow:auto;flex:1}
+#igPrint{display:none}
+@media print{
+ body.ig-printing>*:not(#igPrint){display:none!important}
+ body.ig-printing #igPrint{display:block}
+ #igPrint .ig-nav{display:none}
+ #igPrint .ig-mast,#igPrint .ig-foot,#igPrint .ig-alert,#igPrint .ig-box,#igPrint .ig-steps>li::before,#igPrint .ig-p,#igPrint .ig-sched li{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ #igPrint .ig-card{break-inside:auto}
+ #igPrint #ig-docket,#igPrint #ig-conduct,#igPrint #ig-contacts{break-before:page}
+ #igPrint .ig-box,#igPrint .ig-p,#igPrint .ig-sched li,#igPrint .ig-steps>li,#igPrint .ig-code li,#igPrint .ig-sign,#igPrint .ig-alert,#igPrint .ig-lt{break-inside:avoid}
+ #igPrint a{text-decoration:none;color:inherit}
+}
+
+/* Frozen columns: headings get a solid background (and stay on one line) so text scrolling under them doesn't show through */
+table.frz-on th{white-space:nowrap}
+table.frz-on th.frz{background:var(--surface);background-clip:padding-box}
+table.frz-on.bills th.frz,.budpage table.frz-on th.frz{background:var(--navy)}
+table.frz-on td.frz{background-clip:padding-box}
+table.frz-on td.frz::after,table.frz-on th.frz::after{content:"";position:absolute;top:0;bottom:0;right:-1px;width:1px;background:inherit}

@@ -44,6 +44,22 @@
    "codes": []
   },
   {
+   "id": "ex-cdag",
+   "dept": "executive",
+   "name": "Chief Deputy Attorney General",
+   "_about": "Gets access to everything, including Outreach. The site names this person wherever it says who interns text, who gets reporters' questions and who gets the compiled intern reports.",
+   "keywords": [],
+   "codes": []
+  },
+  {
+   "id": "ex-der",
+   "dept": "executive",
+   "name": "Director of External Relations",
+   "_about": "Gets access to everything, including Outreach. Named alongside the Chief Deputy Attorney General in the intern guide and gets the compiled intern reports.",
+   "keywords": [],
+   "codes": []
+  },
+  {
    "id": "ex-intern",
    "dept": "executive",
    "name": "Intern",

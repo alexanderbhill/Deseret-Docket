@@ -24,7 +24,7 @@ function autoAssess(b){
   if(b.fn&&b.fn.none) return {divs,need:'unlikely',why:'The Legislature’s fiscal note found no direct cost to the state',sum:b.description||'',conf:70,src:'auto'};
   if(hits.length>=2) return {divs,need:'likely',why:`The bill text mentions ${hits.slice(0,3).map(h=>`“${h}”`).join(', ')}`,sum:b.description||'',conf:Math.min(75,50+hits.length*8),src:'auto'};
   if(hits.length===1) return {divs,need:'unsure',why:`The bill text mentions “${hits[0]}”`,sum:b.description||'',conf:45,src:'auto'};
-  return {divs,need:'unlikely',why:'Nothing in the title, summary or fiscal note points to a cost',sum:b.description||'',conf:40,src:'auto'};
+  return {divs,need:'unlikely',why:'Nothing in the title, summary, or fiscal note points to a cost',sum:b.description||'',conf:40,src:'auto'};
 }
 const NEED_LABEL={likely:'Likely impact',unlikely:'Probably none',unsure:'Not sure'};
 const NEED_CLS={likely:'warn',unlikely:'muted',unsure:'ink'};
@@ -186,7 +186,7 @@ function fhStaffParse(rows){
 }
 function fhStaffCard(){
   const P=FHSTAFF&&FHSTAFF.people;
-  return `<div class="card"><h2>Staff list upload</h2><p class="desc">Upload a spreadsheet of staff with their email and what they cover (one row per person). Columns can be in any order; the site looks for an email column, a name column, a “covers” column (division names, separated by commas) and an optional Role column (Send or CC). You’ll see a preview before anything changes.</p>
+  return `<div class="card"><h2>Staff list upload</h2><p class="desc">Upload a spreadsheet of staff with their email and what they cover (one row per person). Columns can be in any order; the site looks for an email column, a name column, a “covers” column (division names, separated by commas), and an optional Role column (Send or CC). You’ll see a preview before anything changes.</p>
    <div class="filters"><div class="field"><label for="fhStaffFile">Excel or CSV file</label><input type="file" id="fhStaffFile" accept=".xlsx,.xls,.csv,.txt"></div></div>
    ${FHSTAFF&&FHSTAFF.err?`<p class="small" style="color:var(--maroon)">${esc(FHSTAFF.err)}</p>`:''}
    ${P?`<p class="small"><b>${plural(P.length,'person')}</b> found · ${P.filter(p=>p.divs.length).length} matched to a division. Fix any row before adding.</p>

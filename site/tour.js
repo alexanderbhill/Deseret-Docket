@@ -4,18 +4,18 @@
 'use strict';
 const TOUR=[
   {hash:'updates',sel:'nav.tabs',title:'Welcome to Deseret Docket',text:'This quick tour walks through each page. Use Next and Back, or press Esc to stop. You can take it again any time from Help.'},
-  {hash:'updates',sel:'main .card',title:'Today’s updates',text:'Every change to a bill today, newest first: new hearings, substitutes, floor moves and fiscal notes. Switch between the office list, your bills and every bill.'},
+  {hash:'updates',sel:'main .card',title:'Today’s updates',text:'Every change to a bill today, newest first: new hearings, substitutes, floor moves, and fiscal notes. Switch between the office list, your bills, and every bill.'},
   {hash:'updates',sel:'#emForm',need:'me',title:'Email alerts',text:'Turn on the emails you want (morning calendar, day-before heads-up, end-of-day recap) and choose when each one arrives.'},
-  {hash:'bills',sel:'#billForm',title:'Find any bill',text:'Filter by what’s on the office list, assigned to you, heard this week, or matching the watch list. Search finds bill numbers, titles, sponsors and notes.'},
+  {hash:'bills',sel:'#billForm',title:'Find any bill',text:'Filter by what’s on the office list, assigned to you, heard this week, or matching the watch list. Search finds bill numbers, titles, sponsors, and notes.'},
   {hash:'bills',sel:'table.bills thead',title:'Arrange the table your way',text:'Click a heading to sort. Drag a heading to move the column, or use Columns to hide and reorder. Your layout is saved to your account.'},
   {hash:'bills',sel:'td.c-sponsor .spn',title:'Sponsor cards',text:'Hover a sponsor’s name for their photo and district, plus a button that starts an email to them with the bill number and title already in the subject line.'},
-  {hash:'bills',sel:'td.c-position, td.c-departments',need:'me',title:'The office’s columns',text:'Set the office position, department, division, association positions and assignments right in the table. Everyone signed in sees the same information.'},
+  {hash:'bills',sel:'td.c-position, td.c-departments',need:'me',title:'The office’s columns',text:'Set the office position, department, division, association positions, and assignments right in the table. Everyone signed in sees the same information.'},
   {hash:'updates',sel:'#hearingsCard',title:'Hearings',text:'Upcoming committee agendas with your bills, soonest first. When two important bills are heard at the same time in different rooms, you’ll see a warning.'},
-  {hash:'learn-members',sel:'#legRank',title:'Members and their bills',text:'On the Learn tab: every legislator, ranked by how many bills they’re sponsoring. Open a profile for a photo, committees and how each member’s votes line up with the positions you track.'},
+  {hash:'learn-members',sel:'#legRank',title:'Members and their bills',text:'On the Learn tab: every legislator, ranked by how many bills they’re sponsoring. Open a profile for a photo, committees, and how each member’s votes line up with the positions you track.'},
   {hash:'budget',sel:'.budtabs',title:'Budget',text:'Tabs for the big picture, any appropriations committee’s budget and fiscal notes, legislators’ and the office’s requests, and what’s said in appropriations meetings.'},
   {hash:'bills',sel:'#watchToggle',need:'me',title:'Watch list',text:'Open the watch list from the Bills page: words and Utah Code chapters the office cares about. Every bill’s full text is checked against them, and substitutes that touch them raise an alert.'},
   {hash:'fiscal',sel:'main .card',need:'fiscal',title:'Fiscal Hive',text:'Route new bills and substitutes to the right division in a few clicks. Divisions answer by email, and their estimates come back here.'},
-  {hash:'postsession',sel:'main .card',need:'wrap',title:'Session wrap-up',text:'The end-of-session scorecard, governor watch, implementation tracker and your personal season recap.'},
+  {hash:'postsession',sel:'main .card',need:'wrap',title:'Session wrap-up',text:'The end-of-session scorecard, governor watch, implementation tracker, and your personal season recap.'},
   {hash:'learn',sel:'main .card',title:'Learn the Legislature',text:'Games and visual guides for new staff and interns: match faces to names, guess who said it, and walk through how a bill becomes law.'},
   {hash:'admin',sel:'main .card',need:'admin',title:'Admin',text:'Approve account requests, choose what each person can see and change, and upload association positions and budget documents.'},
   {hash:'updates',sel:'#sineDie',title:'Sine die countdown',text:'Always at the bottom of the page: the time left until the session ends at sine die.'},
@@ -50,7 +50,7 @@ async function tourStep(){
 document.addEventListener('keydown',e=>{if(!TS)return;if(e.key==='Escape')endTour();else if(e.key==='ArrowRight'&&TS.i<TS.steps.length-1){TS.i++;tourStep()}else if(e.key==='ArrowLeft'&&TS.i>0){TS.i--;tourStep()}});
 window.addEventListener('resize',()=>TS&&placeTour());
 // First sign-in: start the tour once.
-function maybeStartTour(){if(ME&&!(ME.prefs&&ME.prefs.tourDone)&&!lsGet('docket-tour-done',0))setTimeout(startTour,900)}
+function maybeStartTour(){if(typeof igPending==='function'&&igPending()){setTimeout(()=>{if(igPending()&&!document.querySelector('dialog[open]'))showGuidePopup()},700);return}if(ME&&!(ME.prefs&&ME.prefs.tourDone)&&!lsGet('docket-tour-done',0))setTimeout(startTour,900)}
 
 // Help menu (in the masthead)
 document.addEventListener('click',e=>{
@@ -68,19 +68,19 @@ document.addEventListener('click',e=>{
 function pageFeatures(){
   const F=[
     ['Track','list',[
-      ['list','Every bill, one table','Numbered bills and bill files, refreshed four times each weekday. Filter, sort, rearrange columns and download to Excel.','#bills'],
-      ['flag','Positions and assignments','Set the office position, priority, departments, divisions and who owns each bill, right in the table or on the bill page.','#bills',1],
+      ['list','Every bill, one table','Numbered bills and bill files, refreshed four times each weekday. Filter, sort, rearrange columns, and download to Excel.','#bills'],
+      ['flag','Positions and assignments','Set the office position, priority, departments, divisions, and who owns each bill, right in the table or on the bill page.','#bills',1],
       ['users','Association positions','Upload where outside associations stand, or set them by hand on any bill.','#bills',1],
       ['eye','Watch list','Words and code sections you care about, highlighted in every bill that uses them.','#bills',1]]],
     ['Stay ahead','bell',[
       ['bell','Today’s updates','Every change to a bill today, newest first, plus new bill files.','#updates'],
       ['calendar','Hearings','Upcoming committee agendas with your bills, soonest first.','#updates'],
-      ['mail','Email alerts','Morning calendar, day-before heads-up and end-of-day recap, on the days and times you pick.','#updates'],
+      ['mail','Email alerts','Morning calendar, day-before heads-up, and end-of-day recap, on the days and times you pick.','#updates'],
       ['clock','Sine die countdown','Always at the bottom of the page.','#updates']]],
     ['Understand a bill','file',[
-      ['spark','Progress and at a glance','Where the bill is, its stance, priority, fiscal impact and next hearing, at the top of every bill.','#bills'],
+      ['spark','Progress and at a glance','Where the bill is, its stance, priority, fiscal impact, and next hearing, at the top of every bill.','#bills'],
       ['diff','What changed','Struck and added text for every substitute, summarized, with watch-list matches first.','#bills'],
-      ['mic','Hearings and debate','Agendas, recordings and transcripts, with every mention of the Attorney General flagged.','#bills'],
+      ['mic','Hearings and debate','Agendas, recordings, and transcripts, with every mention of the Attorney General flagged.','#bills'],
       ['repeat','Has this bill run before?','Earlier versions, how far they got, and every roll-call vote.','#bills'],
       ['news','News','Newspaper coverage of the bill and which way it leans.','#bills'],
       ['scale','What the AG office will have to do','The office’s notes plus every place the bill text gives the Attorney General a role.','#bills',1]]],
@@ -89,10 +89,10 @@ function pageFeatures(){
       ['hive','Fiscal Hive','Send new bills to the right divisions for cost estimates; answers come back by email.','#fiscal','fiscal']]],
     ['People and learning','users',[
       ['users','Members and their bills','Every legislator ranked by how many bills they’re sponsoring; open anyone for a full profile.','#learn-members'],
-      ['book','Learn the Legislature','Face match, Red or blue?, Who said it?, Capitol quirks, vocabulary and how a bill becomes law.','#learn'],
+      ['book','Learn the Legislature','Face match, Red or blue?, Who said it?, Capitol quirks, vocabulary, and how a bill becomes law.','#learn'],
       ['trophy','Leaderboard','See who in the office has the longest streak in each game.','#learn-board',1]]],
     ['End of session','wrap',[
-      ['wrap','Session wrap-up','A scorecard for every position the office took, governor watch and an implementation tracker.','#postsession',1],
+      ['wrap','Session wrap-up','A scorecard for every position the office took, governor watch, and an implementation tracker.','#postsession',1],
       ['file','Prep packets','A one-page brief for any bill, ready to print.','#bills',1]]],
   ];
   const ok=x=>x[4]==='fiscal'?canFiscal():x[4]?!!ME:true;
@@ -110,7 +110,7 @@ function pageAbout(){
   const sec=[
     ['users','Only people the office approves','Every account is approved or invited by an admin, who chooses what each person can see and change. Guests see public bill information only, and nothing a guest changes is saved.'],
     ['gear','Passwords are never stored','Passwords are scrambled with PBKDF2 (100,000 rounds) before they’re saved, so nobody, including admins, can read them. Sign-ins use signed, secure cookies that expire.'],
-    ['building','Office information stays in the site’s database','Positions, notes, assignments and Fiscal Hive answers live in the site’s own Cloudflare database. They aren’t sold, shared or sent to outside services.'],
+    ['building','Office information stays in the site’s database','Positions, notes, assignments, and Fiscal Hive answers live in the site’s own Cloudflare database. They aren’t sold, shared, or sent to outside services.'],
     ['spark','No AI reads the office’s data','The site doesn’t send office information to any AI service. The “Ask Claude” buttons only open claude.ai in your browser with a bill’s public title and summary, and only when you click them.'],
     ['file','Public information comes from public sources','Bill data comes from the Utah Legislature’s website and API, news from Utah newspapers’ public feeds, and the budget from the Legislature’s budget data.'],
     ['mail','Emails never include office positions','Alert emails link to the public bill pages and leave out the office’s positions and notes.'],
@@ -118,7 +118,7 @@ function pageAbout(){
   ];
   return shell('',`<div class="card about-hero"><div class="ab-top">${BEE}<div><h2>About Deseret Docket</h2><p class="desc">A bill tracker for the Utah Legislature, built by Alexander Hill.</p></div></div>
     ${to?`<p>Questions or comments? Email <a href="mailto:${esc(to)}">${esc(to)}</a>.</p>`:''}
-    <div class="fbbtns"><button type="button" class="dlbig" data-fb="bug">${ic('x')}<span><b>Report a bug</b><small>Something broken, wrong or confusing</small></span></button><button type="button" class="dlbig alt" data-fb="feature">${ic('spark')}<span><b>Request a feature</b><small>An idea that would make the site more useful</small></span></button></div></div>
+    <div class="fbbtns"><button type="button" class="dlbig" data-fb="bug">${ic('x')}<span><b>Report a bug</b><small>Something broken, wrong, or confusing</small></span></button><button type="button" class="dlbig alt" data-fb="feature">${ic('spark')}<span><b>Request a feature</b><small>An idea that would make the site more useful</small></span></button></div></div>
    ${typeof aboutExtrasHTML==='function'?aboutExtrasHTML():''}
    <div class="card"><h2>${ic('scale','h')}How the office’s information is protected</h2><div class="feats">${sec.map(x=>`<div class="feat"><span class="fi">${ic(x[0])}</span><span><b>${esc(x[1])}</b><span>${esc(x[2])}</span></span></div>`).join('')}</div></div>
    <dialog id="fbDlg"></dialog>`);

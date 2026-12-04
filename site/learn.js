@@ -67,7 +67,7 @@ const STEPS=[
  ['Bill file opened','A legislator asks Legislative Research and General Counsel to draft a bill. Only the title is public at first.','📝'],
  ['Numbered and introduced','The bill gets a number (H.B. 12, S.B. 3) and a first reading on the floor of the house where it started.','🔢'],
  ['Rules Committee','Rules decides which standing committee hears it. Bills can sit in Rules a long time, or never leave.','🗂️'],
- ['Standing committee hearing','The sponsor presents, the public testifies, and the committee votes: favorable, held, amended or substituted.','🏛️'],
+ ['Standing committee hearing','The sponsor presents, the public testifies, and the committee votes: favorable, held, amended, or substituted.','🏛️'],
  ['Second reading calendar','Back on the floor. In the Senate, bills are debated and voted on second reading too.','📋'],
  ['Third reading and final vote','The final debate and vote in that house. A bill can be circled (put on hold) and uncircled later.','🗳️'],
  ['The other house','It all repeats in the second chamber: Rules, committee, second and third readings.','🔁'],
@@ -95,30 +95,37 @@ const TERMS=[
 const LEARN_PLAY=[['faces','🧑‍⚖️','Face match','See a photo, pick the legislator. Then flip it: see a name, pick the face.'],
  ['map','🗺️','District map','Find a legislator’s district on the map of Utah, or name who represents the gold one.'],
  ['party','🗳️','Red or blue?','Guess whether each legislator is a Republican or a Democrat from the photo.'],
- ['facts','✨','Fun facts','A clue about someone’s job, hometown or years in office. Who is it?'],
+ ['facts','✨','Fun facts','A clue about someone’s job, hometown, or years in office. Who is it?'],
  ['quotes','💬','Who said it?','A real line from a committee hearing. Guess which legislator said it.'],
  ['redo','🏛️','Capitol quirks','Jell-O, the state dinosaur, a 45-day session: odd bills and fun facts from Utah’s Legislature.'],
  ['terms','📖','Floor vocabulary','Circled, sine die, concurrence… learn the words you’ll hear on day one.'],
- ['agquiz','⚡','AG Office Showdown','A fast, timed quiz on the Attorney General’s Office: its history, leaders, big cases and priorities.'],
+ ['agquiz','⚡','AG Office Showdown','A fast, timed quiz on the Attorney General’s Office: its history, leaders, big cases, and priorities.'],
  ['meet','🤝','Meet the Legislature','Tap each legislator’s face once you’ve talked with them. See who’s left and how you stack up on the leaderboard.'],
  ['bdays','🎂','Birthday hunt','Help find the birthdays of the legislators the office doesn’t have yet. A team effort, so it isn’t on the leaderboard.'],
  ['board','🏆','Leaderboard','See who in the office leads each game, and who’s met the most legislators.']];
 // Projects everyone works on together (no points). The Birthday hunt moved into the games list; kept for later ones.
 const LEARN_TEAM=[];
 const LEARN_READ=[['process','🛤️','How a bill becomes law','Where bill ideas come from, who drafts and prices them, every step to the governor, and how the budget gets built.'],
- ['ag','⚖️','The AG’s Office, explained','Counselors, protectors and stewards: the org chart, what each division does, the office in the news, and fun facts.'],
+ ['ag','⚖️','The AG’s Office, explained','Counselors, protectors, and stewards: the org chart, what each division does, the office in the news, and fun facts.'],
  ['districts','📍','Where every legislator is','A map of Utah with a dot for each senator or representative, colored by party.'],
  ['members','👥','Members and their bills','Every legislator with a photo, ranked by how many bills they’re sponsoring this session.'],
- ['https://utahsenate.smugmug.com','📸','Utah Senate photos','The Senate’s photo galleries: floor sessions, committee hearings, bill signings and Capitol events.'],
+ ['https://utahsenate.smugmug.com','📸','Utah Senate photos','The Senate’s photo galleries: floor sessions, committee hearings, bill signings, and Capitol events.'],
  ['https://utahpolicy.com','📰','Utah Policy','Daily political news and analysis from the Capitol: who’s up, who’s down, and what the Legislature is fighting about.'],
- ['https://utahstatecapitol.utah.gov/parking-maps-directions/','🗺️','Capitol maps and parking','The Capitol’s own page: where to park, which entrance to use, and building maps to find every committee room.'],
- ['https://adambrown.info/p/research/utah_legislature','📊','Adam Brown’s guide to the Legislature','A BYU political scientist’s data on every session: bill statistics, how legislators vote, ideology scores and rankings.']];
-function learnTile([k,i,t,d]){const ext=/^https?:/.test(k);
-  return `<a class="learn-tile${ext?' ext':''}" href="${ext?k:'#learn-'+k}"${ext?' target="_blank" rel="noopener"':''}><span class="ico">${i}</span><b>${t}${ext&&typeof ic==='function'?ic('external'):''}</b><span>${d}</span>${!ext&&LG.best[k]?`<span class="best">Best: ${LG.best[k]}</span>`:''}${ext?`<span class="tiny muted">${esc(k.replace(/^https?:\/\/(www\.)?/,'').split('/')[0])}</span>`:''}</a>`}
+ ['https://utahstatecapitol.utah.gov/parking-maps-directions/','🅿️','Capitol maps and parking','The Capitol’s own page: where to park, which entrance to use, and building maps to find every committee room.'],
+ ['https://adambrown.info/p/research/utah_legislature','📊','Adam Brown’s guide to the Legislature','A BYU political scientist’s data on every session: bill statistics, how legislators vote, ideology scores, and rankings.']];
+// Which Learn tiles this person has opened (saved with their account, or in this browser for guests), so the
+// ones they haven't are marked and they're nudged to look at each one.
+const learnSeenList=()=>ME?((ME.prefs||{}).learnSeen||[]):lsGet('docket-learn-seen',[]);
+const learnIsSeen=k=>learnSeenList().includes(k);
+function markLearnSeen(k){if(!k||learnIsSeen(k))return;const l=[...learnSeenList(),k];if(ME){ME.prefs=ME.prefs||{};ME.prefs.learnSeen=l;api('prefs',{learnSeen:l}).catch(()=>{})}else lsSet('docket-learn-seen',l)}
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.learn-tile');if(a&&a.dataset.learnk)markLearnSeen(a.dataset.learnk)});
+function learnTile([k,i,t,d]){const ext=/^https?:/.test(k);const seen=learnIsSeen(k);
+  return `<a class="learn-tile${ext?' ext':''}${seen?'':' unseen'}" data-learnk="${esc(k)}" href="${ext?k:'#learn-'+k}"${ext?' target="_blank" rel="noopener"':''}>${seen?'':'<span class="lt-new">Not opened yet</span>'}<span class="ico">${i}</span><b>${t}${ext&&typeof ic==='function'?ic('external'):''}</b><span>${d}</span>${!ext&&LG.best[k]?`<span class="best">Best: ${LG.best[k]}</span>`:''}${ext?`<span class="tiny muted">${esc(k.replace(/^https?:\/\/(www\.)?/,'').split('/')[0])}</span>`:''}</a>`}
 function pageLearn(sub,extra=''){
   if(LG.sub!==(sub||'')){LG.sub=sub||'';LG.q=null;LG.answered=null}
+  if(sub&&[...LEARN_PLAY,...LEARN_READ].some(t=>t[0]===sub))markLearnSeen(sub);
   if(!LEGS)return shell('learn','<div class="card"><p>Loading legislators…</p></div>');
-  const cur=sub||'', chip=([k,i,t])=>/^https?:/.test(k)?'':`<a href="#learn-${k}" class="${cur===k?'on':''}">${i} ${t}</a>`;
+  const cur=sub||'', chip=([k,i,t])=>/^https?:/.test(k)?'':`<a href="#learn-${k}" class="${cur===k?'on':''}${learnIsSeen(k)||cur===k?'':' unseen'}"${learnIsSeen(k)||cur===k?'':' title="Not opened yet"'}>${i} ${t}</a>`;
   const head=`<div class="card learn-hero"><div><h2>Learn the Legislature</h2></div>
    <nav class="learn-nav" aria-label="Learn"><a href="#learn" class="${cur===''?'on':''}">🏠 Start</a></nav>
    <div class="learn-navs"><nav class="learn-nav" aria-label="Games"><span class="nav-l">Play</span>${LEARN_PLAY.map(chip).join('')}</nav>
@@ -132,9 +139,10 @@ function pageLearn(sub,extra=''){
   // Skip anything two people have flagged.
   for(let i=0;i<25&&body&&pick[sub]&&LG.q&&!LG.answered&&isHidden(qidOf(sub,LG.q));i++){LG.q=null;body=pick[sub]()}
   const qid=qidOf(sub,LG.q), mine=qid&&ME&&(loadFlags()[qid]||[]).includes(ME.user);
-  if(qid&&ME&&body.startsWith('<div class="card lg"'))body=body.slice(0,-6)+`<p class="lg-flag">${mine?'<span class="tiny muted">🚩 You flagged this question. It’s removed once someone else flags it too.</span> <button type="button" class="linkbtn tiny" data-lgunflag="'+esc(qid)+'">Undo</button>':'<button type="button" class="linkbtn tiny" data-lgflag="'+esc(qid)+'" title="Wrong, confusing or has more than one right answer? Two flags remove it.">🚩 Flag this question</button>'}</p></div>`;
+  if(qid&&ME&&body.startsWith('<div class="card lg"'))body=body.slice(0,-6)+`<p class="lg-flag">${mine?'<span class="tiny muted">🚩 You flagged this question. It’s removed once someone else flags it too.</span> <button type="button" class="linkbtn tiny" data-lgunflag="'+esc(qid)+'">Undo</button>':'<button type="button" class="linkbtn tiny" data-lgflag="'+esc(qid)+'" title="Wrong, confusing, or has more than one right answer? Two flags remove it.">🚩 Flag this question</button>'}</p></div>`;
   if(body.startsWith('<div class="card lg"')&&body.endsWith('</div>')&&!(sub==='map'&&LG.q&&LG.q.mode==='where'))body=body.slice(0,-6)+(sub==='party'?`<p class="tiny muted lg-keys">Keys: <kbd>R</kbd> or <kbd>D</kbd> to answer · <kbd>Enter</kbd> for the next one</p>`:keyHint())+'</div>';
-  if(!body) body=`<h3 class="learn-sec">${typeof ic==='function'?ic('trophy'):''} Play</h3><p class="small muted learn-sec-d">Quick games to learn faces, districts and the vocabulary. Your best streaks, and how many legislators you’ve met, go on the office leaderboard. The Birthday hunt is a team effort, so it isn’t scored.</p>
+  const allT=[...LEARN_PLAY,...LEARN_READ,...(ME?LEARN_TEAM:[])],left=allT.filter(t=>!learnIsSeen(t[0])).length;
+  if(!body) body=(left?`<div class="learn-left"><b>${left===allT.length?'Start exploring:':`${left} of ${allT.length} left to open.`}</b> Tiles marked <span class="lt-new static">Not opened yet</span> are ones you haven’t looked at. Open each one; together they cover what you need for the session.</div>`:`<div class="learn-left done">✓ You’ve opened every tile. Nice work.</div>`)+`<h3 class="learn-sec">${typeof ic==='function'?ic('trophy'):''} Play</h3><p class="small muted learn-sec-d">Quick games to learn faces, districts, and the vocabulary. Your best streaks, and how many legislators you’ve met, go on the office leaderboard. The Birthday hunt is a team effort, so it isn’t scored.</p>
    <div class="learn-grid">${LEARN_PLAY.map(learnTile).join('')}</div>
    <h3 class="learn-sec">${typeof ic==='function'?ic('book'):''} Learn</h3><p class="small muted learn-sec-d">Guides and references to read at your own pace.</p>
    <div class="learn-grid">${LEARN_READ.map(learnTile).join('')}</div>
@@ -222,7 +230,7 @@ const QUIRKS=[
  ['Utah adopted a new state flag in 2023. About how many designs did people submit?','More than 7,000',['About 50','About 400','More than 100,000'],'An earlier bill for a new flag in 2019 didn’t make it out of the Legislature.',''],
  ['In 2026, a lawmaker proposed limiting how many bills each legislator could introduce. What happened?','It went nowhere, and lawmakers introduced a record number of bills',['It passed unanimously','The governor vetoed it','It was struck down in court'],'The governor had even endorsed the idea in his State of the State address.','https://www.fox13now.com/news/politics/2026-utah-legislature-miscellaneous','m'],
  ['In the final hour of the 2018 session, the House raced through a bill lowering the penalty for keeping which animals in captivity?','Raccoons and coyotes',['Pet skunks','Bison','Gila monsters'],'Late-night bills often pass with little introduction and no debate.','https://www.ksl.com/article/46278350','t'],
- ['A law passed last year cites the wrong section of code. How does it usually get fixed?','A cleanup bill the next session',['The governor edits it','It fixes itself on the effective date','A court rewrites it'],'Bills that only fix errors, outdated references and typos are often called technical corrections bills. Many of them trace back to the last-night rush.','','b'],
+ ['A law passed last year cites the wrong section of code. How does it usually get fixed?','A cleanup bill the next session',['The governor edits it','It fixes itself on the effective date','A court rewrites it'],'Bills that only fix errors, outdated references, and typos are often called technical corrections bills. Many of them trace back to the last-night rush.','','b'],
 ];
 // A shuffled deck per game, so nothing repeats until every question has been seen.
 function deckNext(key,n){
@@ -273,7 +281,7 @@ function wsForm(){
   const mine=(WSQ||[]).filter(x=>isAdmin()||x.by===ME.user);
   return `<details class="small" style="margin-top:14px"><summary>Add a “Who said it?” quote</summary>
    <form id="wsForm" class="filters" style="margin-top:8px"><div class="field"><label for="wsLeg">Who said it</label><select id="wsLeg">${LEGS.slice().sort((x,y)=>x.full.localeCompare(y.full)).map(o=>`<option value="${o.id}">${esc(legTitle(o))}</option>`).join('')}</select></div>
-   <div class="field grow"><label for="wsTxt">The quote (mention a bill, committee or place so people can work it out)</label><textarea id="wsTxt" rows="2" maxlength="400"></textarea></div>
+   <div class="field grow"><label for="wsTxt">The quote (mention a bill, committee, or place so people can work it out)</label><textarea id="wsTxt" rows="2" maxlength="400"></textarea></div>
    <div class="field grow"><label for="wsCtx">Where it was said (optional)</label><input id="wsCtx" maxlength="120" placeholder="H.B. 12 in House Education Committee"></div><button class="btn">Add quote</button></form>
    ${mine.length?`<div class="tiny muted" style="margin-top:8px">${isAdmin()?'Quotes people have added':'Quotes you’ve added'}:</div>${mine.map(x=>`<div class="tiny">“${esc(x.q.slice(0,90))}${x.q.length>90?'…':''}” <span class="muted">(${esc((legById(x.id)||{}).name||x.id)}, added by ${esc(pn(x.by))})</span> <button class="linkbtn tiny" data-wsdel="${esc(x.at)}">remove</button></div>`).join('')}`:''}</details>`;
 }

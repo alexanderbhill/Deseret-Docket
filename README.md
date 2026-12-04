@@ -30,7 +30,7 @@ Live site: https://deseret-docket.pages.dev (Cloudflare Pages, connected to this
   `fiscal.js` (Fiscal Hive), `office.js` (association-position and budget uploads), `intel.js` (floor watch,
   collisions, run-before, media, follow the money), `legis.js` (legislator profiles), `learn.js`
   (Learn the Legislature: games, Capitol quirks, the sponsor ranking under “Members and their bills”, a
-  leaderboard stored in the `lgboard` setting, and “Who said it?” quotes people add, stored in `wsquotes`), `wrap.js` (session wrap-up and prep packets), `tour.js` (tour and Help menu), `map.js` (Learn → District map game and the reference map), `guides.js` (Learn → How a bill becomes law, including the budget), `agguide.js` (Learn → the AG's Office, explained, including the org chart's photo-and-bio cards, stored in the `agpeople` setting), `aggame.js` (Learn → AG Office Showdown, a timed quiz on the office), `tracker.js` (the shared Excel bill tracker card and its Admin settings), `hearshare.js` (the Share button on hearing tiles), `outreach.js` (the Outreach tab), `review.js` (Outreach → Draft review), `activity.js` (the activity log, Outreach → Legislators and Quick log), `interim.js` (the Interim tab and rumor bills), `meetgame.js` (Learn → Meet the Legislature and the Birthday hunt), `beeline.js` (Beeline: the lead intern's daily intern assignments and the interns' reports), `tables.js` (frozen columns and the top scroll bar on wide tables), `changes.js` (Help → About: what's new and usage stats), `hover.js` (hover cards for committees, divisions and legislators, and pie-slice labels), `demo.js` (walk-through demos of Fiscal Hive, the email alerts and Draft review with Outlook connected)
+  leaderboard stored in the `lgboard` setting, and “Who said it?” quotes people add, stored in `wsquotes`), `wrap.js` (session wrap-up and prep packets), `tour.js` (tour and Help menu), `map.js` (Learn → District map game and the reference map), `guides.js` (Learn → How a bill becomes law, including the budget), `agguide.js` (Learn → the AG's Office, explained, including the org chart's photo-and-bio cards, stored in the `agpeople` setting), `aggame.js` (Learn → AG Office Showdown, a timed quiz on the office), `tracker.js` (the shared Excel bill tracker card and its Admin settings), `hearshare.js` (the Share button on hearing tiles), `outreach.js` (the Outreach tab), `review.js` (Outreach → Draft review), `activity.js` (the activity log, Outreach → Legislators and Quick log), `interim.js` (the Interim tab and rumor bills), `meetgame.js` (Learn → Meet the Legislature and the Birthday hunt), `beeline.js` (Beeline: the lead intern's daily intern assignments and the interns' reports), `tables.js` (frozen columns and the top scroll bar on wide tables), `changes.js` (Help → About: what's new and usage stats), `staff.js` (staff hover cards and contact lists), `internguide.js` (the Legislative Intern Guide), `hover.js` (hover cards for committees, divisions and legislators, and pie-slice labels), `demo.js` (walk-through demos of Fiscal Hive, the email alerts and Draft review with Outlook connected)
 - `site/config.json` – departments, divisions (with the keywords used to suggest a division),
   designations and priorities. Edit and commit to change the lists.
 - `site/data/` – bill, budget and legislator data; rewritten by the weekday update, don't edit by hand
@@ -107,7 +107,7 @@ Deployments → pick an earlier deployment → **Rollback to this deployment**.
   card on the Updates page with the link, the last sync and a preview.
 - **Sync:** `sync_tracker.py` runs as the last step of each weekday data update (four times a day, right after the
   Legislature data), using the `MS_*` secrets above.
-- **Downloads:** only admins see the Download .csv buttons, and the file is always named `2027 Bill Tracker Draft.csv`.
+- **Downloads:** only admins see the Download .csv buttons (on the Updates page it shares the tracker's tile), and the file is always named `2027 Bill Tracker Draft.csv`.
 
 ## Departments that aren't bill designations
 
@@ -134,10 +134,14 @@ The lead intern's desk, and each intern's assignments and reports. Server code i
 - **Reports:** interns open each assignment and get a report filled in from the agenda, the committee's actions and votes, the minutes and transcript
   (with any mention of the AG's office), or for floor time, the day's floor actions. For a media availability it pulls the summary, topics and the
   transcript lines about each bill. They fix anything wrong, check off every part, add notes and send it in.
-- **Compile and send:** Beeline → Reports shows each report as it comes in, who wrote it and what's missing. **Send** emails the compilation to the
-  people under Beeline → Settings (Daniel Burton and Katie Hass by default, with the emails on their accounts).
+- **Compile and submit:** Beeline → Reports shows each report as it comes in, who wrote it and what's missing. **Submit report** emails the compilation to
+  whoever has the section Chief Deputy Attorney General or Director of External Relations (always included, with the email on their account) plus anyone
+  else with an account picked from the list under Beeline → Settings (stored as usernames in the `beeline` setting's `to`).
+- **Intern guide:** `site/internguide.js`. Interns (Executive → Intern or Lead Intern) see it on Beeline → Intern guide, with a link at the top of Beeline,
+  and as a pop-up the first time they sign in (the `guideSeen` pref). Names come from accounts by section; `site/staff.js` makes the hover cards (phone and
+  email from Your account → Your profile, photo and bio from the org chart) and holds the office contacts who may not have accounts.
 - **See how Beeline works** (top of the tab) walks through the whole day as a demo, built from a real agenda; nothing is saved or sent.
-- **Media availabilities** moved from Updates to Beeline (people without Beeline still see them on Updates). A bill named in a media availability
+- **Media availabilities** live only in Beeline (no longer on Updates). A bill named in a media availability
   gets a **Media avail.** tag and a "Said at media availabilities" section on its page with the line and a link to the video.
 - Until email is connected, assignment and report emails wait in Fiscal Hive → Settings → Outbox.
 
@@ -219,6 +223,12 @@ meetings and emails with legislators to `POST /api/cron/activity` with the `X-Cr
 
 Outreach also has **Quick log** (one line after a call, email, text or hallway conversation; saved as a meeting with
 how it happened) and **Legislators**, every legislator with when the office last talked with them.
+
+## Leadership positions
+
+**Executive → Chief Deputy Attorney General** (`ex-cdag`) and **Executive → Director of External Relations** (`ex-der`) get access to everything
+(enforced in `lib/auth.js` → `findUser`, whatever their saved permissions say), including Outreach; no other section gets Outreach automatically.
+Only an admin can put someone in either section. The site names whoever holds them in the intern guide, on Beeline, and as the default report recipients.
 
 ## Interns
 

@@ -66,7 +66,7 @@ const legById=id=>(LEGS||[]).find(l=>l.id===id);
 /* ===================== ACCOUNT & OFFICE DATA ===================== */
 // ME: null for guests. Guests see public bill information only, and nothing they change is saved.
 let ME=null; const OFFICE={}; let WATCHMETA=null, PEOPLE=[], NAMES={}, officeSig='';
-// A person's full name from their username ("dburton" → "Dan Burton"). Anything that isn't a username shows as written.
+// A person's full name from their username ("dburton" → "Daniel Burton"). Anything that isn't a username shows as written.
 const pn=u=>{if(!u)return '';const k=String(u).toLowerCase();return NAMES[k]||(ME&&k===ME.user&&ME.display)||String(u)};
 const byPeople=(a,b)=>pn(a).localeCompare(pn(b));
 const isAdmin=()=>ME&&ME.role==='admin';
@@ -145,7 +145,7 @@ function matchesFor(b){
       if(re.test(txt)) out.push({term:t,where:p[0],raw:p[1],inDef:p[2].includes('d'),struck:!re.test(p[1].replace(CUT_STRUCK,' '))});
     }
   }
-  for(const c of W.codes.filter(x=>x.on)) for(const code of b.secs) if(code===c.t||code.startsWith(c.t+'-')) out.push({term:'Code '+c.t,where:'Section '+code,raw:`Amends, enacts or repeals Section ${code}.`,code:true});
+  for(const c of W.codes.filter(x=>x.on)) for(const code of b.secs) if(code===c.t||code.startsWith(c.t+'-')) out.push({term:'Code '+c.t,where:'Section '+code,raw:`Amends, enacts, or repeals Section ${code}.`,code:true});
   matchCache.set(b.key,out); return out;
 }
 // Passed or killed, read from the bill's last action and history.
@@ -302,8 +302,8 @@ function shell(active,inner,compact){
   if(ME) sum+=` The office is tracking <b>${tracked.length.toLocaleString()}</b>; <b>${changed}</b> changed today.`;
   else if(changed) sum+=` <b>${changed}</b> changed today.`;
   const sched=`Live data from the Utah Legislature, rechecked weekdays at about 6:40 a.m., 12:40 p.m., 5:25 p.m. and 7:40 p.m.${nu?` Next check: ${ymd(nu)===todayStr?'today':WD[nu.getDay()]} at ${fmtTime(nu)}.`:''}`;
-  const fine=ME?'':`You’re browsing as a guest: every bill, hearing and budget figure here is public. <a href="/login?next=${encodeURIComponent('/'+location.hash)}">Sign in</a> to see the office’s departments, designations and notes. Nothing you change as a guest is saved.`;
-  const tabs=[['updates','Updates'],['bills','Bills'],['budget','Budget']];const TABICON={updates:'bell',bills:'list',budget:'chart',fiscal:'hive',beeline:'pin',outreach:'users',interim:'calendar',postsession:'wrap',learn:'book',admin:'gear'};
+  const fine=ME?'':`You’re browsing as a guest: every bill, hearing, and budget figure here is public. <a href="/login?next=${encodeURIComponent('/'+location.hash)}">Sign in</a> to see the office’s departments, designations, and notes. Nothing you change as a guest is saved.`;
+  const tabs=[['updates','Updates'],['bills','Bills'],['budget','Budget']];const TABICON={updates:'bell',bills:'list',budget:'chart',fiscal:'hive',beeline:'beeline',outreach:'users',interim:'calendar',postsession:'wrap',learn:'book',admin:'gear'};
   if(canFiscal()) tabs.push(['fiscal','Fiscal Hive']);
   if(typeof canBeeline==='function'&&canBeeline()) tabs.push(['beeline','Beeline']);
   if(canOutreach()){const n=typeof outDueCount==='function'?outDueCount():0;tabs.push(['outreach',`Outreach${n?` <span class="badge" title="Follow-ups due">${n}</span>`:''}`])}
@@ -555,7 +555,7 @@ function pageBills(){
   const opts=showOptions();
   const sp=FLT.sponsor&&legById(FLT.sponsor);
   return shell('bills',`${WATCHOPEN&&ME?watchCard():''}<div class="card">
-   <h2>Bills</h2><p class="desc">${ME?`Set a bill’s department, division and designations right in the table${canEdit('priority')?', along with its office priority':''}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder; your layout is saved to your account.`:`Every numbered bill and bill file in the ${esc(sessName(S))}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder.`} Bold sponsors are the chief sponsor; the other house’s name is the floor sponsor.</p>
+   <h2>Bills</h2><p class="desc">${ME?`Set a bill’s department, division, and designations right in the table${canEdit('priority')?', along with its office priority':''}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder; your layout is saved to your account.`:`Every numbered bill and bill file in the ${esc(sessName(S))}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder.`} Bold sponsors are the chief sponsor; the other house’s name is the floor sponsor.</p>
    <form class="filters" id="billForm" onsubmit="return false">
     <div class="field"><label for="fShow">${ic('list')}Show</label><select id="fShow">${opts.map(([k,l,f])=>`<option value="${k}" ${k===FLT.show?'selected':''}>${esc(l)} (${allRows(S).filter(f).length.toLocaleString()})</option>`).join('')}</select></div>
     ${ME?`<div class="field"><label for="fPos">${ic('flag')}Position</label><select id="fPos"><option value="">Any</option>${(CONFIG.positions||[]).map(p=>`<option value="${p.id}" ${FLT.pos===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}<option value="none" ${FLT.pos==='none'?'selected':''}>No position</option></select></div>`:''}
@@ -572,7 +572,7 @@ function pageBills(){
    ${FLT.sug&&divById(FLT.sug)?`<p class="small">Showing bills for <b>${esc(divName(FLT.sug))}</b>: assigned to it by the office or suggested by the bill text. <button class="linkbtn" id="clearSug">Show all divisions</button></p>`:''}
    ${sp?`<p class="small">Showing bills sponsored by <b>${esc(sp.name)}</b> (${sp.house==='H'?'House':'Senate'} District ${esc(sp.district)}). <button class="linkbtn" id="clearSp">Show all sponsors</button></p>`:''}
    <p class="small muted" style="margin:0 0 10px">${rows.length?`${((PAGE-1)*per+1).toLocaleString()}–${Math.min(PAGE*per,rows.length).toLocaleString()} of ${plural(rows.length,'bill')}`:''}${textReady(S)?'':` · Loading bill text (${TEXTSTATE[S].loaded} of ${TEXTSTATE[S].total})…`}</p>
-   ${rows.length?billTable(slice,cols):`<p class="empty">${FLT.show==='office'?'Nothing on the office list yet. Switch <b>Show</b> to every bill and give a bill a department, division, designation or priority to add it.':'No bills match.'}</p>`}
+   ${rows.length?billTable(slice,cols):`<p class="empty">${FLT.show==='office'?'Nothing on the office list yet. Switch <b>Show</b> to every bill and give a bill a department, division, designation, or priority to add it.':'No bills match.'}</p>`}
    ${pages>1?`<div class="pager">${PAGE>1?'<button class="btn sm" data-page="-1">Previous</button>':''}<span class="small">Page ${PAGE} of ${pages}</span>${PAGE<pages?'<button class="btn sm" data-page="1">Next</button>':''}</div>`:''}
   </div>`);
 }
@@ -610,7 +610,7 @@ function emailForm(manage){
   const tog=(id,on,title,line,timeId,time)=>`<div class="opt-block tog-row"><label class="switch"><input type="checkbox" id="${id}" ${on?'checked':''}><span class="slider" aria-hidden="true"></span><span><b>${title}</b> <span class="muted">${line}</span></span></label>${timeId?`<label class="tm"><span class="sr">${title} time</span><input type="time" id="${timeId}" value="${time}" step="900"></label>`:''}</div>`;
   return `<form id="emForm">
    ${manage?`<p>Settings for <b>${esc(EMLOADED.email)}</b>${EMLOADED.confirmed?'':' (not confirmed yet)'}.</p>`:`<div class="filters"><div class="field grow"><label for="emEmail">Email</label><input type="email" id="emEmail" required value="${esc(e.email)}" placeholder="you@example.gov" autocomplete="email"></div></div>`}
-   ${tog('emDaily',e.daily,'Morning calendar.','This week’s hearings, new substitutes and agenda changes.','emTime',e.time)}
+   ${tog('emDaily',e.daily,'Morning calendar.','This week’s hearings, new substitutes, and agenda changes.','emTime',e.time)}
    ${tog('emEve',e.eve,'Day-before heads-up.','Tomorrow’s hearings and floor calendar.','emEveTime',e.eveTime)}
    ${tog('emWrap',e.wrap,'End-of-day recap.','How today’s hearings and floor debates went.','emWrapTime',e.wrapTime)}
    ${tog('emFiles',e.files,'New bill files.','New bill requests as they’re opened.')}
@@ -663,9 +663,8 @@ function pageUpdates(){
     ${newFiles.length>60?`<p class="small"><a href="#bills" data-goshow="files" data-goclear="1">See all ${newFiles.length}</a></p>`:''}</div>`:''}
    <div class="grid2" style="align-items:start">
     <div>${ME?`<div class="card"><h2>Get updates by email</h2><p class="desc">Turn on the emails you want and pick when they arrive. <button type="button" class="linkbtn demo-btn" data-demo="alerts">▶ See what the emails look like</button></p>${emailForm(false)}</div>`:`<div class="card"><h2>Get updates by email</h2><p class="desc">Email alerts are for signed-in accounts. <a href="/login">Sign in</a> or ask for an account to choose yours. <button type="button" class="linkbtn demo-btn" data-demo="alerts">▶ See what the emails look like</button></p></div>`}
-     ${typeof mavHTML==='function'?(typeof canBeeline==='function'&&canBeeline()?`<div class="card"><h2>Media availabilities</h2><p class="desc">Media availabilities moved to <a href="#beeline-media">Beeline → Media availabilities</a>, where the lead intern assigns someone to cover each one.</p></div>`:`<div class="card">${mavHTML()}</div>`):''}</div>
-    <div>${typeof trackerHTML==='function'?trackerHTML():''}${isAdmin()?`<div class="card"><h2>Download the tracker</h2><p class="desc">Download the office list (${plural(csvRows.length,'bill')}) as <b>${esc(TRACKER_FILE)}.csv</b>, with the same columns as the office’s Excel tracker: bill, title, summary, department, division, committee, House and Senate sponsors, last action, fiscal impact, one column for each designation, office priority, assignments and notes.</p>
-     <button class="btn primary" id="csvAll">Download .csv</button><p class="small muted" style="margin-top:12px">Only admins see this button. Opens in Excel, Numbers or Google Sheets. To download a filtered set, use the Bills tab.</p></div>`:''}
+</div>
+    <div>${(()=>{const dl=isAdmin()?`<div class="trk-dl"><h3>${ic('download')}Download the tracker</h3><p class="small">The office list (${plural(csvRows.length,'bill')}) as <b>${esc(TRACKER_FILE)}.csv</b>, with the same columns as the office’s Excel tracker: bill, title, summary, department, division, committee, House and Senate sponsors, last action, fiscal impact, one column for each designation, office priority, assignments, and notes. Opens in Excel, Numbers, or Google Sheets; to download a filtered set, use the Bills tab.</p></div>`:'';const t=typeof trackerHTML==='function'?trackerHTML(dl):'';return t||(dl?`<div class="card trk-card">${dl}<div class="trk-btns"><button class="btn primary" id="csvAll">${ic('download')}Download .csv</button></div></div>`:'')})()}
      ${typeof legNewsHTML==='function'?legNewsHTML():''}</div>
    </div>`);
 }
@@ -793,7 +792,7 @@ function pageBudget(){
    <div class="card bs" id="bs-bud-overview"><h2>How the budget is shaping up</h2>
     <p class="desc">The state budget from the Legislature’s Compendium of Budget Information (COBI), the costs in this session’s fiscal notes, the requests legislators have made, and what’s being said about money in appropriations meetings.</p>
     <div class="stat3 icstat"><div>${ic('chart')}<span>State budget, ${esc(hdrNice)}</span><b>${money(total,true)}</b></div><div>${ic('layers')}<span>${esc(selName)} share</span><b>${money(cjTotal,true)}</b></div><a class="stat-link" href="#bills" data-goshow="fiscal" data-gosess="${esc(S)}" data-full="See every ${esc(sessName(S))} bill whose fiscal note says it would cost the state money, on the Bills tab.">${ic('file')}<span>${esc(sessName(S))} fiscal notes with a cost${S!==sess?' (no '+B.fy+' bills numbered yet)':''}</span><b>${costly.length}</b><span class="tiny">See the bills →</span></a></div>
-    <p class="small muted" style="margin:0">Budget figures are COBI’s operating and capital budgets plus expendable funds. A fiscal note “with a cost” asks for General, Income Tax or Uniform School Fund money (ongoing or one-time) in its latest version; a fiscal note isn’t an appropriation.</p></div>
+    <p class="small muted" style="margin:0">Budget figures are COBI’s operating and capital budgets plus expendable funds. A fiscal note “with a cost” asks for General, Income Tax, or Uniform School Fund money (ongoing or one-time) in its latest version; a fiscal note isn’t an appropriation.</p></div>
    <div class="card bs" id="bs-bud-general"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h2>General budget</h2><p class="desc">${budView.gen==='base'?`By appropriations subcommittee, ${esc(hdrNice)}.`:`Fiscal-note costs by the subcommittee the agency belongs to.`}</p></div>${seg('gen',[['base','Budget'],['fn','Fiscal notes']])}</div>
      ${pieBlock('pieGen',genItems,'General budget',budView.gen==='fn'?'Matched to a subcommittee by the agency named in each fiscal note.':'')}</div>`;
   P.committee=`
@@ -869,16 +868,17 @@ function talkChart(B){
   const rows=Object.entries(by).sort((a,b)=>b[1].n-a[1].n);const max=Math.max(1,...rows.map(r=>r[1].n));
   const scrut=items.filter(t=>t.neg>=2&&t.score<0.35).sort((a,b)=>a.score-b.score||b.neg-a.neg).slice(0,8);
   const warm=items.filter(t=>t.pos>=3&&t.score>=0.35).sort((a,b)=>b.score-a.score||b.pos-a.pos).slice(0,5);
-  const big=ms.filter(mine).flatMap(m=>m.money.map(x=>({m,x,v:Math.max(0,...(x[4]||[]).map(spokenAmount))}))).filter(y=>y.v>=1e6).sort((a,b)=>b.v-a.v).slice(0,8);
-  const itemRow=t=>`<div class="talk-item"><div><div class="kicker">${comInfo(subShort(t.m.name))} · ${fmtLong(pd(t.m.date))}</div><b class="serif">${esc(t.label)}</b>
-     ${t.quotes.slice(0,2).map(q=>`<div class="talk-q tq-${q[2]}"><a class="ts" href="${esc(talkVid(t.m,t.vi,q[0]))}" target="_blank" rel="noopener">${clock(q[0])}</a> “${esc(q[1])}”${q[3]?` <span class="tiny muted">(${esc(q[3])})</span>`:''}</div>`).join('')}</div>
-     <div class="talk-m" data-full="${esc(`${t.pos} warm phrases and ${t.neg} skeptical phrases while this item was up.`)}">${toneMeter(t.score,t.pos+t.neg,true)}<span class="tiny muted">${t.pos} warm · ${t.neg} skeptical</span></div></div>`;
+  // Compact rows: the item, where and when, and the meter. Hover, focus or click opens the quotes.
+  const itemRow=t=>`<div class="talk-item tc" tabindex="0" role="button" aria-expanded="false"><div><div class="kicker">${comInfo(subShort(t.m.name))} · ${fmtMD(pd(t.m.date))}</div><b class="serif tc-l">${esc(t.label)}</b>
+     <div class="tc-more">${t.quotes.slice(0,2).map(q=>`<div class="talk-q tq-${q[2]}"><a class="ts" href="${esc(talkVid(t.m,t.vi,q[0]))}" target="_blank" rel="noopener">${clock(q[0])}</a> “${esc(q[1])}”${q[3]?` <span class="tiny muted">(${esc(q[3])})</span>`:''}</div>`).join('')}<div class="tiny muted" style="margin-top:4px">${t.pos} warm · ${t.neg} skeptical phrases while this item was up · ${fmtLong(pd(t.m.date))}</div></div></div>
+     <div class="talk-m">${toneMeter(t.score,t.pos+t.neg,true)}</div></div>`;
   return `<div class="card"><h2>Where the money talk is</h2><p class="desc">What appropriations meetings in the last eight months sound like. For each agenda item (an agency’s budget, a funding request), the transcript is scored for warm words (“important,” “worthwhile,” “support”) against balking ones (“that’s a lot,” “I’m concerned,” “can we afford it”). If a legislator balks at the Board of Pardons’ ask, that item’s meter drops. It comes from automatic captions, so it’s a rough gauge: read the quotes and follow the time links.</p>
    <div class="grid2" style="align-items:start;gap:22px">
     <div><h3>${ic('impact')} Getting pushback</h3>${scrut.length?scrut.map(itemRow).join(''):'<p class="empty">No item drew much pushback in these meetings.</p>'}</div>
-    <div><h3>${ic('check')} Warm reception</h3>${warm.length?warm.map(itemRow).join(''):'<p class="empty">Nothing stood out as especially warm.</p>'}
-     ${big.length?`<h3 style="margin-top:22px">${ic('dollar')} Biggest dollar figures said out loud</h3>${big.map(y=>`<div class="money-moment"><a class="ts" href="${esc(talkVid(y.m,y.x[3],y.x[0]))}" target="_blank" rel="noopener">${clock(y.x[0])}</a><div><b>${money(y.v,true)}</b> <span class="tiny muted">${esc(subShort(y.m.name))}, ${fmtMD(pd(y.m.date))}${y.x[1]?' · '+esc(y.x[1].slice(0,70)):''}</span><div class="small">${esc(y.x[2].slice(0,180))}…</div></div></div>`).join('')}`:''}</div></div>
-   <h3 style="margin-top:22px">By subcommittee</h3><p class="small muted">Meetings, money mentions and the overall tone. Hover a committee for its chairs.</p>
+    <div><h3>${ic('check')} Warm reception</h3>${warm.length?warm.map(itemRow).join(''):'<p class="empty">Nothing stood out as especially warm.</p>'}</div></div>
+   <p class="tiny muted" style="margin-top:6px">Hover over or click an item to read what was said.</p>
+   
+   <h3 style="margin-top:22px">By subcommittee</h3><p class="small muted">Meetings, money mentions, and the overall tone. Hover a committee for its chairs.</p>
    ${rows.map(([k,x])=>`<div class="talk-row"><div class="small"><b>${comInfo(k)}</b><div class="sub">${plural(x.mt,'meeting')}${x.rfa?' · '+plural(x.rfa,'request'):''}</div></div><div class="bar" style="height:14px;--c:${/criminal/i.test(k)?'var(--c1)':'var(--c4)'}"><i style="width:${(x.n/max*100).toFixed(1)}%"></i></div><div class="small" style="text-align:right"><b>${x.n}</b> money mentions</div><div>${x.p+x.q>=3?toneMeter(Math.round((x.p-x.q)/(x.p+x.q)*100)/100,x.p+x.q):'<span class="tiny muted">Not enough talk</span>'}</div></div>`).join('')}</div>`;
 }
 
@@ -892,8 +892,8 @@ function watchCard(){
    ${textReady(S)?'':`<p class="small muted">Still loading bill text (${TEXTSTATE[S].loaded} of ${TEXTSTATE[S].total}). Until then, matches use titles and summaries.</p>`}
    <div class="grid2"><div><h3>Words and phrases</h3><p class="small muted">Matches whole words in any capitalization, even across line breaks.</p>${W.terms.map((x,i)=>row(x,i,'terms')).join('')||'<p class="small muted">Nothing yet.</p>'}
     <form class="filters" id="addTerm" style="margin-top:12px"><div class="field grow"><input id="termIn" placeholder="e.g. deceptive trade practice" aria-label="Add a word or phrase"></div><button class="btn">Add</button></form></div>
-   <div><h3>Utah Code chapters</h3><p class="small muted"><b>13</b> covers all of Title 13; <b>13-11</b> covers 13-11-1, 13-11-4.5 and so on.</p>${W.codes.map((x,i)=>row(x,i,'codes')).join('')||'<p class="small muted">Nothing yet.</p>'}
-    <form class="filters" id="addCode" style="margin-top:12px"><div class="field grow"><input id="codeIn" placeholder="e.g. 77-38" aria-label="Add a Utah Code title, chapter or section"></div><button class="btn">Add</button></form></div></div>
+   <div><h3>Utah Code chapters</h3><p class="small muted"><b>13</b> covers all of Title 13; <b>13-11</b> covers 13-11-1, 13-11-4.5, and so on.</p>${W.codes.map((x,i)=>row(x,i,'codes')).join('')||'<p class="small muted">Nothing yet.</p>'}
+    <form class="filters" id="addCode" style="margin-top:12px"><div class="field grow"><input id="codeIn" placeholder="e.g. 77-38" aria-label="Add a Utah Code title, chapter, or section"></div><button class="btn">Add</button></form></div></div>
    <hr><form id="optsForm"><label class="check"><input type="checkbox" name="struck" ${W.opts.struck?'checked':''}><span>Count language a bill strikes out of existing code</span></label>
     <label class="check"><input type="checkbox" name="defsOnly" ${W.opts.defsOnly?'checked':''}><span>Only count matches inside definitions</span></label>
     <label class="check"><input type="checkbox" name="titlesOnly" ${W.opts.titlesOnly?'checked':''}><span>Search titles and summaries only</span></label><button class="btn" style="margin-top:8px">Save options</button></form>
@@ -903,7 +903,7 @@ function saveWatch(){if(ME&&(isAdmin()||P().watch))api('watch',{terms:W.terms,co
 
 /* ===================== ACCOUNT ===================== */
 function pageAccount(){
-  if(!ME) return shell('',`<div class="card" style="max-width:640px"><h2>You’re browsing as a guest</h2><p class="desc">Guests can see every bill, hearing, legislator and budget figure. <a href="/login">Sign in</a> to see and edit the office’s information.</p></div>`);
+  if(!ME) return shell('',`<div class="card" style="max-width:640px"><h2>You’re browsing as a guest</h2><p class="desc">Guests can see every bill, hearing, legislator, and budget figure. <a href="/login">Sign in</a> to see and edit the office’s information.</p></div>`);
   const p=P();
   return shell('',`<div class="grid2"><div class="card"><h2>Your account</h2>
    <dl class="kv"><dt>Username</dt><dd>${esc(ME.user)}</dd><dt>Name</dt><dd>${esc(ME.display||'—')}</dd><dt>Role</dt><dd>${isAdmin()?'Admin: sees and changes everything, manages accounts':'Member'}</dd>
@@ -935,6 +935,10 @@ const INTERN_PERMS={edit:true,fields:['designations','note'],seePriority:true,se
 const LEAD_INTERN_SECTION='ex-lead-intern';
 const LEAD_INTERN_PERMS={...INTERN_PERMS,beeline:true};
 const isInternSection=id=>id===INTERN_SECTION||id===LEAD_INTERN_SECTION;
+// Executive → Chief Deputy Attorney General and Director of External Relations: access to everything, including Outreach.
+const CDAG_SECTION='ex-cdag', DER_SECTION='ex-der';
+const isLeadershipSection=id=>id===CDAG_SECTION||id===DER_SECTION;
+const ALL_PERMS={edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,fiscal:true,tracker:true,outreach:true,interim:true,beeline:true,scope:'all',departments:[],bills:[]};
 const internPreset=id=>id===LEAD_INTERN_SECTION?LEAD_INTERN_PERMS:INTERN_PERMS;
 function pageAdmin(){
   if(!isAdmin()) return shell('',`<div class="card"><h2>Admins only</h2></div>`);
@@ -966,6 +970,7 @@ function sectionSelect(cur){return `<select id="uSection" style="width:100%"><op
 function userForm(u,req,inv){
   let p=u?(u.role==='admin'?{edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,fiscal:true,tracker:true,outreach:true,interim:true,beeline:true,scope:'all',departments:[],bills:[]}:u.perms):{edit:true,fields:['position','departments','divisions','designations','note','assignees','agAction'],seePriority:false,seeNotes:true,watch:true,fiscal:false,interim:false,scope:'all',departments:[],bills:[]};
   if(!u&&req&&isInternSection(req.section))p={...internPreset(req.section)};
+  if((u&&isLeadershipSection(u.section))||(!u&&req&&isLeadershipSection(req.section)))p={...ALL_PERMS};
   if(req&&req.section&&!isInternSection(req.section)){const dv=divById(req.section);if(dv&&billDepts().some(d=>d.id===dv.dept)){p.scope='departments';p.departments=[dv.dept]}}
   const val=(k)=>esc(u?u[k]||'':req?(k==='username'?req.username:k==='name'?`${req.first} ${req.last}`:k==='email'?req.email:''):'');
   if(inv)return `<form id="userForm" method="dialog"><h2>${ic('mail')}Invite someone</h2><p class="small muted">Choose what they can see and change now. Next you’ll get an email draft with their sign-up link; they choose their own username and password.</p>
@@ -984,7 +989,7 @@ function userForm(u,req,inv){
 }
 function permsHTML(p,u){
   return `<span class="flabel">Role</span><label class="check"><input type="radio" name="uRole" value="member" ${!u||u.role!=='admin'?'checked':''}><span>Member, with the permissions below</span></label><label class="check"><input type="radio" name="uRole" value="admin" ${u&&u.role==='admin'?'checked':''}><span>Admin: sees and changes everything, manages accounts</span></label>
-   <div id="permBox"><hr style="margin:14px 0"><p class="small rev-banner" id="internNote" ${isInternSection(u?u.section:'')?'':'hidden'} style="margin:0 0 10px">${ic('user')} <b>Intern.</b> Interns start out able to see the office priority, add notes and set association positions, see their Beeline assignments and write reports, and nothing else: no Fiscal Hive, Outreach, Interim or shared tracker. The <b>Lead Intern</b> also runs Beeline. Change anything below if needed.</p><span class="flabel">Can change</span>
+   <div id="permBox"><hr style="margin:14px 0"><p class="small rev-banner" id="internNote" ${isInternSection(u?u.section:'')?'':'hidden'} style="margin:0 0 10px">${ic('user')} <b>Intern.</b> Interns start out able to see the office priority, add notes, set association positions, see their Beeline assignments, and write reports. Nothing else: no Fiscal Hive, Outreach, Interim, or shared tracker. The <b>Lead Intern</b> also runs Beeline. Change anything below if needed.</p><span class="flabel">Can change</span>
     <label class="check"><input type="checkbox" id="pEdit" ${p.edit?'checked':''}><span>Can edit office information</span></label>
     <div class="daypick" style="margin:4px 0 10px 26px">${Object.entries(FIELD_LABEL).map(([f,l])=>`<label><input type="checkbox" data-pf="${f}" ${p.fields.includes(f)?'checked':''}>${l}</label>`).join('')}</div>
     <label class="check"><input type="checkbox" id="pPri" ${p.seePriority?'checked':''}><span>Can see the office priority</span></label>
@@ -1009,6 +1014,7 @@ function openUserDlg(u,req,inv){
   dlg.querySelectorAll('input[name=uRole]').forEach(r=>r.onchange=sync);
   // Choosing Executive → Intern as the section sets the intern permissions (the admin can still change them).
   const applyPerms=q=>{$('pEdit').checked=q.edit;dlg.querySelectorAll('[data-pf]').forEach(x=>x.checked=q.fields.includes(x.dataset.pf));$('pPri').checked=q.seePriority;$('pNotes').checked=q.seeNotes;$('pWatch').checked=q.watch;$('pFiscal').checked=q.fiscal;$('pOutreach').checked=q.outreach;$('pInterim').checked=q.interim;$('pTracker').checked=q.tracker;if($('pBeeline'))$('pBeeline').checked=!!q.beeline;const r=dlg.querySelector(`input[name=pScope][value=${q.scope}]`);if(r)r.checked=true};
+  if($('uSection'))$('uSection').addEventListener('change',e=>{if(isLeadershipSection(e.target.value)){applyPerms(ALL_PERMS);toast(`${sectionName(e.target.value)}: access to everything, including Outreach.`)}});
   if($('uSection'))$('uSection').addEventListener('change',e=>{const yes=isInternSection(e.target.value);$('internNote').hidden=!yes;if(yes){applyPerms(internPreset(e.target.value));const m=dlg.querySelector('input[name=uRole][value=member]');if(m){m.checked=true;sync()}toast(e.target.value===LEAD_INTERN_SECTION?'Lead Intern permissions applied (intern access plus Beeline).':'Intern permissions applied. Change anything you need.')}});
   if($('genPw'))$('genPw').onclick=()=>{const a='abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';$('uPw').value=[...crypto.getRandomValues(new Uint8Array(14))].map(x=>a[x%a.length]).join('')};
   $('userCancel').onclick=()=>dlg.close();
@@ -1105,7 +1111,7 @@ function agSection(b){
    ${fnAG?`<p class="small" style="margin-top:8px">The fiscal note names the Attorney General’s office; see the cost below.</p>`:''}</section>`;
 }
 function officePanel(b){
-  if(!ME) return `<aside class="side"><h3>Office information</h3><p class="small muted">Departments, divisions, designations and notes are for signed-in staff. <a href="/login?next=${encodeURIComponent('/'+location.hash)}">Sign in</a> to see them.</p>${b.sug.length?`<div class="sidegroup"><span class="flabel">Likely divisions, from the bill text</span>${b.sug.map(x=>`<div class="small">${esc(divName(x))} <span class="muted">(${esc(deptName((divById(x)||{}).dept))})</span></div>`).join('')}</div>`:''}</aside>`;
+  if(!ME) return `<aside class="side"><h3>Office information</h3><p class="small muted">Departments, divisions, designations, and notes are for signed-in staff. <a href="/login?next=${encodeURIComponent('/'+location.hash)}">Sign in</a> to see them.</p>${b.sug.length?`<div class="sidegroup"><span class="flabel">Likely divisions, from the bill text</span>${b.sug.map(x=>`<div class="small">${esc(divName(x))} <span class="muted">(${esc(deptName((divById(x)||{}).dept))})</span></div>`).join('')}</div>`:''}</aside>`;
   const o=off(b)||{}, meta=o.meta||{};
   const by=f=>meta[f]&&meta[f].by?`<div class="tiny muted" style="margin-top:3px">Set by ${esc(meta[f].by===ME.user?'you':pn(meta[f].by))}${meta[f].at?' · '+fmtLong(new Date(meta[f].at)):''}</div>`:'';
   const p=priOf(b);
@@ -1283,7 +1289,7 @@ function bind(){
   app.querySelectorAll('[data-toggle]').forEach(cb=>cb.onchange=()=>{const [k,i]=cb.dataset.toggle.split(':');W[k][i].on=cb.checked;saveWatch();route(true)});
   app.querySelectorAll('[data-remove]').forEach(btn=>btn.onclick=()=>{const [k,i]=btn.dataset.remove.split(':');W[k].splice(i,1);saveWatch();route(true)});
   on('addTerm','onsubmit',e=>{e.preventDefault();const v=$('termIn').value.trim().replace(/\s+/g,' ');if(!v)return;if(W.terms.some(x=>x.t.toLowerCase()===v.toLowerCase())){toast('Already on the list');return}W.terms.push({t:v,on:true});saveWatch();route();toast(`Now searching for “${v}”`)});
-  on('addCode','onsubmit',e=>{e.preventDefault();const v=$('codeIn').value.trim().replace(/^title\s+/i,'');if(!/^\d+[A-Za-z]?(-\d+[A-Za-z]?(-\d+(\.\d+)?)?)?$/.test(v)){toast('Use a format like 13, 13-11 or 13-11-4.5');return}if(W.codes.some(x=>x.t===v))return;W.codes.push({t:v,on:true});saveWatch();route()});
+  on('addCode','onsubmit',e=>{e.preventDefault();const v=$('codeIn').value.trim().replace(/^title\s+/i,'');if(!/^\d+[A-Za-z]?(-\d+[A-Za-z]?(-\d+(\.\d+)?)?)?$/.test(v)){toast('Use a format like 13, 13-11, or 13-11-4.5');return}if(W.codes.some(x=>x.t===v))return;W.codes.push({t:v,on:true});saveWatch();route()});
   on('optsForm','onsubmit',e=>{e.preventDefault();const f=e.target;['struck','defsOnly','titlesOnly'].forEach(k=>W.opts[k]=f[k].checked);saveWatch();route();toast('Options saved')});
   // account and admin
   on('pfForm','onsubmit',async e=>{e.preventDefault();try{const j=await api('profile',{first:$('pfFirst').value,last:$('pfLast').value,email:$('pfEmail').value,section:$('pfSection').value,title:$('pfTitle').value,phone:$('pfPhone').value});
@@ -1325,7 +1331,7 @@ window.addEventListener('hashchange',()=>{route();scrollTo(0,0);if(ME&&Date.now(
     const meP=fetch('/api/me',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():{user:null}).catch(()=>({user:null}));
     [INDEX,CONFIG]=await Promise.all([getJSON('data/index.json'),getJSON('config.json')]);
     const me=await meP;
-    if(me&&me.user){ME={user:me.user,display:me.display,email:me.email||'',first:me.first||'',last:me.last||'',title:me.title||'',phone:me.phone||'',role:me.role,perms:me.perms,source:me.source,people:me.people,section:me.section||'',prefs:me.prefs||{},flags:me.flags||{},tracker:me.tracker||null};PEOPLE=me.people||[];NAMES=me.names||{}}
+    if(me&&me.user){ME={user:me.user,display:me.display,email:me.email||'',first:me.first||'',last:me.last||'',title:me.title||'',phone:me.phone||'',role:me.role,perms:me.perms,source:me.source,people:me.people,section:me.section||'',prefs:me.prefs||{},flags:me.flags||{},tracker:me.tracker||null,staff:me.staff||[]};PEOPLE=me.people||[];NAMES=me.names||{}}
     loadCols();
     Promise.all([getJSON('data/legislators.json'),getJSON('geo/where.json').catch(()=>null)]).then(([l,w])=>{WHERE=w;LEGS=l;if(booted&&/^#(legislators|learn)/.test(location.hash))route(true)}).catch(()=>{LEGS=[]});
     const ids=INDEX.sessions.map(s=>s.id);
@@ -1451,7 +1457,7 @@ document.addEventListener('click',e=>{
   if(!b)return;
   const [session,key]=b.dataset.cal.split('|');const ev=calEvent(session,key);if(!ev){toast('That hearing isn’t on the calendar anymore.');return}
   const L=calLinks(ev);const m=document.createElement('div');m.className='calmenu';m.setAttribute('role','menu');
-  m.innerHTML=`<a role="menuitem" href="${L.outlook}" target="_blank" rel="noopener">${ic('mail')}Outlook on the web</a><button type="button" role="menuitem" data-calics>${ic('calendar')}Outlook app or Apple Calendar (.ics)</button><a role="menuitem" href="${L.google}" target="_blank" rel="noopener">${ic('calendar')}Google Calendar</a><div class="tiny muted" style="padding:6px 10px 2px">Adds the committee, room and agenda. ★ marks bills on the office’s list.</div>`;
+  m.innerHTML=`<a role="menuitem" href="${L.outlook}" target="_blank" rel="noopener">${ic('mail')}Outlook on the web</a><button type="button" role="menuitem" data-calics>${ic('calendar')}Outlook app or Apple Calendar (.ics)</button><a role="menuitem" href="${L.google}" target="_blank" rel="noopener">${ic('calendar')}Google Calendar</a><div class="tiny muted" style="padding:6px 10px 2px">Adds the committee, room, and agenda. ★ marks bills on the office’s list.</div>`;
   document.body.appendChild(m);const r=b.getBoundingClientRect();m.style.top=(r.bottom+6+scrollY)+'px';m.style.left=Math.max(8,Math.min(r.left+scrollX,innerWidth-m.offsetWidth-8))+'px';
   m.querySelector('[data-calics]').onclick=()=>{calICS(ev);m.remove()};
   m.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>setTimeout(()=>m.remove(),50)));
@@ -1504,3 +1510,7 @@ function sampleHearingHTML(){
     ${h.bills.map(b=>`<div class="hb"><a class="billnum" href="${billHref(b)}">${esc(shortNum(b.num))}</a><span class="serif">${esc(b.title)}</span>${priOf(b)?`<span class="pri" style="--c:${priColor(priOf(b))}">${esc(priName(priOf(b)))}</span>`:''}${assignOf(b).map(a=>`<span class="chip">${esc(pn(a))}</span>`).join('')}${b.agm&&typeof agTip==='function'?`<a class="pill solid tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|hearings|discussed" data-full="${esc(agTip(b))}">${ic('scale')}AG mentioned</a>`:''}</div>`).join('')}
     <div class="hlinks"><a class="small" href="${esc(h.url)}" target="_blank" rel="noopener">Agenda on le.utah.gov</a><button type="button" class="btn sm calbtn" data-cal="${esc(UI.session)}|SAMPLE">${ic('calendar')}Add to calendar</button></div></div></div>`;
 }
+
+// Budget → "Where the money talk is": click (or Enter) opens or closes an item's quotes. Hover opens it too (CSS).
+document.addEventListener('click',e=>{const t=e.target.closest('.talk-item.tc');if(!t||e.target.closest('a'))return;const o=t.classList.toggle('open');t.setAttribute('aria-expanded',o)});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const t=e.target.closest&&e.target.closest('.talk-item.tc');if(!t||e.target!==t)return;e.preventDefault();t.click()});

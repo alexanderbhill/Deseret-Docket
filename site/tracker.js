@@ -25,17 +25,22 @@ function trkPreview(sy){
   return `<div class="tablewrap trk-prev"><table class="compact"><thead><tr>${keep.map(i=>`<th>${esc(sy.head[i])}</th>`).join('')}</tr></thead><tbody>${(sy.preview||[]).map(r=>`<tr>${keep.map(i=>`<td>${esc(r[i]||'')}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${keep.length}" class="muted">No bills on the office list yet.</td></tr>`}</tbody></table></div>
    ${Object.keys(sy.counts||{}).length?`<div class="chips" style="margin-top:8px">${Object.entries(sy.counts).map(([k,n])=>`<span class="chip">${esc(k)}: <b>${n}</b></span>`).join('')}</div>`:''}`;
 }
-function trackerHTML(){
+// dl: the admin's "Download the tracker" block, shown in the same tile with its own button.
+function trackerHTML(dl=''){
   if(!ME||!(isAdmin()||ME.tracker))return '';
   const T=trkLoad();
-  if(!T||T.loading)return `<div class="card"><h2>${ic('file')}Bill tracker</h2><p>Loading…</p></div>`;
-  if(T.error)return '';
-  const c=T.cfg||{};
-  if(!c.url)return isAdmin()?`<div class="card"><h2>${ic('file')}${esc(c.name||'2027 Bill Tracker (Draft)')}</h2><p class="desc">Paste the workbook’s Share link on the <a href="#admin">Admin tab</a> to show it here and keep it up to date from Deseret Docket.</p></div>`:'';
-  return `<div class="card trk-card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h2>${ic('file')}${esc(c.name)}</h2><p class="desc">The office’s shared Excel tracker. Deseret Docket fills in the <b>${esc(c.sheet||'Deseret Docket')}</b> sheet ${TRK_TIMES}.</p></div>
-    <a class="btn primary" href="${esc(c.url)}" target="_blank" rel="noopener">Open in Excel ↗</a></div>
+  const dlBtn=dl?`<button class="btn" id="csvAll">${ic('download')}Download .csv</button>`:'';
+  if(!T||T.loading)return `<div class="card trk-card"><h2>${ic('file')}Bill tracker</h2><p>Loading…</p>${dl}${dl?`<div class="trk-btns">${dlBtn}</div>`:''}</div>`;
+  const c=(T&&!T.error&&T.cfg)||{};
+  if(T.error||!c.url){
+    if(!isAdmin())return '';
+    return `<div class="card trk-card"><h2>${ic('file')}${esc(c.name||'2027 Bill Tracker (Draft)')}</h2><p class="desc">${T.error?esc(T.error):'Paste the workbook’s Share link on the <a href="#admin">Admin tab</a> to show it here and keep it up to date from Deseret Docket.'}</p>${dl}<div class="trk-btns">${dlBtn}</div></div>`;
+  }
+  return `<div class="card trk-card"><h2>${ic('file')}${esc(c.name)}</h2><p class="desc">The office’s shared Excel tracker. Deseret Docket fills in the <b>${esc(c.sheet||'Deseret Docket')}</b> sheet ${TRK_TIMES}.</p>
     ${trkSyncLine(T.sync)}${trkPreview(T.sync)}
-    ${isAdmin()?`<p class="tiny muted" style="margin-top:8px">Only accounts you allow see this card (Admin → Edit → “Can see the shared bill tracker workbook”).</p>`:''}</div>`;
+    ${dl}
+    <div class="trk-btns"><a class="btn primary" href="${esc(c.url)}" target="_blank" rel="noopener">${ic('external')}Open in Excel</a>${dlBtn}</div>
+    ${isAdmin()?`<p class="tiny muted" style="margin-top:8px">Only accounts you allow see the workbook (Admin → Edit → “Can see the shared bill tracker workbook”). Only admins see the download.</p>`:''}</div>`;
 }
 function adminTrackerHTML(){
   if(!isAdmin())return '';
@@ -50,7 +55,7 @@ function adminTrackerHTML(){
     <div class="field" style="grid-column:1/-1"><label for="trkUrl">Share link to the workbook</label><input id="trkUrl" value="${esc(c.url)}" placeholder="https://agutah-my.sharepoint.com/:x:/g/personal/…" style="width:100%"></div>
     <div class="field"><label for="trkName">Name people see</label><input id="trkName" value="${esc(c.name)}" maxlength="80" style="width:100%"></div>
     <div class="field"><label for="trkSheet">Sheet Deseret Docket fills in</label><input id="trkSheet" value="${esc(c.sheet)}" maxlength="31" style="width:100%"></div>
-    <div class="field"><label for="trkScope">Which bills</label><select id="trkScope" style="width:100%"><option value="office" ${c.scope!=='all'?'selected':''}>The office list (bills with a position, department, designation or assignment)</option><option value="all" ${c.scope==='all'?'selected':''}>Every bill and bill file</option></select></div>
+    <div class="field"><label for="trkScope">Which bills</label><select id="trkScope" style="width:100%"><option value="office" ${c.scope!=='all'?'selected':''}>The office list (bills with a position, department, designation, or assignment)</option><option value="all" ${c.scope==='all'?'selected':''}>Every bill and bill file</option></select></div>
     <div class="field"><label for="trkSes">Session</label><select id="trkSes" style="width:100%"><option value="">Newest session</option>${sessions.map(x=>`<option value="${x}" ${c.session===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
     <div style="grid-column:1/-1"><button class="btn primary">Save</button>${c.by?` <span class="tiny muted">Last changed by ${esc(pn(c.by))}, ${fmtLong(new Date(c.at))}</span>`:''}</div></form>
    <p class="small" style="margin-top:12px"><b>Who can see it:</b> ${who.length?esc(who.map(u=>u.name||u.username).join(', ')):'only admins so far'}. Turn it on for someone with <b>Edit</b> next to their account (“Can see the shared bill tracker workbook”).</p>

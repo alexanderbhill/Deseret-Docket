@@ -102,7 +102,7 @@ export async function onRequest(context) {
     if (invite && !inv) return back("That invitation link has expired or was already used. Ask your admin for a new one.");
     if (inv) { signup.email = inv.email; signup.section = inv.section || signup.section || "other"; }
     if (!signup.section) return back("Choose the section you work in.");
-    if (!/^[a-z0-9._-]{2,40}$/.test(signup.username)) return back("Usernames are 2-40 letters, numbers, dots, dashes or underscores.");
+    if (!/^[a-z0-9._-]{2,40}$/.test(signup.username)) return back("Usernames are 2-40 letters, numbers, dots, dashes, or underscores.");
     if (pw.length < 10) return back("Use a password with at least 10 characters.");
     await ensureUsersTable(env.DB);
     const taken = parseEnvAdmins(env).has(signup.username)

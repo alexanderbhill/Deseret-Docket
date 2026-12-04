@@ -14,8 +14,8 @@
 //   POST /api/beeline/plan       { day, plan }  save a day's plan (lead)
 //   POST /api/beeline/send       { day, plan?, only? }  email interns their assignments (lead)
 //   GET  /api/beeline/reports?day=…   POST /api/beeline/report { day, slot, data, status }
-//   GET  /api/beeline/preview?day=…   POST /api/beeline/deliver { day, to, note }  compiled reports to Dan and Katie (lead)
-//   POST /api/beeline/settings   { recipients, floorTime, floorWhen, rooms } (lead)
+//   GET  /api/beeline/preview?day=…   POST /api/beeline/deliver { day, to, note }  submit the compiled reports (lead)
+//   POST /api/beeline/settings   { to: [usernames], floorTime, floorWhen, rooms } (lead)
 // Admins only:
 //   GET  /api/users              every account
 //   POST /api/users              { action: save|disable|enable|delete, username, … }
@@ -32,7 +32,7 @@ import { ensureFiscal, flushQueue, sendReminders, fiscalTick, contactsFor, conta
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
 import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
-import { ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS } from "../../lib/auth.js";
+import { ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS } from "../../lib/auth.js";
 import { ensureActivity, logActivity, listActivity, itemActivity, SOURCES as ACT_SOURCES } from "../../lib/activity.js";
 import { ensureBeeline, isLead, isIntern, internList, beeCfg, saveCfg, getDay, savePlan, history as beeHistory, myDays, sendAssignments, listReports, saveReport, compiledHTML, deliver as beeDeliver, DAY_RE } from "../../lib/beeline.js";
 
@@ -123,7 +123,7 @@ async function allPeople(env, db) {
   const admins = [...parseEnvAdmins(env).keys()];
   return { extra: p.extra, all: [...new Set([...admins, ...p.all])].sort((a, b) => a.localeCompare(b)) };
 }
-// Everyone's full name by username, so the site shows "Dan Burton", not "dburton", wherever it names a person.
+// Everyone's full name by username, so the site shows "Daniel Burton", not "dburton", wherever it names a person.
 async function nameMap(env, db) {
   const out = {};
   try {
@@ -135,6 +135,24 @@ async function nameMap(env, db) {
     }
   } catch { /* older databases */ }
   return out;
+}
+// The office staff with accounts, for the hover cards and contact lists: name, section, title, phone and email from
+// each person's account and profile (Your account → Your profile). Signed-in accounts only.
+async function staffList(env, db) {
+  const out = new Map();
+  try {
+    const prs = new Map(((await db.prepare("SELECT username, first, last, email, section, title, phone FROM profiles").all()).results || []).map((p) => [p.username, p]));
+    for (const u of (await db.prepare("SELECT username, name, first, last, email, section FROM users WHERE disabled = 0").all()).results || []) {
+      const p = prs.get(u.username) || {};
+      out.set(u.username, { u: u.username, name: (u.name || [u.first, u.last].filter(Boolean).join(" ") || [p.first, p.last].filter(Boolean).join(" ") || u.username).trim(),
+        section: u.section || p.section || "", title: p.title || "", phone: p.phone || "", email: u.email || p.email || "" });
+    }
+    for (const a of parseEnvAdmins(env).keys()) {
+      const p = prs.get(a); if (!p || out.has(a)) continue;
+      out.set(a, { u: a, name: [p.first, p.last].filter(Boolean).join(" ") || a, section: p.section || "", title: p.title || "", phone: p.phone || "", email: p.email || "" });
+    }
+  } catch { /* older databases */ }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 // When each person last used the site (at most one write an hour per person).
 async function touchSeen(db, user) {
@@ -491,6 +509,8 @@ export async function onRequest(context) {
       if (!first || !last) return bad("Add your first and last name.");
       if (email && !/^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/.test(email)) return bad("That email address doesn't look right.");
       if (section && section !== "other" && !DIV_RE.test(section)) return bad("Pick your section from the list.");
+      // The leadership sections carry access to everything, so only an admin can put someone in one.
+      if (LEADERSHIP_SECTIONS.includes(section) && section !== (user.section || "") && user.role !== "admin") return bad("Only an admin can set that section. Ask an admin to change it on the Admin tab.");
       const t = new Date().toISOString();
       const ops = [db.prepare(`INSERT INTO profiles (username, first, last, email, section, title, phone, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(username) DO UPDATE SET first=excluded.first, last=excluded.last, email=excluded.email, section=excluded.section, title=excluded.title, phone=excluded.phone, at=excluded.at`)
@@ -505,7 +525,7 @@ export async function onRequest(context) {
       const pr = await db.prepare("SELECT v FROM prefs WHERE username = ?").bind(user.name).first();
       const fw = await db.prepare("SELECT v FROM settings WHERE k = 'wrap_on'").first();
       const tc = canTracker(user) ? await trackerCfg(db) : null;
-      return json({ flags: { wrap: !!(fw && fw.v === "1") }, tracker: tc && tc.url ? { url: tc.url, name: tc.name } : null, user: user.name, display: user.display || "", email: user.email || "", first: user.first || "", last: user.last || "", title: user.title || "", phone: user.phone || "", role: user.role, perms: user.perms, source: user.source, section: user.section || "", names: await nameMap(env, db), people: (await allPeople(env, db)).all, prefs: pr ? obj(pr.v) : {} });
+      return json({ flags: { wrap: !!(fw && fw.v === "1") }, tracker: tc && tc.url ? { url: tc.url, name: tc.name } : null, user: user.name, display: user.display || "", email: user.email || "", first: user.first || "", last: user.last || "", title: user.title || "", phone: user.phone || "", role: user.role, perms: user.perms, source: user.source, section: user.section || "", names: await nameMap(env, db), staff: await staffList(env, db), people: (await allPeople(env, db)).all, prefs: pr ? obj(pr.v) : {} });
     }
     if (!user) return bad("Sign in required", 401);
 
@@ -717,6 +737,8 @@ export async function onRequest(context) {
       const next = { ...cur };
       if (Array.isArray(body.cols)) { next.cols = cols; next.hidden = hidden; next.v = Number.isInteger(body.v) ? body.v : 1; }
       if ("tourDone" in body) next.tourDone = !!body.tourDone;
+      if ("guideSeen" in body) next.guideSeen = !!body.guideSeen; // the intern guide pop-up, shown once after an intern's account is approved
+      if (Array.isArray(body.learnSeen)) next.learnSeen = [...new Set(body.learnSeen.filter((k) => typeof k === "string" && /^[a-z0-9:/._-]{1,120}$/i.test(k)))].slice(0, 60); // Learn tiles opened
       if ("fav" in body) next.fav = String(body.fav || "").slice(0, 40);
       if ("session" in body) { const v = String(body.session || ""); if (/^\d{4}[A-Z0-9]{2,4}$/.test(v)) next.session = v; else delete next.session; }
       if (body.pred && typeof body.pred === "object" && KEY_RE.test(String(body.pred.key || ""))) {
@@ -1329,7 +1351,7 @@ export async function onRequest(context) {
       }
       if (method === "POST") {
         const username = String(body.username || "").trim().toLowerCase();
-        if (!/^[a-z0-9._-]{2,40}$/.test(username)) return bad("Usernames are 2-40 letters, numbers, dots, dashes or underscores.");
+        if (!/^[a-z0-9._-]{2,40}$/.test(username)) return bad("Usernames are 2-40 letters, numbers, dots, dashes, or underscores.");
         if (parseEnvAdmins(env).has(username)) return bad("That account is set in Cloudflare (DOCKET_USERS) and can't be changed here.");
         const cur = await db.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
         if (body.action === "save") {

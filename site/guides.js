@@ -2,15 +2,15 @@
    of the journey (House and Senate lanes), fiscal notes, and how the budget gets built in committees. */
 'use strict';
 const IDEAS=[
- ['🙋','A constituent','Someone in the district calls, emails or stops the legislator at the grocery store about a problem. Many bills start this way.'],
+ ['🙋','A constituent','Someone in the district calls, emails, or stops the legislator at the grocery store about a problem. Many bills start this way.'],
  ['🔎','A legislative audit','The Office of the Legislative Auditor General (OLAG) studies how a program is working. When an audit finds a gap, its recommendations often turn into next session’s bills.'],
  ['🏛️','An interim committee','Between sessions, committees study issues and can vote to sponsor a “committee bill” that arrives ready for the session.'],
- ['🏢','A state agency or elected office','Agencies, the governor and the Attorney General’s office ask legislators to fix laws they enforce: a loophole, an outdated penalty, a missing tool.'],
- ['🤝','An association or advocate','Business groups, cities and counties, nonprofits and lobbyists bring proposals, sometimes with draft language.'],
+ ['🏢','A state agency or elected office','Agencies, the governor, and the Attorney General’s office ask legislators to fix laws they enforce: a loophole, an outdated penalty, a missing tool.'],
+ ['🤝','An association or advocate','Business groups, cities and counties, nonprofits, and lobbyists bring proposals, sometimes with draft language.'],
  ['📘','A model bill','National groups publish ready-made bills: the Uniform Law Commission (uniform acts states adopt word for word), ALEC, and others across the spectrum.'],
  ['🗺️','Another state','A law that worked (or backfired) somewhere else. Staff can pull how other states handled the same question.'],
  ['⚖️','A court decision','A court strikes down or reinterprets a law, and the Legislature responds with a new version.'],
- ['📰','The news','A story, a tragedy or a scandal puts an issue on everyone’s list at once.'],
+ ['📰','The news','A story, a tragedy, or a scandal puts an issue on everyone’s list at once.'],
  ['🔁','Last year’s bill','A bill that ran out of time or failed comes back, often rewritten to answer the objections.']];
 const STAFF=[
  ['📝','Legislative Research and General Counsel','OLRGC','Nonpartisan policy analysts and attorneys. They research the idea, draft every bill in proper legal form, flag constitutional problems, write the summary, catch conflicts with other bills (coordination clauses), and staff the standing and interim committees. Drafts stay confidential until the sponsor makes them public.',['Bill drafts','Legal reviews','Committee staff']],
@@ -22,7 +22,7 @@ const JOURNEY=[
  ['Drafted and priced','The attorney drafts it; the sponsor approves it. The fiscal analyst asks the agencies it affects for estimates and writes the fiscal note.','OLRGC · LFA · agencies','both'],
  ['Numbered and introduced','It gets a number (H.B. 12, S.B. 3) and a first reading on the floor of the house where it started.','Reading clerk','H'],
  ['Rules Committee','Rules decides which standing committee hears it. Some bills sit in Rules a long time, or never leave.','Rules Committee','H'],
- ['Standing committee','The sponsor presents, the public testifies and the committee votes: favorable, held, amended or substituted. A bill can also go to the consent calendar.','Committee · public · lobbyists','H'],
+ ['Standing committee','The sponsor presents, the public testifies, and the committee votes: favorable, held, amended, or substituted. A bill can also go to the consent calendar.','Committee · public · lobbyists','H'],
  ['Second reading','Back on the floor. In the Senate, bills are debated and voted on at second reading too.','Full chamber','H'],
  ['Third reading and final vote','The final debate and vote. A bill can be circled (put on hold) and uncircled later.','Full chamber','H'],
  ['The other house','The whole path repeats: Rules, committee, second and third readings.','Other chamber','S'],
@@ -32,7 +32,7 @@ const JOURNEY=[
  ['In effect','Most bills take effect 60 days after the session ends, in early May. Some take effect on signing or on a date the bill sets.','Everyone','gov']];
 const DIE=[['🗂️','Stuck in Rules','Every numbered bill goes to the House or Senate Rules Committee first. Rules decides which standing committee hears it, or whether it goes anywhere at all. A bill Rules never assigns never gets a hearing and dies there when the session ends.'],
  ['✋','Held in committee','A standing committee can hold a bill (often at the sponsor’s request, to fix it), vote it down, or simply never put it on an agenda. A held bill only moves again if the committee brings it back.'],
- ['⭕','Circled and never uncircled','On the floor, a bill on the 2nd or 3rd reading calendar can be “circled”: set aside so the sponsor can count votes, line up an amendment or wait for money. If nobody uncircles it before sine die, it dies on the calendar.'],
+ ['⭕','Circled and never uncircled','On the floor, a bill on the 2nd or 3rd reading calendar can be “circled”: set aside so the sponsor can count votes, line up an amendment, or wait for money. If nobody uncircles it before sine die, it dies on the calendar.'],
  ['💸','Fiscal note never funded','A bill that costs money usually needs the Executive Appropriations Committee to set money aside for it near the end of the session. If the money never comes, the bill typically sits on the calendar until time runs out.'],
  ['⏰','Out of time at sine die','The session ends at midnight on the 45th day. Anything that hasn’t passed both chambers in the same form by then is dead. Nothing carries over to next year; it has to be filed again.'],
  ['🚫','Vetoed','After the session the governor has 20 days to sign or veto. A vetoed bill is dead unless two-thirds of both the House and the Senate vote to override it, usually in a veto override session.']];
@@ -88,7 +88,7 @@ function budgetGuide(){
    ${subs.length?`<div class="treemap">${subs.map((x,i)=>`<a href="#budget" data-budgo="${esc(x.t)}" style="flex-grow:${Math.max(1,Math.round(x.v/tot*100))};--c:${PAL[i%PAL.length]}"><span class="tm-n">${comInfo(x.t)}</span><b>${money(x.v,true)}</b><span class="tiny">${(x.v/tot*100).toFixed(0)}%</span></a>`).join('')}</div>`:''}
    <p class="small" style="margin-top:10px">Above them sits the <b>${comInfo('Executive Appropriations Committee')}</b>, the leaders of both chambers, who make the final calls.</p>
    ${base.length?`<p class="small"><b>${esc(sessName(baseS))} base budget bills:</b> ${base.filter(b=>b.session===baseS).map(b=>`<a class="billnum" href="${billHref(b)}" data-full="${esc(b.title)}">${esc(shortNum(b.num))}</a>`).join(' ')} <span class="muted">· each bill page shows a pie of where its money goes.</span></p>`:''}
-   <p class="small muted">See <a href="#budget">the Budget tab</a> for this year’s numbers, legislators’ requests and what’s being said in appropriations meetings.</p></div>`;
+   <p class="small muted">See <a href="#budget">the Budget tab</a> for this year’s numbers, legislators’ requests, and what’s being said in appropriations meetings.</p></div>`;
 }
 function guideBind(){
   if(location.hash!=='#learn-process')return;
