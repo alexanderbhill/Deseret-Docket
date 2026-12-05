@@ -1,5 +1,5 @@
-/* Beeline: where the interns make a beeline to each day.
-   The lead intern (Executive → Lead Intern, or anyone with Admin → Edit → "Runs Beeline", and every admin):
+/* Waggle: where the interns make a beeline to each day.
+   The lead intern (Executive → Lead Intern, or anyone with Admin → Edit → "Runs Waggle", and every admin):
      Plan a day: picks the session day, sees every committee agenda by morning and afternoon with ⚑ flags on the
        items likely to matter to the AG's office (flags can be added or removed), chooses which meetings get an
        intern, picks interns from the dropdowns or presses Auto-rotate, sets floor time (House or Senate for each
@@ -141,18 +141,18 @@ function beeRotate(){
 // ---------- page
 const BEE_TABS=()=>{const g=typeof isInternMe==='function'&&(isInternMe()||isAdmin())?[['guide','📘 Intern guide']]:[];return beeLead()?[...g,['plan','Plan a day'],['reports','Reports'],['mine','My assignments'],['media','Media availabilities'],['phones','📞 Phone list'],['settings','Settings']]:[...g,['mine','My assignments'],['media','Media availabilities'],['phones','📞 Phone list']]};
 function pageBeeline(sub){
-  if(!canBeeline())return shell('',`<div class="card"><h2>Beeline</h2><p class="desc">Beeline is for interns. Ask an admin to set your section to Executive → Intern.</p></div>`);
+  if(!canBeeline())return shell('',`<div class="card"><h2>Waggle</h2><p class="desc">Waggle is for interns. Ask an admin to set your section to Executive → Intern.</p></div>`);
   const B=beeLoad();
-  if(!B)return shell('beeline','<div class="card"><p>Loading…</p></div>');
-  if(B.error)return shell('beeline',`<div class="card"><h2>Beeline</h2><p class="desc">${esc(B.error)}</p></div>`);
+  if(!B)return shell('waggle','<div class="card"><p>Loading…</p></div>');
+  if(B.error)return shell('waggle',`<div class="card"><h2>Waggle</h2><p class="desc">${esc(B.error)}</p></div>`);
   const m=String(sub||'').match(/^(plan|reports|report|mine|settings|media|guide|phones)(?:-(\d{4}-\d{2}-\d{2}))?(?:-([a-z]+))?$/);
   let view=m?m[1]:(beeLead()?'plan':'mine');const day=m&&m[2]||'';
   if(!beeLead()&&['plan','reports','settings'].includes(view))view='mine';
   const tab=view==='report'?'mine':view;
-  const head=`<div class="card bee-head"><div class="bee-top"><div><h2 class="bee-title">${ic('beeline')}Beeline</h2><p class="desc">${beeLead()?`Plan where interns go each day and compile their reports for ${typeof whoIs==='function'?whoIs('ex-cdag')+' and '+whoIs('ex-der'):'the Chief Deputy Attorney General and the Director of External Relations'}.`:'Your committee, floor, and media assignments, and the reports you write after each one.'}</p></div></div>
+  const head=`<div class="card bee-head"><div class="bee-top"><div><h2 class="bee-title"><img src="brand/waggle.svg" alt="" width="40" height="40" class="waggle-logo">Waggle</h2><p class="desc">${beeLead()?`Plan where interns go each day and compile their reports for ${typeof whoIs==='function'?whoIs('ex-cdag')+' and '+whoIs('ex-der'):'the Chief Deputy Attorney General and the Director of External Relations'}.`:'Your committee, floor, and media assignments, and the reports you write after each one.'}</p></div></div>
    <p style="margin:6px 0 0">${walkBtn('beeline')}</p>
    ${view==='guide'||typeof igBanner!=='function'?'':igBanner()}
-   <nav class="out-nav" aria-label="Beeline">${BEE_TABS().map(([k,l])=>`<a href="#beeline-${k}" class="${tab===k?'on':''}" ${tab===k?'aria-current="page"':''}>${l}</a>`).join('')}</nav></div>`;
+   <nav class="out-nav" aria-label="Waggle">${BEE_TABS().map(([k,l])=>`<a href="#waggle-${k}" class="${tab===k?'on':''}" ${tab===k?'aria-current="page"':''}>${l}</a>`).join('')}</nav></div>`;
   let body='';
   if(view==='plan')body=beePlanPage(day);
   else if(view==='reports')body=beeReportsPage(day);
@@ -162,12 +162,12 @@ function pageBeeline(sub){
   else if(view==='guide')body=typeof beeGuidePage==='function'?beeGuidePage():'';
   else if(view==='media')body=`<div class="card">${typeof mavHTML==='function'?mavHTML():''}</div>`;
   else body=beeMinePage();
-  return shell('beeline',head+body);
+  return shell('waggle',head+body);
 }
 
 // ---------- Plan a day
 function beePlanPage(day){
-  if(!day){location.replace('#beeline-plan-'+beeDefaultDay());return '<div class="card"><p>Loading…</p></div>'}
+  if(!day){location.replace('#waggle-plan-'+beeDefaultDay());return '<div class="card"><p>Loading…</p></div>'}
   if(BEEDAY!==day){BEEDAY=day;BEEPLAN=null;BEEHIST=null;BL.day=undefined}
   if(BL.day===undefined||BL.day==='loading'){if(BL.day===undefined){BL.day='loading';api('beeline?day='+day).then(j=>{BL={...BL,...j,day:j.day||null};BEEPLAN=null;route(true)}).catch(e=>{BL.day=null;toast(e.message);route(true)})}return '<div class="card"><p>Loading the day…</p></div>'}
   if(BEEHIST===null){BEEHIST=[];api('beeline/history?day='+day).then(j=>{BEEHIST=j.days||[];route(true)}).catch(()=>{})}
@@ -177,13 +177,13 @@ function beePlanPage(day){
   const sent=(BL.day&&BL.day.sent)||{};const sentN=Object.keys(sent).length;
   const mtgs=beeMeetings(day);
   const picker=`<div class="card"><div class="bee-daybar"><div class="field"><label for="beeDayIn">Day</label><input type="date" id="beeDayIn" value="${esc(day)}"></div>
-    <div class="bee-chips">${up.length?up.map(d=>`<a href="#beeline-plan-${d}" class="chip ${d===day?'on':''}">${esc(beeDayLabel(d))}</a>`).join(''):`<span class="small muted">No committee meetings are on the ${esc(sessName(UI.session))} calendar after today.${days.length?' To practice, pick a past day:':''}</span>${days.length?`<select id="beeDayPick" aria-label="Past meeting days"><option value="">Pick a day…</option>${days.slice().reverse().map(d=>`<option value="${d}" ${d===day?'selected':''}>${esc(beeDayLabel(d))}, ${d.slice(0,4)}</option>`).join('')}</select>`:''}`}</div></div>
+    <div class="bee-chips">${up.length?up.map(d=>`<a href="#waggle-plan-${d}" class="chip ${d===day?'on':''}">${esc(beeDayLabel(d))}</a>`).join(''):`<span class="small muted">No committee meetings are on the ${esc(sessName(UI.session))} calendar after today.${days.length?' To practice, pick a past day:':''}</span>${days.length?`<select id="beeDayPick" aria-label="Past meeting days"><option value="">Pick a day…</option>${days.slice().reverse().map(d=>`<option value="${d}" ${d===day?'selected':''}>${esc(beeDayLabel(d))}, ${d.slice(0,4)}</option>`).join('')}</select>`:''}`}</div></div>
    <div class="bee-status"><span><b>${esc(beeDayLabel(day))}</b> · ${plural(mtgs.length,'committee meeting')} · ${P.mtgs.filter(m=>m.cover).length} covered</span>
     <span class="small muted" id="beeState">${esc(BEESTATE||(BL.day?`Saved by ${pn(BL.day.by)} ${fmtAP(new Date(BL.day.at))}`:'Not saved yet'))}</span>
     ${sentN?`<span class="pill pass">${ic('check')}Sent to ${plural(sentN,'intern')}</span>`:''}</div>
    <div class="bee-actions"><button class="btn primary" id="beeRotate">${ic('repeat')}Auto-rotate</button><label class="check sm"><input type="checkbox" id="beeDouble" checked><span>Double up when there are more interns than meetings</span></label>
     <span style="flex:1"></span><button class="btn" id="beeSave">Save</button><button class="btn primary" id="beeSend">${ic('mail')}${sentN?'Send again':'Send assignments'}</button></div>
-   ${ints.length?`<div class="bee-ints"><span class="flabel">Interns in today</span>${ints.map(i=>`<label class="chip ${P.off.includes(i.username)?'':'on'}"><input type="checkbox" data-beein="${esc(i.username)}" ${P.off.includes(i.username)?'':'checked'}> ${esc(i.name)}${i.lead?' <span class="tiny">(lead)</span>':''}${i.email?'':' <span class="tiny" title="No email on this account, so the assignment email can’t go out">⚠ no email</span>'}${i.phone?'':' <span class="tiny" title="No phone number on this account. Add one on Beeline → Phone list (admins) or Your account → Your profile.">⚠ no phone</span>'}</label>`).join('')}</div>`
+   ${ints.length?`<div class="bee-ints"><span class="flabel">Interns in today</span>${ints.map(i=>`<label class="chip ${P.off.includes(i.username)?'':'on'}"><input type="checkbox" data-beein="${esc(i.username)}" ${P.off.includes(i.username)?'':'checked'}> ${esc(i.name)}${i.lead?' <span class="tiny">(lead)</span>':''}${i.email?'':' <span class="tiny" title="No email on this account, so the assignment email can’t go out">⚠ no email</span>'}${i.phone?'':' <span class="tiny" title="No phone number on this account. Add one on Waggle → Phone list (admins) or Your account → Your profile.">⚠ no phone</span>'}</label>`).join('')}</div>`
      :`<p class="small rev-banner">${ic('user')} No interns are registered yet. Accounts with the section <b>Executive → Intern</b> show up here.</p>`}</div>`;
   const slot=s=>{const list=P.mtgs.filter(m=>m.slot===s);
     return `<div class="card"><h2>${s==='am'?'☀️ Morning committees':'🌇 Afternoon committees'}</h2>${list.length?`<p class="desc">Check <b>Send an intern</b> on the meetings worth covering (meetings with a ⚑ start out checked). Click a ⚑ to add or remove a flag.</p>${list.map(m=>beeMtgCard(m,avail)).join('')}`:'<p class="empty">No committee meetings.</p>'}</div>`};
@@ -193,7 +193,7 @@ function beePlanPage(day){
     <div class="field"><label for="beeFloorW">When</label><select id="beeFloorW">${[['before','Before the committees'],['between','Between morning and afternoon'],['after','After the committees']].map(([v,l])=>`<option value="${v}" ${fl.when===v?'selected':''}>${l}</option>`).join('')}</select></div></div>
     ${fl.on?`<div class="bee-floor">${avail.map(i=>`<div class="bee-frow"><span>${esc(i.name)}</span><span class="seg">${['H','S',''].map(c=>`<label><input type="radio" name="bf-${esc(i.username)}" data-beefl="${esc(i.username)}" value="${c}" ${(fl.who[i.username]||'')===c?'checked':''}>${c?BEE_CH[c]:'None'}</label>`).join('')}</span></div>`).join('')||'<p class="small muted">No interns in today.</p>'}</div>`:''}</div>`;
   const md=P.media;
-  const media=`<div class="card"><h2>🎤 Media availability</h2><p class="desc">The House and Senate leaders’ media availabilities stream on Facebook. Whoever covers one writes a report from its summary on the <a href="#beeline-media">Media availabilities</a> page, and the bills that come up get a line on their bill pages.</p>
+  const media=`<div class="card"><h2>🎤 Media availability</h2><p class="desc">The House and Senate leaders’ media availabilities stream on Facebook. Whoever covers one writes a report from its summary on the <a href="#waggle-media">Media availabilities</a> page, and the bills that come up get a line on their bill pages.</p>
    <div class="bee-floorbar"><label class="check"><input type="checkbox" id="beeMediaOn" ${md.on||md.who.length?'checked':''}><span>Assign someone</span></label>
     ${md.on||md.who.length?`<div class="field"><label for="beeMediaWho">Intern</label><select id="beeMediaWho"><option value="">— nobody —</option>${avail.map(i=>`<option value="${esc(i.username)}" ${md.who.includes(i.username)?'selected':''}>${esc(i.name)}</option>`).join('')}</select></div>
     <div class="field"><label for="beeMediaT">Time</label><input id="beeMediaT" value="${esc(md.time)}" placeholder="e.g. 12:15 p.m." style="width:130px"></div>
@@ -260,7 +260,7 @@ function beeMineBody(){
        return `<div class="bee-mtg on bee-${x.kind}"><div class="bee-mh"><div class="bee-mt"><b>${esc(x.time||'')}${x.time?' · ':''}${esc(x.committee)}</b> ${x.chamber?beeChPill(x.chamber):''}
          <div class="small muted">${x.place?'📍 '+esc(x.place):''}${x.url?` · <a href="${esc(x.url)}" target="_blank" rel="noopener">Agenda</a>`:''}${x.partners&&x.partners.length?` · with ${x.partners.map(u=>esc(beeName(u))+(beePhoneOf(u)?` (${beeTel(u,'')})`:'')).join(', ')}`:''}</div>
          ${x.note?`<div class="small">${esc(x.note)}</div>`:''}</div>
-         <a class="btn ${r&&r.status==='submitted'?'':'primary'}" href="#beeline-report-${d.day}-${x.slot}">${r?r.status==='submitted'?`${ic('check')}Report sent · edit`:'Finish report':'Write report'}</a></div>
+         <a class="btn ${r&&r.status==='submitted'?'':'primary'}" href="#waggle-report-${d.day}-${x.slot}">${r?r.status==='submitted'?`${ic('check')}Report sent · edit`:'Finish report':'Write report'}</a></div>
         ${(x.fx||[]).length?`<div class="bee-items">${x.fx.map(f=>{const b=BYKEY[f.key];return `<div class="bee-it flag"><span class="bee-flag" aria-hidden="true">⚑</span><div>${b?`<a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a>`:esc(shortNum(f.num))} <span class="serif">${esc(f.title)}</span>${f.why?`<div class="tiny bee-why">${esc(f.why)}</div>`:''}</div></div>`}).join('')}</div>`:''}</div>`}).join('')}</div>`};
   return (up.length?up.map(dayCard).join(''):'<div class="card"><p class="empty">No upcoming assignments.</p></div>')+(past.length?`<h3 class="learn-sec">Earlier</h3>${past.map(dayCard).join('')}`:'');
 }
@@ -338,7 +338,7 @@ async function beeMediaAutofill(day){
 }
 function beeReportPage(day,slot){
   const x=beeSchedItem(day,slot);
-  if(!x)return `<div class="card"><h2>Report</h2><p class="empty">That assignment isn’t in your list. <a href="#beeline-mine">Back to your assignments</a></p></div>`;
+  if(!x)return `<div class="card"><h2>Report</h2><p class="empty">That assignment isn’t in your list. <a href="#waggle-mine">Back to your assignments</a></p></div>`;
   if(x.kind==='media'&&typeof loadMAV==='function'&&!loadMAV())return '<div class="card"><p>Loading the media availabilities…</p></div>';
   const key=day+'|'+slot;
   if(!BEEREP[day]||BEEREP[day].loading){if(!BEEREP[day]){BEEREP[day]={loading:1};api('beeline/reports?day='+day).then(j=>{BEEREP[day]=j;route(true)}).catch(()=>{BEEREP[day]={reports:[]};route(true)})}return '<div class="card"><p>Loading…</p></div>'}
@@ -350,7 +350,7 @@ function beeReportPage(day,slot){
   }
   const R=BEEREPORT;if(R.loading||!R.data)return '<div class="card"><p>Filling in your report from the agenda and transcript…</p></div>';
   const d=R.data;const left=d.items.filter(i=>!i.ok).length+(d.overview&&!d.overviewOk?1:0);
-  return `<div class="card"><p class="small"><a href="#beeline-mine">← My assignments</a></p><h2>${esc(d.ref.committee)} <span class="small muted">· ${esc(beeDayLabel(day))}</span></h2>
+  return `<div class="card"><p class="small"><a href="#waggle-mine">← My assignments</a></p><h2>${esc(d.ref.committee)} <span class="small muted">· ${esc(beeDayLabel(day))}</span></h2>
     <p class="small muted">${esc([d.ref.time,d.ref.place].filter(Boolean).join(' · '))}${d.ref.url?` · <a href="${esc(d.ref.url)}" target="_blank" rel="noopener">${d.kind==='media'?'Watch':'Agenda'}</a>`:''} · ${R.status==='submitted'?`<span class="pill pass">${ic('check')}Submitted to the lead intern</span>`:R.status==='draft'?'Draft saved':'Not saved yet'}</p>
     <p class="desc">This is filled in from ${d.kind==='media'?'the media availability’s summary and transcript':'the agenda, the committee’s actions, and the transcript'}. Fix anything that’s wrong, check off each part, and add what only you saw: tone, testimony, side conversations, anything the office should know.</p>
     <div class="bee-actions"><button class="btn" id="beeRefill">${ic('repeat')}Refresh from the ${d.kind==='media'?'media availability':'agenda and transcript'}</button></div></div>
@@ -369,7 +369,7 @@ async function beeRepSave(submit,quiet){const R=BEEREPORT;if(!R||!R.data)return;
 
 // ---------- Reports (the lead intern)
 function beeReportsPage(day){
-  if(!day){location.replace('#beeline-reports-'+(BEEDAY&&BEEDAY<=todayStr?BEEDAY:todayStr));return '<div class="card"><p>Loading…</p></div>'}
+  if(!day){location.replace('#waggle-reports-'+(BEEDAY&&BEEDAY<=todayStr?BEEDAY:todayStr));return '<div class="card"><p>Loading…</p></div>'}
   if(!BEEREP[day]||BEEREP[day].loading){if(!BEEREP[day]){BEEREP[day]={loading:1};api('beeline/reports?day='+day).then(j=>{BEEREP[day]=j;route(true)}).catch(e=>{BEEREP[day]={reports:[],error:e.message};route(true)})}return '<div class="card"><p>Loading…</p></div>'}
   const R=BEEREP[day];
   if(R.plan===undefined){R.plan=null;api('beeline?day='+day).then(j=>{R.plan=j.day?j.day.plan:false;if(j.cfg)BL.cfg=j.cfg;route(true)}).catch(()=>{R.plan=false})}
@@ -386,7 +386,7 @@ function beeReportsPage(day){
   const order={am:0,floor:1,pm:2,media:3,extra:4};
   return `<div class="card"><div class="bee-daybar"><div class="field"><label for="beeRepDay">Day</label><input type="date" id="beeRepDay" value="${esc(day)}"></div><button class="btn" id="beeRepRefresh">${ic('repeat')}Refresh</button><span class="small muted">${plural(sub.length,'report')} in${reps.length>sub.length?`, ${reps.length-sub.length} still drafts`:''}. Checks for new ones every minute while this page is open.</span></div>${status}</div>
    <div class="card"><h2>Submit report</h2>${dl.at?`<p class="small"><span class="pill pass">${ic('check')}Submitted</span> ${fmtAP(new Date(dl.at))} by ${esc(pn(dl.by))} to ${esc((dl.to||[]).join(', '))} (${plural(dl.count||0,'report')})</p>`:''}
-    ${(cfg.recipients||[]).length?`<span class="flabel">Goes to</span><div class="daypick">${cfg.recipients.map(r=>`<label><input type="checkbox" data-beeto="${esc(r.email)}" checked>${staffBy(r.username)?staffChip(staffBy(r.username)):esc(r.name||r.email)}</label>`).join('')}</div><p class="tiny muted">Change who’s on this list under <a href="#beeline-settings">Settings</a>.</p>`:`<p class="small rev-banner">Nobody to send it to yet. The Chief Deputy Attorney General and the Director of External Relations are on the list by default once their accounts have those sections and an email; pick or uncheck people under <a href="#beeline-settings">Settings</a>.</p>`}
+    ${(cfg.recipients||[]).length?`<span class="flabel">Goes to</span><div class="daypick">${cfg.recipients.map(r=>`<label><input type="checkbox" data-beeto="${esc(r.email)}" checked>${staffBy(r.username)?staffChip(staffBy(r.username)):esc(r.name||r.email)}</label>`).join('')}</div><p class="tiny muted">Change who’s on this list under <a href="#waggle-settings">Settings</a>.</p>`:`<p class="small rev-banner">Nobody to send it to yet. The Chief Deputy Attorney General and the Director of External Relations are on the list by default once their accounts have those sections and an email; pick or uncheck people under <a href="#waggle-settings">Settings</a>.</p>`}
     <div class="field"><label for="beeDelNote">Note at the top (optional)</label><textarea id="beeDelNote" rows="2" placeholder="Anything you want to call out"></textarea></div>
     <div class="bee-actions"><button class="btn" id="beePreview">Preview the email</button><button class="btn primary" id="beeDeliver" ${sub.length?'':'disabled'}>${ic('mail')}Submit report</button><span class="small muted">${plural(sub.length,'intern report')} in the compilation</span></div><div id="beePrevBox"></div></div>
    <div class="card"><h2>The reports</h2>${reps.length?reps.slice().sort((a,b)=>order[a.slot]-order[b.slot]).map(one).join(''):'<p class="empty">No reports yet. They appear here as interns send them in.</p>'}</div>`;
@@ -410,8 +410,8 @@ function beeSettingsPage(){
 
 // ---------- events
 function beeBind(){
-  if(!location.hash.startsWith('#beeline'))return;
-  const go=d=>{if(/^\d{4}-\d{2}-\d{2}$/.test(d))location.hash='#beeline-plan-'+d};
+  if(!location.hash.startsWith('#waggle'))return;
+  const go=d=>{if(/^\d{4}-\d{2}-\d{2}$/.test(d))location.hash='#waggle-plan-'+d};
   on('beeDayIn','onchange',e=>go(e.target.value));on('beeDayPick','onchange',e=>go(e.target.value));
   on('beeRotate','onclick',()=>{const n=BEEPLAN.mtgs.filter(m=>m.cover&&m.who.length&&!m.gone).length;if(n&&!confirm('Auto-rotate replaces the interns you’ve picked for this day. Go ahead?'))return;beeRotate()});
   on('beeSave','onclick',()=>beeSaveNow().then(()=>toast(BEESTATE)));
@@ -452,11 +452,11 @@ function beeBind(){
       const a=await beeAutofill(BEEREPORT.day,x);const old=new Map(d.items.map(i=>[i.key||i.num,i]));d.overview=a.overview;d.overviewOk=false;d.items=a.items.map(i=>({...i,note:(old.get(i.key||i.num)||{}).note||''}));if(a.mref)d.ref.url=a.mref;route(true);toast('Refreshed')});
   }
   // reports
-  on('beeRepDay','onchange',e=>{if(/^\d{4}-\d{2}-\d{2}$/.test(e.target.value))location.hash='#beeline-reports-'+e.target.value});
-  const refresh=()=>{const m=location.hash.match(/^#beeline-reports-(\d{4}-\d{2}-\d{2})/);if(!m)return;const keep=BEEREP[m[1]]&&BEEREP[m[1]].plan;api('beeline/reports?day='+m[1]).then(j=>{BEEREP[m[1]]={...j,plan:keep};route(true)}).catch(()=>{})};
+  on('beeRepDay','onchange',e=>{if(/^\d{4}-\d{2}-\d{2}$/.test(e.target.value))location.hash='#waggle-reports-'+e.target.value});
+  const refresh=()=>{const m=location.hash.match(/^#waggle-reports-(\d{4}-\d{2}-\d{2})/);if(!m)return;const keep=BEEREP[m[1]]&&BEEREP[m[1]].plan;api('beeline/reports?day='+m[1]).then(j=>{BEEREP[m[1]]={...j,plan:keep};route(true)}).catch(()=>{})};
   on('beeRepRefresh','onclick',refresh);
-  clearInterval(beeBind.iv);if(/^#beeline-reports-/.test(location.hash))beeBind.iv=setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&!(document.activeElement&&['INPUT','TEXTAREA'].includes(document.activeElement.tagName)))refresh()},60000);
-  const rday=()=>(location.hash.match(/^#beeline-reports-(\d{4}-\d{2}-\d{2})/)||[])[1];
+  clearInterval(beeBind.iv);if(/^#waggle-reports-/.test(location.hash))beeBind.iv=setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&!(document.activeElement&&['INPUT','TEXTAREA'].includes(document.activeElement.tagName)))refresh()},60000);
+  const rday=()=>(location.hash.match(/^#waggle-reports-(\d{4}-\d{2}-\d{2})/)||[])[1];
   on('beePreview','onclick',async()=>{try{const j=await api(`beeline/preview?day=${rday()}&note=${encodeURIComponent(($('beeDelNote')||{}).value||'')}`);const box=$('beePrevBox');box.innerHTML=`<iframe class="bee-prev" title="Email preview" sandbox></iframe>`;box.querySelector('iframe').srcdoc=j.html}catch(e){toast(e.message)}});
   on('beeDeliver','onclick',async()=>{const to=[...app.querySelectorAll('[data-beeto]')].filter(x=>x.checked).map(x=>x.dataset.beeto);if(!to.length){toast('Pick who gets it.');return}
     if(!confirm(`Submit the compiled reports for ${beeDayLabel(rday())} to ${to.join(', ')}?`))return;
@@ -477,7 +477,7 @@ function beeBind(){
 // Don't lose the plan when someone leaves the page right after a change.
 addEventListener('beforeunload',()=>{if(BEESAVE&&BEEPLAN&&BEEDAY){try{fetch('/api/beeline/plan',{method:'POST',keepalive:true,credentials:'same-origin',headers:{'Content-Type':'application/json','X-Docket':'1'},body:JSON.stringify({day:BEEDAY,plan:beeForSave()})})}catch{}}});
 addEventListener('hashchange',()=>{if(BEESAVE)beeSaveNow();
-  if(BEEREPORT&&!location.hash.startsWith('#beeline-report-'+BEEREPORT.day+'-'+BEEREPORT.slot)){if(BEEREPORT.dirty&&BEEREPORT.status!=='submitted'){clearTimeout(beeBind.t);beeRepSave(false,true)}BEEREPORT=null}});
+  if(BEEREPORT&&!location.hash.startsWith('#waggle-report-'+BEEREPORT.day+'-'+BEEREPORT.slot)){if(BEEREPORT.dirty&&BEEREPORT.status!=='submitted'){clearTimeout(beeBind.t);beeRepSave(false,true)}BEEREPORT=null}});
 
 // ---------- bill pages: what was said about the bill at a media availability
 function mavBillHTML(b){
@@ -489,7 +489,7 @@ function mavBillHTML(b){
 function mavTag(b){const mm=mavMentions(b);if(!mm.length)return '';const h=mm[0].hits[0];
   return `<a class="pill ink tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|overview|mav" data-full="${esc(`Came up at ${plural(mm.length,'media availability','media availabilities')}`+(h?`:\n“${h.text}”${h.who?' (' +h.who+')':''}\n${mm[0].x.label}`:'')+'\n\nClick to read it and watch.')}">${ic('mic')}Media avail.</a>`}
 
-// ---------- the walk-through ("See how Beeline works"): a mock-up built from a real agenda; nothing is saved or sent
+// ---------- the walk-through ("See how Waggle works"): a mock-up built from a real agenda; nothing is saved or sent
 function beeDemoMeeting(){
   for(const s of [UI.session,...Object.keys(BILLS)]){const ms=meetings(s).filter(m=>m.d&&m.bills.length>=3&&/^(House|Senate)/.test(m.committee));
     if(ms.length){const withAG=ms.find(m=>m.bills.some(b=>b.agm));return withAG||ms[0]}}
@@ -512,16 +512,16 @@ function beelineDemo(){
   const mA=box('#3c5a78',`<b style="color:#002147">${esc(tm)} · ${esc(com)}</b><div>📍 ${esc(room)}</div><div style="color:#2e4d6d;text-decoration:underline">Open the agenda</div><div style="margin-top:6px"><b style="color:#78081c">⚑ Flagged for the office (${fl.length})</b><ul style="margin:4px 0 0;padding-left:20px">${fl.map((b,i)=>`<li><b style="color:#2e4d6d">${esc(shortNum(b.num))}</b> ${esc(b.title)}<div style="color:#5b6672;font-size:12px">${esc(why[i])}</div></li>`).join('')}</ul></div>`);
   const mF=box('#e9d8a6',`<b style="color:#002147">11:00 a.m. · ${other} floor time</b><div>📍 ${other} chamber, Capitol 3rd floor</div>`);
   const mB=box('#3c5a78',`<b style="color:#002147">${esc(tm2)} · ${esc(com2)}</b><div>📍 Capitol</div><div style="color:#5b6672;font-size:12px">Nothing on this agenda is flagged; note anything that touches the office.</div>`);
-  const mail=`<div style="font:14px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#333"><div style="background:#002147;color:#fff;padding:10px 14px;border-bottom:4px solid #e9d8a6;border-radius:8px 8px 0 0;font-weight:600">🐝 Beeline · Deseret Docket</div>
+  const mail=`<div style="font:14px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#333"><div style="background:#002147;color:#fff;padding:10px 14px;border-bottom:4px solid #e9d8a6;border-radius:8px 8px 0 0;font-weight:600">🐝 Waggle · Deseret Docket</div>
     <div style="padding:6px 14px 14px;background:#fffdf2;border:1px solid #dbe3ea;border-top:0;border-radius:0 0 8px 8px"><p style="font-size:16px;color:#002147;font-weight:700;margin:10px 0 4px">Your assignments for tomorrow</p><p>Hi ${esc(n0)}, here’s where you’re headed.</p>
     ${amFirst?mA+mF+mB:mB+mF+mA}
-    <span style="display:inline-block;padding:8px 12px;border-radius:6px;background:#002147;color:#fff;font-weight:600">Open Beeline</span></div></div>`;
+    <span style="display:inline-block;padding:8px 12px;border-radius:6px;background:#002147;color:#fff;font-weight:600">Open Waggle</span></div></div>`;
   const b0=fl[0];
   const auto=`What it does: ${beeCut(b0.description||'A short summary of the bill.',150)}\nSponsor: ${(b0.sponsor||'').replace(/^(Rep|Sen)\.\s*/,'')}.\nCommittee action: ${ch==='H'?'House':'Senate'} Comm - Favorable Recommendation (8-2-1).\nFrom the minutes: The sponsor presented the bill. A deputy from the AG’s office spoke in favor. Motion to pass favorably.`;
   return [
-   ['What Beeline is for','The lead intern and the interns',`<p>Beeline sends interns where the office needs eyes: the committee meetings with bills that matter, floor time in each chamber, and the leaders’ media availabilities. Then it gathers what they saw into one email for <b>Daniel Burton</b> and <b>Katie Hass</b>.</p>
+   ['What Waggle is for','The lead intern and the interns',`<p>Waggle sends interns where the office needs eyes: the committee meetings with bills that matter, floor time in each chamber, and the leaders’ media availabilities. Then it gathers what they saw into one email for <b>Daniel Burton</b> and <b>Katie Hass</b>.</p>
      <div class="od-grid">${[['📅','Plan a day','The lead intern picks meetings and interns'],['⚑','Flags','Agenda items likely to affect the office'],['🔄','Auto-rotate','Fair turns across committees and chambers'],['✉️','Assignments','Each intern gets their day by email'],['📝','Reports','Filled in from the agenda and transcript'],['📬','Compile','Everything to Daniel and Katie']].map(([i,t,d])=>`<div class="od-tile"><span>${i}</span><b>${t}</b><span class="tiny muted">${d}</span></div>`).join('')}</div>`],
-   ['1. Pick tomorrow and read the agendas','Lead intern',`<p>Beeline opens on tomorrow. Every committee meeting is there, morning and afternoon, with its agenda. Items likely to matter to the office already carry a <b style="color:var(--maroon)">⚑</b> and the reason: an office position or division, the AG named in the bill text or fiscal note, a watch-list match, or the AG coming up in an earlier hearing.</p>
+   ['1. Pick tomorrow and read the agendas','Lead intern',`<p>Waggle opens on tomorrow. Every committee meeting is there, morning and afternoon, with its agenda. Items likely to matter to the office already carry a <b style="color:var(--maroon)">⚑</b> and the reason: an office position or division, the AG named in the bill text or fiscal note, a watch-list match, or the AG coming up in an earlier hearing.</p>
      <div class="demo-page"><div><b>${esc(tm)} · ${esc(com)}</b> ${beeChPill(ch)} <span class="pill warn">⚑ ${fl.length}</span></div><div class="bee-items">${bl.map((b,i)=>row(b,i,i<fl.length)).join('')}</div></div>
      <p class="small muted">Click any ⚑ to add or remove a flag. Your changes save as you go.</p>`],
    ['2. Choose the meetings and the interns','Lead intern',`<p>Meetings with a flag start out checked; check or uncheck <b>Send an intern</b> on the rest. Pick each intern from the dropdown of people registered as interns, or press <b>Auto-rotate</b>: it sends each person to committees they haven’t covered, keeps their House and Senate time even, and switches chambers between morning and afternoon.</p>
@@ -530,8 +530,8 @@ function beelineDemo(){
      <div class="demo-page"><div class="bee-floor">${names.map((n,i)=>`<div class="bee-frow"><span>${esc(n)}</span><span class="seg">${['House','Senate'].map((c,j)=>`<label style="${(i%2)===j?'background:var(--navy);color:#fff':''}">${c}</label>`).join('')}</span></div>`).join('')}</div>
       <div class="small" style="margin-top:10px">🎤 <b>Media availability:</b> ${esc(names[2]||names[0])} · 12:15 p.m.</div></div>`],
    ['4. Send the assignments','Lead intern → interns',`<p>Press <b>Send assignments</b>. A <b>Who goes where</b> table shows everyone’s day first. Each intern gets one email with times, rooms, agenda links, and the flagged items.</p>
-     ${dmail(`${me} (AG’s Office)`,`${n0}`,'Your Beeline assignments for tomorrow',mail)}`],
-   ['5. The intern’s day in Deseret Docket','Intern',`<p>The same day shows on the intern’s <b>Beeline</b> tab, with a <b>Write report</b> button on each assignment.</p>
+     ${dmail(`${me} (AG’s Office)`,`${n0}`,'Your Waggle assignments for tomorrow',mail)}`],
+   ['5. The intern’s day in Deseret Docket','Intern',`<p>The same day shows on the intern’s <b>Waggle</b> tab, with a <b>Write report</b> button on each assignment.</p>
      <div class="demo-page">${(amFirst?['☀️ '+tm+' · '+com,'🏛️ 11:00 a.m. · '+other+' floor time','🌇 '+tm2+' · '+com2]:['☀️ '+tm2+' · '+com2,'🏛️ 11:00 a.m. · '+other+' floor time','🌇 '+tm+' · '+com]).map((t,i)=>`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-top:${i?'1px solid var(--line)':'0'}"><b class="small">${esc(t)}</b>${t.includes(com)?`<span class="pill pass">${ic('check')}Report sent</span>`:dbtn(i===1?'Finish report':'Write report','#002147','#fff')}</div>`).join('')}</div>`],
    ['6. The report fills itself in','Intern',`<p>The report starts with what Deseret Docket already knows: what each bill does, the committee’s vote, the minutes (who presented, who testified, the motions), and any mention of the AG’s office in the transcript, with a link to that moment in the video. Floor time reports start from the day’s floor votes.</p>
      <div class="demo-page"><div class="bee-sech"><div><span class="bee-flag on">⚑</span> <b class="billnum">${esc(shortNum(b0.num))}</b> <span class="serif">${esc(b0.title)}</span></div><label class="check"><input type="checkbox" disabled><span>Checked</span></label></div>
@@ -540,11 +540,11 @@ function beelineDemo(){
      <div class="demo-page"><div class="small"><label class="check" style="margin:0"><input type="checkbox" checked disabled><span style="color:var(--green);font-weight:600">Checked</span></label></div>
       <div class="small bee-inote"><b>${esc(n0)}:</b> The chair asked whether our office supports the substitute. Two members seemed unsure about the cost.</div>
       <div class="small" style="margin-top:6px"><b>Follow up:</b> Send the chair our one-pager before Thursday.</div>${dbtn('Submit report','#002147','#fff')}</div>`],
-   ['8. Reports come in to the lead intern','Lead intern',`<p><b>Beeline → Reports</b> shows each report as it arrives, who wrote it, and which assignments are still missing a report. It checks for new ones every minute.</p>
+   ['8. Reports come in to the lead intern','Lead intern',`<p><b>Waggle → Reports</b> shows each report as it arrives, who wrote it, and which assignments are still missing a report. It checks for new ones every minute.</p>
      <div class="demo-page"><table class="compact" style="width:100%"><thead><tr><th>Intern</th><th>Assignment</th><th>Report</th></tr></thead><tbody>${names.slice(0,3).map((n,i)=>`<tr><td>${esc(n)}</td><td class="small">${esc(i===0?com:i===1?other+' floor time':'Media availability')}</td><td>${i<2?`<span class="pill pass">${ic('check')}In 4:${10+i*7} p.m.</span>`:'<span class="pill muted">Draft</span>'}</td></tr>`).join('')}</tbody></table></div>`],
    ['9. Submit the report to Daniel and Katie','Lead intern → Daniel Burton, Katie Hass',`<p>Add a note if you like, preview, and press Submit report. Daniel’s and Katie’s emails come from their accounts. Flagged items lead each report, and every intern’s notes are labeled with their name.</p>
      ${dmail(`${me} (AG’s Office)`,'Daniel Burton; Katie Hass','Intern reports for tomorrow',`<p><b>3 reports</b> from ${esc(names.slice(0,3).join(', '))}. Items marked ⚑ were flagged as likely to affect the office.</p><div style="border-left:4px solid #3c5a78;padding:4px 10px;background:#fff"><b>${esc(com)}</b><div class="tiny muted">Report by ${esc(names[0])}</div><div class="small"><span style="color:#78081c">⚑</span> <b>${esc(shortNum(b0.num))}</b> ${esc(b0.title)} · Favorable recommendation (8-2-1)</div><div class="small bee-inote"><b>${esc(n0)}:</b> The chair asked whether our office supports the substitute.</div></div>`)}`],
-   ['10. Media availabilities, on every bill they touch','Everyone',`<p>The media availabilities live in Beeline now. Whoever covers one gets a report filled in from its summary, topics, and the transcript lines about each bill. And any bill a legislator talks about there gets a <b>Media avail.</b> tag and a line on its page: what was said, by whom when it’s clear, and a link to the video.</p>
+   ['10. Media availabilities, on every bill they touch','Everyone',`<p>The media availabilities live in Waggle now. Whoever covers one gets a report filled in from its summary, topics, and the transcript lines about each bill. And any bill a legislator talks about there gets a <b>Media avail.</b> tag and a line on its page: what was said, by whom when it’s clear, and a link to the video.</p>
      <div class="demo-page"><div class="bee-mav"><div class="small"><b>House Majority media availability</b> · Watch the media availability</div><p class="small" style="margin:4px 0"><span class="ts">4:50</span> <b>Speaker:</b> “On ${esc(shortNum(b0.num))}, we think it’s a good step, and we’re working through the AG’s concerns.”</p></div></div>
      <p class="small muted">That’s it. The lead intern starts on <b>Plan a day</b>; interns start on <b>My assignments</b>.</p>`],
   ];

@@ -1,5 +1,5 @@
 /* The Legislative Intern Guide (2027 General Session). Interns see it once as a pop-up the first time they sign in
-   after their account is approved, and keep it on the Beeline tab (Beeline → Intern guide). Names come from the
+   after their account is approved, and keep it on the Waggle tab (Waggle → Intern guide). Names come from the
    accounts: whoever has the section Chief Deputy Attorney General, Director of External Relations or Lead Intern,
    each with a hover card (phone, email and org-chart profile). The intern contact list fills in as interns register. */
 'use strict';
@@ -60,15 +60,15 @@ function internGuideHTML(opts={}){
 
 <section class="ig-card" id="ig-day">
  <h2>A day at the Capitol</h2>
- <p class="ig-desc">A typical session day. Your own times, rooms, and agenda links come from Beeline the evening before.</p>
+ <p class="ig-desc">A typical session day. Your own times, rooms, and agenda links come from Waggle the evening before.</p>
  <ol class="ig-sched">
   <li><span class="t">7:30 a.m.</span><div><b>Morning meeting</b><span>Team huddle: the day’s schedule, a refresher on bills coming up, and your committee and floor assignments.</span></div></li>
   <li><span class="t">8:00–10:50</span><div><b>Morning committees</b><span>Get to committee early for a good seat, especially for a high-profile bill. Find the outlets in each committee room; your laptop will run low more often than you expect, so charge whenever you can.</span></div></li>
   <li><span class="t">11:00–12:00</span><div><b>Morning floor time</b><span>House or Senate, as assigned.</span></div></li>
   <li><span class="t">After floor</span><div><b>Media availabilities and caucuses</b><span>One intern covers each media availability when assigned.</span></div></li>
-  <li><span class="t">2:00–3:50</span><div><b>Afternoon floor time or committees</b><span>Switch chambers from the morning when Beeline rotates you.</span></div></li>
+  <li><span class="t">2:00–3:50</span><div><b>Afternoon floor time or committees</b><span>Switch chambers from the morning when Waggle rotates you.</span></div></li>
   <li><span class="t">4:00–6:00</span><div><b>Evening floor time or committees</b><span>Late in the session, floor time often runs well into the evening.</span></div></li>
-  <li><span class="t">End of day</span><div><b>Submit your reports</b><span>Submit each report in Beeline, then check tomorrow’s assignments.</span></div></li>
+  <li><span class="t">End of day</span><div><b>Submit your reports</b><span>Submit each report in Waggle, then check tomorrow’s assignments.</span></div></li>
  </ol>
 </section>
 
@@ -87,10 +87,10 @@ function internGuideHTML(opts={}){
  <p class="ig-desc">Deseret Docket is the office’s bill tracker and the one place you’ll work from all session. It updates with Legislature data four times every weekday.</p>
  <ol class="ig-steps">
   <li><b class="h">Sign in</b>Use the one-time link in your invitation email to choose a username and password. Never share your login.</li>
-  <li><b class="h">Check Beeline every evening</b><span class="ig-ui">Beeline</span> → <span class="ig-ui">My assignments</span> shows tomorrow’s times, rooms, and agendas. Items marked <span class="ig-flag">⚑</span> are the ones most likely to matter to the office.</li>
+  <li><b class="h">Check Waggle every evening</b><span class="ig-ui">Waggle</span> → <span class="ig-ui">My assignments</span> shows tomorrow’s times, rooms, and agendas. Items marked <span class="ig-flag">⚑</span> are the ones most likely to matter to the office.</li>
   <li><b class="h">Read the bill before you walk in</b>Open each bill from the agenda and read the office’s position and notes. They are confidential.</li>
   <li><b class="h">Watch, listen, and take notes</b>If the office comes up, text ${text3} right away, then keep taking notes.</li>
-  <li><b class="h">Submit your report</b>Open the assignment in Beeline. The report fills itself in from the agenda, votes, and transcript. Fix anything wrong, check off each part, add what only you saw, and press <span class="ig-ui">Submit report</span>.</li>
+  <li><b class="h">Submit your report</b>Open the assignment in Waggle. The report fills itself in from the agenda, votes, and transcript. Fix anything wrong, check off each part, add what only you saw, and press <span class="ig-ui">Submit report</span>.</li>
  </ol>
  ${igLearnTiles()}
  <div class="ig-alert"><b>Keep everything confidential.</b> Deseret Docket itself is confidential: office positions, priorities, notes, assignments, reports, the org chart, the contact lists, and anything else you see once you sign in. So is everything said in the office and everything in internal emails and attorney comments. Don’t share your login, show your screen, send screenshots or exports, or tell anyone outside the office what the site says or which bills the office is watching. This holds during and after your internship.</div>
@@ -98,7 +98,7 @@ function internGuideHTML(opts={}){
 
 <section class="ig-card" id="ig-reports">
  <h2>Writing a good report</h2>
- <p class="ig-desc">Beeline does the busywork. Your value is in what the transcript can’t catch.</p>
+ <p class="ig-desc">Waggle does the busywork. Your value is in what the transcript can’t catch.</p>
  <div class="ig-g2">
   <div class="ig-box"><h3>Every report should have</h3><ul class="small"><li>Each bill heard, the action taken, and the vote</li><li>Who spoke for and against, by name and affiliation</li><li>Any mention of the AG’s office, word for word if you can</li><li>Questions or concerns from committee members</li><li>Amendments or substitutes adopted</li></ul></div>
   <div class="ig-box"><h3>Add your own notes on</h3><ul class="small"><li>Side conversations and reactions</li><li>Signals of where a bill is headed next</li><li>Anything you’re unsure about. When in doubt, write it down.</li></ul></div>
@@ -158,15 +158,15 @@ function internGuideHTML(opts={}){
 </div>`;
 }
 
-// Beeline → Intern guide
+// Waggle → Intern guide
 function beeGuidePage(){return `<div class="card ig-wrap">${internGuideHTML()}</div>`}
-// The prominent link at the top of Beeline for interns.
-function igBanner(){return isInternMe()?`<a class="ig-banner" href="#beeline-guide"><span class="ig-bi" aria-hidden="true">📘</span><span><b>Your intern guide</b><span class="small">Your role, a day at the Capitol, Deseret Docket, the code of conduct, and who to call.</span></span><span class="btn primary sm">Open the guide</span></a>`:''}
+// The prominent link at the top of Waggle for interns.
+function igBanner(){return isInternMe()?`<a class="ig-banner" href="#waggle-guide"><span class="ig-bi" aria-hidden="true">📘</span><span><b>Your intern guide</b><span class="small">Your role, a day at the Capitol, Deseret Docket, the code of conduct, and who to call.</span></span><span class="btn primary sm">Open the guide</span></a>`:''}
 
 // The pop-up the first time an intern signs in after approval.
 function showGuidePopup(){
   let dlg=$('igDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='igDlg';dlg.className='ig-dlg';document.body.appendChild(dlg)}
-  dlg.innerHTML=`<div class="ig-dlg-top"><span><b>Welcome to the office${ME.first?', '+esc(ME.first):''}!</b> Start with your intern guide. It stays on the Beeline tab.</span><button type="button" class="btn primary" id="igDone">Got it</button></div><div class="ig-dlg-body">${internGuideHTML()}</div>`;
+  dlg.innerHTML=`<div class="ig-dlg-top"><span><b>Welcome to the office${ME.first?', '+esc(ME.first):''}!</b> Start with your intern guide. It stays on the Waggle tab.</span><button type="button" class="btn primary" id="igDone">Got it</button></div><div class="ig-dlg-body">${internGuideHTML()}</div>`;
   dlg.showModal();
   const done=()=>{ME.prefs=ME.prefs||{};ME.prefs.guideSeen=true;api('prefs',{guideSeen:true}).catch(()=>{});if(dlg.open)dlg.close();if(typeof maybeStartTour==='function')setTimeout(maybeStartTour,400)};
   $('igDone').onclick=done;dlg.addEventListener('cancel',done,{once:true});

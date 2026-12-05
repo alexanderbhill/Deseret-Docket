@@ -3,12 +3,19 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-04','Fiscal Hive asks FiNS’s questions, FTEs, Waggle, and 2027 by default',[
+   'The <b>Probable fiscal impact</b> form divisions open from their email now asks the same questions as the Legislature’s fiscal note system (FiNS): any impact, the regulatory burden (with an icon for each Burden Estimate), and State Revenue and State Expenditure for the Attorney General, which must match before it can be sent. Answers are suggested from the bill, and a confirm page comes before anything is sent. The first email attaches the bill PDF.',
+   'Divisions can mark <b>FTEs</b>: the position (AAG, Investigator, Paralegal, Legal Assistant or another title) and where the employee will work. Finance gets an email, and the form estimates the cost from Finance’s FY27 rates, which an admin uploads.',
+   'The Executive Team gets the Fiscal Hive automatically. A <b>Remind</b> button on each waiting card sends a reminder now and asks whether it replaces the next automatic one; reminders go every 24 hours, with each division’s director copied. Interns see the parts an admin turns on.',
+   'The Bills page has an <b>Office fiscal note</b> column: ✗ until the office has answered, ✓ after. Hover for who it went to, when, the answers and comments.',
+   'New Executive titles (Solicitor General, the three Deputy Attorneys General, Administrator) and a <b>Finance</b> section. Beeline is now <b>Waggle</b>, with a new logo.',
+   'The site shows the <b>2027</b> session; switch to 2026 under Account → Session data. Admins can import the office’s Excel bill tracker, and try reading FiNS emails straight into the Fiscal Hive.']],
  ['2026-12-03','Intern guide, leadership positions, and cleanup',[
-   'The <b>Legislative Intern Guide</b> lives on Beeline → Intern guide for interns, and opens as a welcome pop-up the first time an intern signs in after approval. Names in it come from accounts, and hovering over any staff name shows their phone, email, and org-chart profile.',
+   'The <b>Legislative Intern Guide</b> lives on Waggle → Intern guide for interns, and opens as a welcome pop-up the first time an intern signs in after approval. Names in it come from accounts, and hovering over any staff name shows their phone, email, and org-chart profile.',
    'Two new sections under Executive: <b>Chief Deputy Attorney General</b> and <b>Director of External Relations</b>. They get access to everything, and they’re the only accounts that get Outreach automatically.',
-   'Beeline: the lead intern picks who gets the compiled reports from a list of accounts (the two leadership positions are always included), and the button is now <b>Submit report</b>.',
-   'Updates: the shared tracker and the .csv download share one tile, and media availabilities live only in Beeline. Budget: the warm and pushback lists are compact and open on hover or click.',
-   'Phone numbers: <b>Beeline → Phone list</b> shows everyone with an account; admins can add or fix any number there or in the account form, people can add their own when they sign up or in their profile, and interns without one are asked on Beeline.',
+   'Waggle: the lead intern picks who gets the compiled reports from a list of accounts (the two leadership positions are always included), and the button is now <b>Submit report</b>.',
+   'Updates: the shared tracker and the .csv download share one tile, and media availabilities live only in Waggle. Budget: the warm and pushback lists are compact and open on hover or click.',
+   'Phone numbers: <b>Waggle → Phone list</b> shows everyone with an account; admins can add or fix any number there or in the account form, people can add their own when they sign up or in their profile, and interns without one are asked on Waggle.',
    'Every walk-through now opens from the same <b>✦ Walk me through it</b> button into one fixed-size window, so Back and Next never move. Use ← and → (or J and K), Home and End, 1–9 to jump, and Esc to close. New: a walk-through of the bill tracker workbook in Excel.',
    'Learn marks the tiles you haven’t opened yet. Frozen table headings no longer show text scrolling underneath.']],
  ['2026-11-26','Intern contacts, and Learn tweaks',[

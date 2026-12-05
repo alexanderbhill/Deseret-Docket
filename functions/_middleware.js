@@ -8,7 +8,8 @@
 //   DOCKET_USERS    admin login lines made with make_password.py (one per line)
 //   SESSION_SECRET  any long random string (make_password.py prints one)
 //   SESSION_DAYS    optional, how long a sign-in lasts (default 14)
-//   RESEND_API_KEY, MAIL_FROM, CRON_KEY   for email alerts (see README)
+//   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, MAIL_MAILBOX, FINS_MAILBOX   Outlook email and FiNS intake (docs/IT-HANDOFF.md)
+//   RESEND_API_KEY, MAIL_FROM   fallback email; CRON_KEY   for the email job (see README)
 import { COOKIE, USER_COOKIE, findUser, checkPassword, makeSession, sessionUser, ITER, pbkdf2 } from "../lib/auth.js";
 import { landingPage } from "../lib/landing.js";
 import { flushQueue } from "../lib/fiscal.js";

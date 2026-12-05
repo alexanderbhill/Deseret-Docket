@@ -33,6 +33,13 @@
    "id": "admin",
    "name": "Administration",
    "color": "#4d6b5c"
+  },
+  {
+   "id": "finance",
+   "name": "Finance",
+   "color": "#5c6b2e",
+   "designate": false,
+   "_about": "The office's Finance team. Used for accounts and for the Fiscal Hive's FTE emails (Finance gets an email whenever a division says a bill needs new FTEs); never offered as a bill department or division."
   }
  ],
  "divisions": [
@@ -56,6 +63,46 @@
    "dept": "executive",
    "name": "Director of External Relations",
    "_about": "Gets access to everything, including Outreach. Named alongside the Chief Deputy Attorney General in the intern guide and gets the compiled intern reports.",
+   "keywords": [],
+   "codes": []
+  },
+  {
+   "id": "ex-sg",
+   "dept": "executive",
+   "name": "Solicitor General",
+   "_about": "The Solicitor General. Executive Team: gets the Fiscal Hive automatically.",
+   "keywords": [],
+   "codes": []
+  },
+  {
+   "id": "ex-civil-dag",
+   "dept": "executive",
+   "name": "Civil Deputy Attorney General",
+   "_about": "Executive Team: gets the Fiscal Hive automatically.",
+   "keywords": [],
+   "codes": []
+  },
+  {
+   "id": "ex-pp-dag",
+   "dept": "executive",
+   "name": "Public Protection Deputy Attorney General",
+   "_about": "Executive Team: gets the Fiscal Hive automatically.",
+   "keywords": [],
+   "codes": []
+  },
+  {
+   "id": "ex-criminal-dag",
+   "dept": "executive",
+   "name": "Criminal Deputy Attorney General",
+   "_about": "Executive Team: gets the Fiscal Hive automatically.",
+   "keywords": [],
+   "codes": []
+  },
+  {
+   "id": "ex-administrator",
+   "dept": "executive",
+   "name": "Administrator",
+   "_about": "Executive Team: gets the Fiscal Hive automatically.",
    "keywords": [],
    "codes": []
   },
@@ -919,6 +966,14 @@
    "dept": "admin",
    "name": "Administration",
    "keywords": []
+  },
+  {
+   "id": "fi-finance",
+   "dept": "finance",
+   "name": "Finance",
+   "_about": "Finance staff. Gets the Fiscal Hive's FTE emails. Fiscal Hive → Settings → Who gets requests can name the exact people; otherwise accounts in this section get them.",
+   "keywords": [],
+   "codes": []
   }
  ],
  "designations": [

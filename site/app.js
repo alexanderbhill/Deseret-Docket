@@ -72,7 +72,10 @@ const byPeople=(a,b)=>pn(a).localeCompare(pn(b));
 const isAdmin=()=>ME&&ME.role==='admin';
 // Session wrap-up shows from the last week of a session (and for a few months after), or when an admin turns it on.
 function wrapVisible(){if(ME&&ME.flags&&ME.flags.wrap)return true;const now=Date.now();return Object.values((CONFIG&&CONFIG.sessions)||{}).some(x=>{const d=pd(x.sineDie);return d&&now>=d-7*864e5&&now<=d+120*864e5})}
-const canFiscal=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.fiscal));
+// The Fiscal Hive: admins, accounts with "Can open the Fiscal Hive" (the Executive Team gets it automatically), and
+// interns an admin has given some panels to look at (Admin → Fiscal Hive for interns). The Bills-page column alone doesn't count.
+const canFiscal=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.fiscal)||(Array.isArray(ME.fnPanels)&&ME.fnPanels.some(p=>p!=='billcol')));
+const canFnCol=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.fiscal)||ME.fnPanels==='all'||!isInternSection(ME.section)||(Array.isArray(ME.fnPanels)&&ME.fnPanels.includes('billcol')));
 const canOutreach=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.outreach));
 const canInterim=()=>!!ME&&(isAdmin()||!!(ME.perms&&(ME.perms.interim===undefined?ME.perms.outreach:ME.perms.interim)));
 let ADMIN_PENDING=0;
@@ -178,9 +181,12 @@ function nextUpdate(){
 /* ===================== STATE (per browser, not office data) ===================== */
 const UI=lsGet('docket-ui-v5',{session:null});
 const saveUI=()=>lsSet('docket-ui-v5',UI);
+// Deseret Docket shows the 2027 General Session unless someone switches to 2026 under Account → Session data.
+const DEFAULT_SESSION='2027GS';
 function defaultSession(){
   const yr=+new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',year:'numeric'}).format(new Date());
   const ss=INDEX.sessions, ids=ss.map(x=>x.id);
+  if(ids.includes(DEFAULT_SESSION))return DEFAULT_SESSION;
   if(ids.includes(yr+'GS'))return yr+'GS';
   const past=ss.filter(x=>+x.id.slice(0,4)<=yr&&/GS$/.test(x.id)).sort((a,b)=>b.id.localeCompare(a.id))[0];
   return (past||ss.find(x=>x.count>0||x.files>0)||ss[0]).id}
@@ -195,10 +201,11 @@ const COLDEFS={
   action:{label:'Last action and location'}, fiscal:{label:'Fiscal impact'}, hearing:{label:'Next hearing'},
   designations:{label:'Association positions',office:true}, assignees:{label:'Assigned to',office:true}, notes:{label:'Notes',need:'note'},
   divisions:{label:'Division',office:true}, agAction:{label:'AG office action'}, sponsor:{label:'Sponsor'},
+  fnstatus:{label:'Office fiscal note',office:true,fn:true},
 };
 // Bill number, then who's carrying it, then what it is and where it stands, then the office's columns
 // (department next to its divisions), then money, timing and people.
-const DEFAULT_ORDER=['num','sponsor','title','summary','action','position','priority','departments','divisions','designations','fiscal','hearing','committee','assignees','notes','agAction','house','senate'];
+const DEFAULT_ORDER=['num','sponsor','title','summary','action','position','priority','departments','divisions','designations','fiscal','fnstatus','hearing','committee','assignees','notes','agAction','house','senate'];
 const DEFAULT_HIDDEN=['house','senate'];
 const LAYOUT_VER=2; // bump to move everyone onto a new default column order once
 const colKey=()=>'docket-cols-v2:'+(ME?ME.user:'guest');
@@ -206,7 +213,7 @@ const mergeCols=o=>{o=(o||[]).filter(c=>COLDEFS[c]);for(const c of DEFAULT_ORDER
 let COLS={order:DEFAULT_ORDER.slice(),hidden:DEFAULT_HIDDEN.slice()};
 function loadCols(){const c=lsGet(colKey(),null);COLS=c&&c.v===LAYOUT_VER?{v:LAYOUT_VER,order:mergeCols(c.order),hidden:c.hidden||[]}:{v:LAYOUT_VER,order:DEFAULT_ORDER.slice(),hidden:DEFAULT_HIDDEN.slice()}}
 function saveCols(){COLS.v=LAYOUT_VER;lsSet(colKey(),COLS);if(ME)api('prefs',{cols:COLS.order,hidden:COLS.hidden,v:LAYOUT_VER}).catch(()=>{})}
-const colAllowed=c=>{const d=COLDEFS[c];if(d.office&&!ME)return false;if(d.need&&!canSee(d.need))return false;return true};
+const colAllowed=c=>{const d=COLDEFS[c];if(d.office&&!ME)return false;if(d.need&&!canSee(d.need))return false;if(d.fn&&!canFnCol())return false;return true};
 const visibleCols=()=>COLS.order.filter(c=>colAllowed(c)&&!COLS.hidden.includes(c));
 
 /* ===================== MULTI-SELECT DROPDOWNS ===================== */
@@ -303,9 +310,9 @@ function shell(active,inner,compact){
   else if(changed) sum+=` <b>${changed}</b> changed today.`;
   const sched=`Live data from the Utah Legislature, rechecked weekdays at about 6:40 a.m., 12:40 p.m., 5:25 p.m. and 7:40 p.m.${nu?` Next check: ${ymd(nu)===todayStr?'today':WD[nu.getDay()]} at ${fmtTime(nu)}.`:''}`;
   const fine=ME?'':`You’re browsing as a guest: every bill, hearing, and budget figure here is public. <a href="/login?next=${encodeURIComponent('/'+location.hash)}">Sign in</a> to see the office’s departments, designations, and notes. Nothing you change as a guest is saved.`;
-  const tabs=[['updates','Updates'],['bills','Bills'],['budget','Budget']];const TABICON={updates:'bell',bills:'list',budget:'chart',fiscal:'hive',beeline:'beeline',outreach:'users',interim:'calendar',postsession:'wrap',learn:'book',admin:'gear'};
+  const tabs=[['updates','Updates'],['bills','Bills'],['budget','Budget']];const TABICON={updates:'bell',bills:'list',budget:'chart',fiscal:'hive',waggle:'waggle',outreach:'users',interim:'calendar',postsession:'wrap',learn:'book',admin:'gear'};
   if(canFiscal()) tabs.push(['fiscal','Fiscal Hive']);
-  if(typeof canBeeline==='function'&&canBeeline()) tabs.push(['beeline','Beeline']);
+  if(typeof canBeeline==='function'&&canBeeline()) tabs.push(['waggle','Waggle']);
   if(canOutreach()){const n=typeof outDueCount==='function'?outDueCount():0;tabs.push(['outreach',`Outreach${n?` <span class="badge" title="Follow-ups due">${n}</span>`:''}`])}
   if(canInterim()){const n=typeof intDueCount==='function'?intDueCount():0;tabs.push(['interim',`Interim${n?` <span class="badge" title="Needs you">${n}</span>`:''}`])}
   if(ME&&wrapVisible()) tabs.push(['postsession','Session wrap-up']);
@@ -313,14 +320,14 @@ function shell(active,inner,compact){
   if(isAdmin()) tabs.push(['admin',`Admin${ADMIN_PENDING?` <span class="badge">${ADMIN_PENDING}</span>`:''}`]);
   return `<header class="mast gut"><div class="wrap">
    <div class="mast-top"><a class="brand" href="#updates">${BEE}<h1>Deseret Docket</h1></a>
-    <div class="who"><select id="sessSel" aria-label="Session">${INDEX.sessions.map(s=>`<option value="${s.id}" ${s.id===S?'selected':''}>${esc(sessName(s.id))}</option>`).join('')}</select>
+    <div class="who">
      <div class="helpwrap"><button type="button" class="helpbtn" id="helpBtn" aria-haspopup="true" aria-expanded="false">Help ▾</button></div>
      ${ME?`<a class="user" href="#account">${esc(ME.display||ME.user)}</a><a href="/logout" class="small">Sign out</a>`:`<span class="guest">Guest view</span><a class="btn sm" href="/login?next=${encodeURIComponent('/'+location.hash)}">Sign in</a>`}</div></div>
    <div class="live" tabindex="0" data-full="${esc(sched)}">Updated <b>${fmtAP(u)}</b></div>
    ${compact?'':`<p class="summary">${sum}</p>
    ${fine?`<p class="fine">${fine}</p>`:''}`}
    <nav class="tabs" aria-label="Sections">${tabs.map(([h,l])=>`<a href="#${h}" class="${active===h?'on':''}" ${active===h?'aria-current="page"':''}>${typeof ic==='function'?ic(TABICON[h]):''}${l}</a>`).join('')}</nav>
-  </div></header>${ME?'':`<div class="guestbar gut"><div class="wrap">You’re browsing as a guest: public bill information only, and nothing you change is saved. <a href="/login">Sign in</a> or <a href="/login#signup" data-signup>create an account</a> for full access.</div></div>`}<main class="gut"><div class="wrap">${typeof iconHeads==='function'?iconHeads(inner):inner}</div></main>${footerHTML()}`;
+  </div></header>${ME&&S!==defaultSession()?`<div class="sessbar gut"><div class="wrap">Viewing ${esc(sessName(S))} data. <a href="#account-session">Switch back in Account</a></div></div>`:''}${ME?'':`<div class="guestbar gut"><div class="wrap">You’re browsing as a guest: public bill information only, and nothing you change is saved. <a href="/login">Sign in</a> or <a href="/login#signup" data-signup>create an account</a> for full access.</div></div>`}<main class="gut"><div class="wrap">${typeof iconHeads==='function'?iconHeads(inner):inner}</div></main>${footerHTML()}`;
 }
 
 /* ===================== SPONSOR CARD ===================== */
@@ -440,6 +447,7 @@ function suggHTML(b){
   return `<div class="sugg"><span class="tiny muted">Suggested:</span>${b.sug.map(x=>`<button type="button" data-sug="${esc(b.key)}|${esc(x)}" title="${esc(deptName((divById(x)||{}).dept))}">${esc(divName(x))}</button>`).join('')}</div>`;
 }
 const CELL={
+  fnstatus:b=>typeof fnStatusCell==='function'?fnStatusCell(b):'',
   position:posCell,
   num:b=>b.file?`<a class="billnum" href="${billHref(b)}" style="font-size:14px">${esc(fileStatus(b))}</a><span class="filelabel">No number yet</span>`:`<a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a>`,
   priority:priCell,
@@ -491,6 +499,7 @@ const SORTS={
   assignees:(a,b)=>(pn(assignOf(a)[0])||'~').localeCompare(pn(assignOf(b)[0])||'~'),
   notes:(a,b)=>(noteOf(a)?0:1)-(noteOf(b)?0:1),
   divisions:(a,b)=>(divsOf(a).map(divName)[0]||'~').localeCompare(divsOf(b).map(divName)[0]||'~'),
+  fnstatus:(a,b)=>(typeof fnRank==='function'?fnRank(a)-fnRank(b):0),
 };
 const sponKey=(b,h)=>((b.spH===h?b.sponsor:b.flH===h?b.floor:'')||'~').replace(/^(Rep|Sen)\.\s*/,'');
 const costKey=b=>{const c=fnCost(b);return c?Math.abs(c.on)+Math.abs(c.one):-1};
@@ -508,6 +517,7 @@ function showOptions(){
     ['changed','Changed today',changedToday],['week','Hearing in the next 7 days',b=>{const h=nextHearing(b);return h&&(h.d-TODAY)/864e5<7}],
     ['newver','New version in the last 7 days',b=>b.vd&&b.vd.at&&b.vd.at.slice(0,10)>=ymd(new Date(Date.now()-7*864e5))],
     ['fiscal','Has a cost in its fiscal note',b=>{const c=fnCost(b);return c&&(c.on>0||c.one>0)}],
+    ...(ME&&canFnCol()&&typeof fnStateOf==='function'?[['fnopen','Office fiscal note: not answered yet',b=>fnStateOf(b)==='open'],['fndone','Office fiscal note: answered',b=>fnStateOf(b)==='done']]:[]),
     ['agm','AG mentioned in a hearing',b=>b.agm>0],['agduty','Gives the AG office something to do',b=>b.agd.length>0||!!agActOf(b)],['passed','Passed',b=>(outcome(b)||{}).k==='pass'],['killed','Killed',b=>(outcome(b)||{}).k==='dead'],['cj','Criminal justice related',b=>b.cj],['watch','Matches the watch list',b=>matchesFor(b).length>0]);
   return o;
 }
@@ -910,6 +920,7 @@ function pageAccount(){
    ${isAdmin()?'':`<dt>Can change</dt><dd>${p.edit&&p.fields.length?esc(p.fields.map(f=>({position:'position',agAction:'AG office action',departments:'departments',divisions:'divisions',designations:'association positions',priority:'office priority',note:'notes',assignees:'assignments'}[f])).join(', ')):'Nothing (view only)'}</dd>
    <dt>Office priority</dt><dd>${p.seePriority?'Visible':'Hidden'}</dd><dt>Bills</dt><dd>${p.scope==='all'?'All bills':p.scope==='departments'?'Bills in '+esc(p.departments.map(deptName).join(', ')):p.scope==='assigned'?'Bills assigned to you':`${p.bills.length} chosen bills`}</dd>`}</dl>
    <p style="margin-top:18px"><a class="btn" href="/logout">Sign out</a></p></div>
+   ${sessionCard()}
    <div class="card" id="profileCard"><h2>Your profile</h2><p class="desc">${ME.display?'':'<b>Add your name.</b> '}Emails you send from Deseret Docket (draft reviews, language requests, reminders) go out under this name and title, and replies come straight to this email address. Testimony drafts use them too.</p>
     <form id="pfForm" class="grid2" style="gap:12px">
      <div class="field"><label for="pfFirst">First name</label><input id="pfFirst" value="${esc(ME.first||(ME.display||'').split(' ')[0]||'')}" autocomplete="given-name" required style="width:100%"></div>
@@ -924,6 +935,14 @@ function pageAccount(){
     :`<p class="desc">Your account is set in Cloudflare (the DOCKET_USERS setting). To change its password, make a new line with <code>make_password.py</code> and replace yours there.</p>`}</div></div>`);
 }
 
+// Account → Session data: which session's bills the whole site shows. 2027 is the default; the choice is saved to the account.
+function sessionCard(){
+  const ids=INDEX.sessions.map(s=>s.id).filter(id=>/^(2026|2027)GS$/.test(id)).sort().reverse();
+  const S=UI.session;
+  return `<div class="card" id="session"><h2>Session data</h2><p class="desc">Deseret Docket shows the <b>${esc(sessName(DEFAULT_SESSION))}</b> unless you switch. Your choice applies everywhere on the site (bills, hearings, the budget, the Fiscal Hive) and is saved to your account.</p>
+   <div class="seg" role="group" aria-label="Session data">${ids.map(id=>`<button type="button" data-acsess="${id}" class="${S===id?'on':''}" aria-pressed="${S===id}">${esc(id.slice(0,4))}${id===DEFAULT_SESSION?' <span class="tiny">(default)</span>':''}</button>`).join('')}</div>
+   ${S!==DEFAULT_SESSION?`<p class="small" style="margin-top:10px">You’re viewing <b>${esc(sessName(S))}</b> data.</p>`:''}</div>`;
+}
 /* ===================== ADMIN ===================== */
 let ADMIN=null;
 const FIELD_LABEL={position:'Position',agAction:'AG office action',departments:'Departments',divisions:'Divisions',designations:'Association positions',priority:'Office priority',note:'Notes',assignees:'Assigned to'};
@@ -931,13 +950,15 @@ const FIELD_LABEL={position:'Position',agAction:'AG office action',departments:'
 // association positions and notes, and don't get the Fiscal Hive, Outreach, Interim or the shared tracker. An admin can change any of it.
 const INTERN_SECTION='ex-intern';
 const INTERN_PERMS={edit:true,fields:['designations','note'],seePriority:true,seeNotes:true,watch:false,fiscal:false,tracker:false,outreach:false,interim:false,beeline:false,scope:'all',departments:[],bills:[]};
-// Executive → Lead Intern: the intern permissions plus Beeline (plans the interns' days, sends assignments, compiles reports).
+// Executive → Lead Intern: the intern permissions plus Waggle (plans the interns' days, sends assignments, compiles reports).
 const LEAD_INTERN_SECTION='ex-lead-intern';
 const LEAD_INTERN_PERMS={...INTERN_PERMS,beeline:true};
 const isInternSection=id=>id===INTERN_SECTION||id===LEAD_INTERN_SECTION;
 // Executive → Chief Deputy Attorney General and Director of External Relations: access to everything, including Outreach.
 const CDAG_SECTION='ex-cdag', DER_SECTION='ex-der';
 const isLeadershipSection=id=>id===CDAG_SECTION||id===DER_SECTION;
+// Every Executive section except Intern and Lead Intern gets the Fiscal Hive automatically (enforced on the server too).
+const isExecSection=id=>/^ex-/.test(id||'')&&!isInternSection(id);
 const ALL_PERMS={edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,fiscal:true,tracker:true,outreach:true,interim:true,beeline:true,scope:'all',departments:[],bills:[]};
 const internPreset=id=>id===LEAD_INTERN_SECTION?LEAD_INTERN_PERMS:INTERN_PERMS;
 function pageAdmin(){
@@ -955,12 +976,13 @@ function pageAdmin(){
    <div class="tablewrap" style="border:0"><table class="users" style="min-width:760px"><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Can change</th><th>Priority</th><th>Fiscal Hive</th><th>Bills</th><th></th></tr></thead><tbody>
    ${ADMIN.admins.map(a=>`<tr><td><b>${esc(a)}</b></td><td class="muted">—${(ADMIN.adminPhones||{})[a]?`<div class="sub">${esc(ADMIN.adminPhones[a])}</div>`:''}</td><td>Admin</td><td>Everything</td><td>Visible</td><td>Yes</td><td>All bills</td><td class="small muted" style="white-space:nowrap">Set in Cloudflare <button class="btn sm" data-adminphone="${esc(a)}">Phone</button></td></tr>`).join('')}
    ${ADMIN.users.map(u=>`<tr style="${u.disabled?'opacity:.55':''}"><td><b>${esc(u.username)}</b>${u.disabled?' <span class="pill muted">Disabled</span>':''}</td><td>${esc(u.name||'—')}<div class="sub">${esc(u.email||'')}${u.section?' · '+esc(sectionName(u.section)):''}${u.phone?' · '+esc(u.phone):' · <span title="No phone number yet">no phone</span>'}</div></td><td>${u.role==='admin'?'Admin':'Member'}</td>
-     <td class="small">${u.role==='admin'?'Everything':u.perms.edit&&u.perms.fields.length?esc(u.perms.fields.map(f=>FIELD_LABEL[f]).join(', ')):'View only'}</td><td>${u.role==='admin'||u.perms.seePriority?'Visible':'Hidden'}</td><td>${u.role==='admin'||u.perms.fiscal?'Yes':'No'}</td><td class="small">${u.role==='admin'?'All bills':scopeTxt(u.perms)}</td>
+     <td class="small">${u.role==='admin'?'Everything':u.perms.edit&&u.perms.fields.length?esc(u.perms.fields.map(f=>FIELD_LABEL[f]).join(', ')):'View only'}</td><td>${u.role==='admin'||u.perms.seePriority?'Visible':'Hidden'}</td><td>${u.role==='admin'||u.perms.fiscal?'Yes':isExecSection(u.section)?'Yes <span class="tiny muted">(Executive)</span>':'No'}</td><td class="small">${u.role==='admin'?'All bills':scopeTxt(u.perms)}</td>
      <td style="white-space:nowrap"><button class="btn sm" data-edituser="${esc(u.username)}">Edit</button> <button class="btn sm" data-useract="${u.disabled?'enable':'disable'}|${esc(u.username)}">${u.disabled?'Enable':'Disable'}</button> <button class="btn sm danger" data-useract="delete|${esc(u.username)}">Delete</button></td></tr>`).join('')}
    </tbody></table></div></div>
    ${typeof adminTrackerHTML==='function'?adminTrackerHTML():''}
    ${typeof adminExtraHTML==='function'?adminExtraHTML():''}
    ${typeof adminInternsHTML==='function'?adminInternsHTML():''}
+   ${typeof adminFhHTML==='function'?adminFhHTML():''}
    <div class="card"><h2>People for “Assigned to”</h2><p class="desc">Everyone with an account is already in the list, by name (${esc(ADMIN.people.all.filter(n=>!ADMIN.people.extra.includes(n)).map(pn).join(', ')||'nobody yet')}). Add anyone else here, one name per line.</p>
     <textarea id="peopleIn" aria-label="Extra people, one per line">${esc(ADMIN.people.extra.join('\n'))}</textarea><p><button class="btn primary" id="savePeople">Save names</button></p></div>
    <dialog id="userDlg"></dialog>`);
@@ -983,24 +1005,24 @@ function userForm(u,req,inv){
     <div class="field"><label for="uDisp">Full name</label><input id="uDisp" value="${val('name')}" style="width:100%" ${req?'readonly':''}></div>
     <div class="field"><label for="uEmail">Email</label><input id="uEmail" type="email" value="${val('email')}" style="width:100%" ${req?'readonly':''}></div>
     <div class="field"><label for="uSection">Section</label>${sectionSelect(u?u.section:req?req.section:'')}</div>
-    <div class="field"><label for="uPhone">Phone <span class="tiny muted">(shows on Beeline’s Phone list)</span></label><input id="uPhone" type="tel" value="${esc(u?u.phone||'':req?req.phone||'':'')}" placeholder="(801) 555-0123" style="width:100%"></div>
+    <div class="field"><label for="uPhone">Phone <span class="tiny muted">(shows on Waggle’s Phone list)</span></label><input id="uPhone" type="tel" value="${esc(u?u.phone||'':req?req.phone||'':'')}" placeholder="(801) 555-0123" style="width:100%"></div>
     ${req?'':`<div class="field"><label for="uPw">${u?'New password (leave blank to keep)':'Starting password'}</label><div style="display:flex;gap:6px"><input id="uPw" type="text" autocomplete="off" ${u?'':'required'} minlength="10" style="flex:1;min-width:0"><button type="button" class="btn sm" id="genPw">Make one</button></div></div>`}</div>
    ${permsHTML(p,u)}
    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="userCancel">Cancel</button><button class="btn primary" id="userSave" value="save">Save</button></div></form>`;
 }
 function permsHTML(p,u){
   return `<span class="flabel">Role</span><label class="check"><input type="radio" name="uRole" value="member" ${!u||u.role!=='admin'?'checked':''}><span>Member, with the permissions below</span></label><label class="check"><input type="radio" name="uRole" value="admin" ${u&&u.role==='admin'?'checked':''}><span>Admin: sees and changes everything, manages accounts</span></label>
-   <div id="permBox"><hr style="margin:14px 0"><p class="small rev-banner" id="internNote" ${isInternSection(u?u.section:'')?'':'hidden'} style="margin:0 0 10px">${ic('user')} <b>Intern.</b> Interns start out able to see the office priority, add notes, set association positions, see their Beeline assignments, and write reports. Nothing else: no Fiscal Hive, Outreach, Interim, or shared tracker. The <b>Lead Intern</b> also runs Beeline. Change anything below if needed.</p><span class="flabel">Can change</span>
+   <div id="permBox"><hr style="margin:14px 0"><p class="small rev-banner" id="internNote" ${isInternSection(u?u.section:'')?'':'hidden'} style="margin:0 0 10px">${ic('user')} <b>Intern.</b> Interns start out able to see the office priority, add notes, set association positions, see their Waggle assignments, and write reports. Nothing else: no Fiscal Hive, Outreach, Interim, or shared tracker. The <b>Lead Intern</b> also runs Waggle. Change anything below if needed.</p><span class="flabel">Can change</span>
     <label class="check"><input type="checkbox" id="pEdit" ${p.edit?'checked':''}><span>Can edit office information</span></label>
     <div class="daypick" style="margin:4px 0 10px 26px">${Object.entries(FIELD_LABEL).map(([f,l])=>`<label><input type="checkbox" data-pf="${f}" ${p.fields.includes(f)?'checked':''}>${l}</label>`).join('')}</div>
     <label class="check"><input type="checkbox" id="pPri" ${p.seePriority?'checked':''}><span>Can see the office priority</span></label>
     <label class="check"><input type="checkbox" id="pNotes" ${p.seeNotes?'checked':''}><span>Can see notes</span></label>
     <label class="check"><input type="checkbox" id="pWatch" ${p.watch?'checked':''}><span>Can change the watch list</span></label>
-    <label class="check"><input type="checkbox" id="pFiscal" ${p.fiscal?'checked':''}><span>Can open the Fiscal Hive (fiscal note dashboard)</span></label>
+    <label class="check"><input type="checkbox" id="pFiscal" ${p.fiscal?'checked':''}><span>Can open the Fiscal Hive (fiscal note dashboard)<span class="tiny muted"> · automatic for the Executive Team; interns see what Admin → Fiscal Hive for interns allows</span></span></label>
     <label class="check"><input type="checkbox" id="pOutreach" ${p.outreach?'checked':''}><span>Can use Outreach (meetings with legislators, asks, testimony, amendments, draft review)</span></label>
     <label class="check"><input type="checkbox" id="pInterim" ${(p.interim===undefined?p.outreach:p.interim)?'checked':''}><span>Can use Interim (wish list, rumor bills, interim study items)</span></label>
     <label class="check"><input type="checkbox" id="pTracker" ${p.tracker?'checked':''}><span>Can see the shared bill tracker workbook (link and preview on the Updates page)</span></label>
-    <label class="check"><input type="checkbox" id="pBeeline" ${p.beeline?'checked':''}><span>Runs Beeline: plans the interns’ committee and floor assignments, sends them, and compiles their reports (the lead intern)</span></label>
+    <label class="check"><input type="checkbox" id="pBeeline" ${p.beeline?'checked':''}><span>Runs Waggle: plans the interns’ committee and floor assignments, sends them, and compiles their reports (the lead intern)</span></label>
     <span class="flabel" style="margin-top:10px">Bills they can see the office’s information for</span>
     <label class="check"><input type="radio" name="pScope" value="all" ${p.scope==='all'?'checked':''}><span>All bills</span></label>
     <label class="check"><input type="radio" name="pScope" value="departments" ${p.scope==='departments'?'checked':''}><span>Only bills in these departments</span></label>
@@ -1016,7 +1038,8 @@ function openUserDlg(u,req,inv){
   // Choosing Executive → Intern as the section sets the intern permissions (the admin can still change them).
   const applyPerms=q=>{$('pEdit').checked=q.edit;dlg.querySelectorAll('[data-pf]').forEach(x=>x.checked=q.fields.includes(x.dataset.pf));$('pPri').checked=q.seePriority;$('pNotes').checked=q.seeNotes;$('pWatch').checked=q.watch;$('pFiscal').checked=q.fiscal;$('pOutreach').checked=q.outreach;$('pInterim').checked=q.interim;$('pTracker').checked=q.tracker;if($('pBeeline'))$('pBeeline').checked=!!q.beeline;const r=dlg.querySelector(`input[name=pScope][value=${q.scope}]`);if(r)r.checked=true};
   if($('uSection'))$('uSection').addEventListener('change',e=>{if(isLeadershipSection(e.target.value)){applyPerms(ALL_PERMS);toast(`${sectionName(e.target.value)}: access to everything, including Outreach.`)}});
-  if($('uSection'))$('uSection').addEventListener('change',e=>{const yes=isInternSection(e.target.value);$('internNote').hidden=!yes;if(yes){applyPerms(internPreset(e.target.value));const m=dlg.querySelector('input[name=uRole][value=member]');if(m){m.checked=true;sync()}toast(e.target.value===LEAD_INTERN_SECTION?'Lead Intern permissions applied (intern access plus Beeline).':'Intern permissions applied. Change anything you need.')}});
+  if($('uSection'))$('uSection').addEventListener('change',e=>{if(isExecSection(e.target.value)&&$('pFiscal')&&!$('pFiscal').checked){$('pFiscal').checked=true;toast('The Executive Team gets the Fiscal Hive automatically.')}});
+  if($('uSection'))$('uSection').addEventListener('change',e=>{const yes=isInternSection(e.target.value);$('internNote').hidden=!yes;if(yes){applyPerms(internPreset(e.target.value));const m=dlg.querySelector('input[name=uRole][value=member]');if(m){m.checked=true;sync()}toast(e.target.value===LEAD_INTERN_SECTION?'Lead Intern permissions applied (intern access plus Waggle).':'Intern permissions applied. Change anything you need.')}});
   if($('genPw'))$('genPw').onclick=()=>{const a='abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';$('uPw').value=[...crypto.getRandomValues(new Uint8Array(14))].map(x=>a[x%a.length]).join('')};
   $('userCancel').onclick=()=>dlg.close();
   $('userForm').onsubmit=async e=>{e.preventDefault();
@@ -1196,7 +1219,8 @@ function route(soft){
   else if(view==='admin') html=pageAdmin();
   else if(view==='email') html=pageEmail(parts.slice(1).join('-'));
   else if(view==='fiscal') html=pageFiscal(parts.slice(1).join('-'));
-  else if(view==='beeline') html=typeof pageBeeline==='function'?pageBeeline(parts.slice(1).join('-')):shell('',`<div class="card"><h2>Not found</h2></div>`);
+  else if(view==='beeline'){location.replace(location.hash.replace(/^#beeline/,'#waggle'));html=shell('',''+'<div class="card"><p>Loading…</p></div>')}
+  else if(view==='waggle') html=typeof pageBeeline==='function'?pageBeeline(parts.slice(1).join('-')):shell('',`<div class="card"><h2>Not found</h2></div>`);
   else if(view==='outreach'){const sub=parts.slice(1).join('-');if(/^(wish|interim)$/.test(sub)){location.replace(sub==='wish'?'#interim-wish':'#interim-study');return}html=typeof pageOutreach==='function'?pageOutreach(sub):shell('',`<div class="card"><h2>Not found</h2></div>`)}
   else if(view==='interim') html=typeof pageInterim==='function'?pageInterim(parts.slice(1).join('-')):shell('',`<div class="card"><h2>Not found</h2></div>`);
   else if(view==='learn') html=pageLearn(parts.slice(1).join('-'));
@@ -1206,14 +1230,15 @@ function route(soft){
   else html=shell('',`<div class="card"><h2>Not found</h2></div>`);
   app.innerHTML=html; bind();
   if(soft) scrollTo(0,y);
-  const titles={features:'What Deseret Docket does',about:'About',fiscal:'Fiscal Hive',beeline:'Beeline',outreach:'Outreach',interim:'Interim',learn:'Learn the Legislature',postsession:'Session wrap-up',packet:'Prep packet',updates:'Updates',bills:'Bills',hearings:'Hearings',legislators:'Legislators',budget:'Budget',watchlist:'Watch list',account:'Account',admin:'Admin',email:'Email settings',bill:view==='bill'?(parts[2]==='F'?'Bill file':shortNum(parts.slice(2).join('-'))):''};
+  const titles={features:'What Deseret Docket does',about:'About',fiscal:'Fiscal Hive',waggle:'Waggle',outreach:'Outreach',interim:'Interim',learn:'Learn the Legislature',postsession:'Session wrap-up',packet:'Prep packet',updates:'Updates',bills:'Bills',hearings:'Hearings',legislators:'Legislators',budget:'Budget',watchlist:'Watch list',account:'Account',admin:'Admin',email:'Email settings',bill:view==='bill'?(parts[2]==='F'?'Bill file':shortNum(parts.slice(2).join('-'))):''};
   document.title=(titles[view]?titles[view]+' · ':'')+'Deseret Docket';
 }
 const on=(id,ev,fn)=>{const el=$(id);if(el)el[ev]=fn};
 function bind(){
   bindMS(app);
 
-  on('sessSel','onchange',async e=>{pickSession(e.target.value);PAGE=1;await loadSession(UI.session);if(location.hash.startsWith('#bill-'))location.hash='#bills';else route()});
+  app.querySelectorAll('[data-acsess]').forEach(b=>b.onclick=async()=>{if(b.dataset.acsess===UI.session)return;pickSession(b.dataset.acsess);PAGE=1;await loadSession(UI.session);if(typeof FH!=='undefined')FH=null;toast(`Now showing ${sessName(UI.session)} data`);route()});
+  if(location.hash==='#account-session'){const el=$('session');if(el)el.scrollIntoView({block:'start'})}
   // bills
   on('fShow','onchange',e=>{FLT.show=e.target.value;PAGE=1;saveFLT();route()});
   on('fLeg','onchange',e=>{FLT.sponsor=e.target.value;PAGE=1;saveFLT();route()});
@@ -1322,7 +1347,7 @@ function bind(){
     try{const r=await api('log?key='+encodeURIComponent(tl.dataset.key));$('teamLogBody').innerHTML=r.log.length?'<ul style="padding-left:18px;margin:6px 0">'+r.log.map(x=>`<li>${esc(x.by===ME.user?'You':pn(x.by))} ${esc(nice(x.what))} · ${fmtLong(new Date(x.at))}</li>`).join('')+'</ul>':'No changes yet.'}
     catch(e){$('teamLogBody').textContent='History didn’t load.';delete tl.dataset.done}});
   // page modules in their own files
-  ['fhBind','learnBind','wrapBind','billExtraBind','adminExtraBind','legisBind','trackerBind','hearShareBind','agkBind','outBind','wishBind','intBind','meetBind','internsBind','beeBind','tablesBind','aboutBind'].forEach(n=>{if(typeof window[n]==='function')window[n]()});
+  ['fhBind','fhAdminBind','learnBind','wrapBind','billExtraBind','adminExtraBind','legisBind','trackerBind','hearShareBind','agkBind','outBind','wishBind','intBind','meetBind','internsBind','beeBind','tablesBind','aboutBind'].forEach(n=>{if(typeof window[n]==='function')window[n]()});
 }
 const curKey=()=>{const p=decodeURIComponent(location.hash.slice(1)).split('-');return p[1]+'/'+p.slice(2).join('-')};
 let lastPull=0;
@@ -1334,13 +1359,13 @@ window.addEventListener('hashchange',()=>{route();scrollTo(0,0);if(ME&&Date.now(
     const meP=fetch('/api/me',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():{user:null}).catch(()=>({user:null}));
     [INDEX,CONFIG]=await Promise.all([getJSON('data/index.json'),getJSON('config.json')]);
     const me=await meP;
-    if(me&&me.user){ME={user:me.user,display:me.display,email:me.email||'',first:me.first||'',last:me.last||'',title:me.title||'',phone:me.phone||'',role:me.role,perms:me.perms,source:me.source,people:me.people,section:me.section||'',prefs:me.prefs||{},flags:me.flags||{},tracker:me.tracker||null,staff:me.staff||[]};PEOPLE=me.people||[];NAMES=me.names||{}}
+    if(me&&me.user){ME={user:me.user,display:me.display,email:me.email||'',first:me.first||'',last:me.last||'',title:me.title||'',phone:me.phone||'',role:me.role,perms:me.perms,fnPanels:me.fnPanels||[],source:me.source,people:me.people,section:me.section||'',prefs:me.prefs||{},flags:me.flags||{},tracker:me.tracker||null,staff:me.staff||[]};PEOPLE=me.people||[];NAMES=me.names||{}}
     loadCols();
     Promise.all([getJSON('data/legislators.json'),getJSON('geo/where.json').catch(()=>null)]).then(([l,w])=>{WHERE=w;LEGS=l;if(booted&&/^#(legislators|learn)/.test(location.hash))route(true)}).catch(()=>{LEGS=[]});
     const ids=INDEX.sessions.map(s=>s.id);
     // A session someone picked themselves (saved to their account, or this browser for guests) wins;
     // otherwise this calendar year's general session: 2026 through Dec. 31, 2027 from Jan. 1.
-    const picked=ME?(ME.prefs||{}).session:(UI.picked?UI.session:'');
+    const picked=ME?(ME.prefs||{}).session:''; // guests always see the default (2027) session
     UI.session=picked&&ids.includes(picked)?picked:defaultSession();saveUI();
     const off=ME?pullOffice(false):null;
     await loadSession(UI.session);

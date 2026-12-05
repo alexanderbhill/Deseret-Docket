@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Waggle">
+  <title>Waggle (small)</title>
+  <circle cx="8" cy="8" r="8" fill="#e9d8a6"/>
+  <path d="M8 8C9.6 5.2 13.8 5 13.8 8S9.6 10.8 8 8 2.2 5 2.2 8 6.4 10.8 8 8Z" fill="none" stroke="#3c5a78" stroke-width="1.1"/>
+  <g fill="#002147"><ellipse cx="11.9" cy="5.6" rx="1.5" ry="1"/><ellipse cx="11.9" cy="10.4" rx="1.5" ry="1"/><ellipse cx="4.1" cy="5.6" rx="1.5" ry="1"/><ellipse cx="4.1" cy="10.4" rx="1.5" ry="1"/></g>
+</svg>
