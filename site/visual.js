@@ -43,10 +43,10 @@ const ICONS={
   phone:'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
   parking:'M5 3h14v18H5zM10 17V7h3a3 3 0 0 1 0 6h-3',
 };
-// Icons that need more than one stroked path: Waggle's bee in front of a dotted figure eight, and the older
+// Icons that need more than one stroked path: Waggle's dotted figure eight, and the older
 // bee-on-a-dotted-path icon.
 const ICONS_RAW={
-  waggle:'<path d="M12 12c2.4-4.8 9.4-5 9.4 0s-7 4.8-9.4 0-9.4-5-9.4 0 7 4.8 9.4 0z" stroke-width="2" stroke-dasharray="0.1 2.8"/><g fill="currentColor" stroke="none"><ellipse cx="11.4" cy="13" rx="4.4" ry="3"/><circle cx="16.3" cy="12.6" r="2.1"/><ellipse cx="10.4" cy="9" rx="1.8" ry="3" transform="rotate(-22 10.4 9)"/><ellipse cx="13" cy="9.3" rx="1.5" ry="2.6" transform="rotate(20 13 9.3)"/></g>',
+  waggle:'<path d="M12 12c2.4-4.8 9.4-5 9.4 0s-7 4.8-9.4 0-9.4-5-9.4 0 7 4.8 9.4 0z" stroke-width="2.4" stroke-dasharray="0.1 3"/>',
   beeline:'<path d="M1.2 19.6c.9 2.2 2.6 3 4.2 2.2s2-2.6 3.1-3.6" stroke-dasharray="0.1 2.4" stroke-width="2"/><ellipse cx="10.6" cy="8.6" rx="2.5" ry="4" transform="rotate(-28 10.6 8.6)"/><ellipse cx="15.2" cy="7" rx="2.3" ry="3.6" transform="rotate(14 15.2 7)"/><ellipse cx="13.6" cy="14.6" rx="6" ry="4" transform="rotate(-35 13.6 14.6)" fill="currentColor" stroke="none"/><circle cx="19.7" cy="9.9" r="2.3" fill="currentColor" stroke="none"/><path d="M10.2 12.4l2.6 4.4M13.4 10.6l2.6 4.4" stroke="var(--navy,#002147)" stroke-width="1.4"/>',
 };
 const ic=(n,cls='')=>ICONS_RAW[n]?`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS_RAW[n]}</svg>`:ICONS[n]?`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[n]}"/></svg>`:'';

@@ -37,6 +37,7 @@ function normBill(t,session){const m=String(t||'').toUpperCase().replace(/\./g,'
 
 // ---------- the association positions importer (Admin page)
 let CPI=null; // {rows, head, mode, billCol, comCol, posCol, source}
+// Bills → Settings (admins): the Session wrap-up switch and outside associations' positions.
 function adminExtraHTML(){
   const pending=CPI&&CPI.rows.length?cpiPreview():'';
   return `<div class="card"><h2>Session wrap-up page</h2><p class="desc">The Session wrap-up tab (scorecard, governor watch, implementation tracker, season recaps) turns on by itself in the last week of the session. Switch it on early here.</p>
@@ -45,8 +46,12 @@ function adminExtraHTML(){
    <div class="filters"><div class="field"><label for="cpiFile">Excel or CSV file</label><input type="file" id="cpiFile" accept=".xlsx,.xls,.csv,.txt"></div>
     <div class="field grow"><label for="cpiUrl">Or a link to a Google Sheet or Excel workbook</label><input id="cpiUrl" placeholder="https://docs.google.com/spreadsheets/d/… or a OneDrive/SharePoint link"></div><button class="btn" id="cpiFetch">Read link</button></div>
    <p class="small muted">Three layouts work: <b>one association’s own tracker</b> (a Bill column and a Position column, like ULELC’s sheet, with section rows such as “HOUSE BILLS” skipped); one row per bill with a column for each association (headings like ULELC, SWAP); or one row per position with bill, association, and position columns. Positions can be written the association’s way (“Support in Concept”, “Hold”, “No Position”…): the site files each under the office’s scale, keeps the original wording, and brings over the Notes and Follow-up columns. Google Sheets must be shared “Anyone with the link”; Excel links that need an office sign-in can’t be read from here, so upload the file instead. Links aren’t saved.</p>
-   ${pending}</div>
-   <div class="card"><h2>Office budget request</h2><p class="desc">Upload the office’s budget request to fill in the “What we asked for” chart on the Budget page. Use a sheet with a category column and an amount column; a third column for what’s being funded is optional. You can edit the numbers after.</p>
+   ${pending}</div>`;
+}
+// Budget → Settings (admins): the office budget request behind the "What we asked for" chart.
+function budgetSettingsHTML(){
+  if(!isAdmin())return '';
+  return `<div class="card"><h2>Office budget request</h2><p class="desc">Upload the office’s budget request to fill in the “What we asked for” chart on the Budget page. Use a sheet with a category column and an amount column; a third column for what’s being funded is optional. You can edit the numbers after.</p>
    <div class="filters"><div class="field"><label for="brFile">Excel or CSV file</label><input type="file" id="brFile" accept=".xlsx,.xls,.csv,.txt"></div><div class="field grow"><label for="brLabel">Label</label><input id="brLabel" placeholder="e.g. FY2028 request" value="${esc((BREQ&&BREQ.label)||'')}"></div></div>
    <div id="brTable">${brTable()}</div></div>`;
 }
@@ -111,7 +116,7 @@ function brFromRows(rows){
 function budgetReqHTML(){
   if(BREQ===null||BREQ===undefined){if(ME)loadBREQ();return ''}
   const it=(BREQ.items||[]).filter(x=>x.req>0||x.got>0);
-  if(!it.length) return ME&&isAdmin()?`<div class="card"><h2>What we asked for vs. what we’re getting</h2><p class="desc">Upload the office’s budget request on the <a href="#admin-data">Admin → Bill data</a> page to compare it with what’s being funded.</p></div>`:'';
+  if(!it.length) return ME&&isAdmin()?`<div class="card"><h2>What we asked for vs. what we’re getting</h2><p class="desc">Upload the office’s budget request on the <a href="#budget" data-budtab="settings">Budget → Settings</a> page to compare it with what’s being funded.</p></div>`:'';
   const pal=it.map((x,i)=>PAL[i%PAL.length]);
   const req=it.map((x,i)=>({l:x.cat,v:x.req,c:pal[i]})), got=it.map((x,i)=>({l:x.cat,v:x.got||0,c:pal[i]}));
   const tr=it.reduce((s,x)=>s+x.req,0), tg=it.reduce((s,x)=>s+(x.got||0),0), anyGot=it.some(x=>x.got!=null);
@@ -122,7 +127,7 @@ function budgetReqHTML(){
 }
 
 function adminExtraBind(){
-  if(!location.hash.startsWith('#admin'))return;
+  if(!/^#(bills|budget)/.test(location.hash))return;
   on('wrapFlag','onchange',async e=>{try{await api('flags',{wrap:e.target.checked});ME.flags={...(ME.flags||{}),wrap:e.target.checked};toast(e.target.checked?'Session wrap-up is on':'Session wrap-up is off until the last week of session');route(true)}catch(err){toast(err.message)}});
   on('cpiFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{cpiStart(await readSheetFile(f),f.name)}catch(err){toast(err.message)}});
   on('cpiFetch','onclick',async()=>{const u=$('cpiUrl').value.trim();if(!u)return;try{const j=await api('cpos/sheet',{url:u});if(j.xlsx)cpiStart(await readSheetB64(j.xlsx),'Excel link');else cpiStart(parseCSV(j.csv),'Google Sheet')}catch(err){toast(err.message)}});

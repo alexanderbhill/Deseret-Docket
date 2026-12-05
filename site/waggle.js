@@ -236,10 +236,24 @@ function beePhonesPage(){
   const used=new Set();const adm=isAdmin();
   const row=s=>`<tr><td>${staffChip(s)}${s.section==='ex-lead-intern'?' <span class="pill muted">Lead intern</span>':''}</td><td class="small muted">${esc(s.title||sectionName(s.section)||'')}</td>
     <td>${adm?`<form class="bee-phform" data-phu="${esc(s.u)}"><label class="sr" for="ph-${esc(s.u)}">Phone for ${esc(s.name)}</label><input id="ph-${esc(s.u)}" type="tel" value="${esc(s.phone||'')}" placeholder="Add a number"><button class="btn sm">Save</button></form>`:s.phone?`<a href="${esc(telLink(s.phone))}">${esc(s.phone)}</a>`:'<span class="muted small">Not added yet</span>'}</td>
-    <td class="small">${s.email?`<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`:''}</td></tr>`;
+    <td class="small">${s.email?`<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`:''}</td>
+    <td>${s.phone||s.email?`<button type="button" class="btn sm" data-vcf="${esc(s.u)}" title="Download a contact card your phone or Outlook can open">${ic('user')}Add to contacts</button>`:''}</td></tr>`;
   const body=grp.map(([t,f])=>{const l=all.filter(x=>!used.has(x.u)&&f(x)).sort((a,b)=>(b.section==='ex-lead-intern')-(a.section==='ex-lead-intern')||a.name.localeCompare(b.name));l.forEach(x=>used.add(x.u));
-    return l.length?`<h3>${t}</h3><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Name</th><th>Title</th><th>Phone</th><th>Email</th></tr></thead><tbody>${l.map(row).join('')}</tbody></table></div>`:''}).join('');
-  return `<div class="card"><h2>📞 Phone list</h2><p class="desc">Everyone with an account. ${adm?'As an admin you can add or fix anyone’s number here; people':'People'} add their own under Your account → Your profile.</p>${body||'<p class="empty">No accounts yet.</p>'}</div>`;
+    return l.length?`<h3>${t}</h3><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Name</th><th>Title</th><th>Phone</th><th>Email</th><th></th></tr></thead><tbody>${l.map(row).join('')}</tbody></table></div>`:''}).join('');
+  return `<div class="card"><h2>📞 Phone list</h2><p class="desc">Everyone with an account. ${adm?'As an admin you can add or fix anyone’s number here; people':'People'} add their own under Your account → Your profile. <b>Add to contacts</b> saves one person to your phone or Outlook; <b>Add everyone</b> saves the whole list at once.</p>
+   ${all.some(x=>x.phone||x.email)?`<p><button type="button" class="btn" data-vcf="*">${ic('download')}Add everyone to contacts</button></p>`:''}${body||'<p class="empty">No accounts yet.</p>'}</div>`;
+}
+// Contact cards (vCard 3.0): one person, or everyone on the Phone list. Phones and Outlook open .vcf files directly.
+function beeVcard(list){
+  const v=x=>String(x||'').replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/([,;])/g,'\\$1');
+  return list.filter(s=>s.phone||s.email).map(s=>{const parts=String(s.name||'').trim().split(/\s+/);const last=parts.length>1?parts.pop():'';
+    return ['BEGIN:VCARD','VERSION:3.0',`N:${v(last)};${v(parts.join(' '))};;;`,`FN:${v(s.name)}`,'ORG:Utah Attorney General’s Office',...(s.title||s.section?[`TITLE:${v(s.title||sectionName(s.section))}`]:[]),...(s.phone?[`TEL;TYPE=CELL:${v(s.phone)}`]:[]),...(s.email?[`EMAIL;TYPE=WORK:${v(s.email)}`]:[]),'END:VCARD'].join('\r\n')}).join('\r\n');
+}
+function beeVcfDownload(who){
+  const all=(typeof OFFSTAFF==='function'?OFFSTAFF():[]).map(s=>({...s,phone:beePhoneOf(s.u)||s.phone}));
+  const list=who==='*'?all:all.filter(s=>s.u===who);if(!list.length)return;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([beeVcard(list)],{type:'text/vcard'}));
+  a.download=who==='*'?'Deseret Docket contacts.vcf':`${String(list[0].name||'contact').replace(/[^A-Za-z0-9 ._-]/g,'')}.vcf`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
 }
 
 // ---------- My assignments (interns, and the lead if she's going too)
@@ -411,6 +425,7 @@ function beeSettingsPage(){
 // ---------- events
 function beeBind(){
   if(!location.hash.startsWith('#waggle'))return;
+  app.querySelectorAll('[data-vcf]').forEach(b=>b.onclick=()=>beeVcfDownload(b.dataset.vcf));
   const go=d=>{if(/^\d{4}-\d{2}-\d{2}$/.test(d))location.hash='#waggle-plan-'+d};
   on('beeDayIn','onchange',e=>go(e.target.value));on('beeDayPick','onchange',e=>go(e.target.value));
   on('beeRotate','onclick',()=>{const n=BEEPLAN.mtgs.filter(m=>m.cover&&m.who.length&&!m.gone).length;if(n&&!confirm('Auto-rotate replaces the interns you’ve picked for this day. Go ahead?'))return;beeRotate()});

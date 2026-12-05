@@ -19,8 +19,8 @@ run on the office's own systems, with staff signing in using their **office Micr
 | 5 | Let the site update the shared Excel bill tracker | SharePoint admin | The workbook |
 | 6 | Host the site, run its scheduled jobs, back it up | Server / platform team | Running it in-house |
 
-Jobs 1, 3, 4 and 5 can be done while the site is still on Cloudflare. Job 2 needs a small code change once IT sends
-the IDs from job 1. Each section below ends with **Done when**, so you know it worked.
+All six can be done while the site is still on Cloudflare, so each one can be tested before the move. Each section
+below ends with **Done when**, so you know it worked.
 
 The settings each job produces are collected in **Appendix A**. Decisions IT or leadership need to make are in
 **Appendix D**.
@@ -71,17 +71,25 @@ Test-ApplicationAccessPolicy -Identity someone.else@agutah.gov -AppId <client ID
 Today the site has its own usernames and passwords. The plan is for staff to sign in with their office Microsoft
 account instead, so there are no separate passwords to manage and access ends when someone leaves the office.
 
-1. In the app registration, add a **Web** platform with the redirect address `https://<site address>/auth/callback`,
-   and turn on **ID tokens**.
+This is already built. It only needs turning on.
+
+1. In the app registration, add a **Web** platform with the redirect address `https://<site address>/auth/callback`.
+   (While the site is on Cloudflare, that's `https://deseret-docket.pages.dev/auth/callback`; add the office address
+   too after the move.)
 2. Create a security group, for example **Deseret Docket Users**, and add the people who should use the site.
 3. In **Enterprise applications** → **Deseret Docket** → **Properties**, set **Assignment required** to **Yes**, then
-   assign the group.
-4. Send the site's administrator the **tenant ID**, the **client ID** and the **group's object ID**.
+   assign the group. Only people in the group can sign in.
+4. In the site's settings (Appendix A), add `MS_SIGNIN` = `on`. The sign-in page then shows **Sign in with your office
+   Microsoft account**.
 
-The code change that follows is small: the sign-in page sends people to Microsoft, and the site matches them to their
-account by work email. What each person can see and do (the Hive, Waggle, admin) is still set inside the site.
+**What happens when someone signs in.** The first time, the site makes their account from Microsoft: name, work email,
+job title, phone, and their section (matched from their job title or department). It starts with that section's usual
+permissions. A site admin can then change anything on the Admin tab: what they can see and change, which parts of the
+Hive and Waggle they use, or turn the account off. Each later sign-in refreshes only their name, email and title; what
+the admin set is kept. The top leadership sections (which can do everything) are never given automatically.
 
-**Done when:** someone in the group can sign in with their office account, and someone outside it can't.
+**Done when:** someone in the group signs in with their office account and lands on the site with their name and title
+filled in, and someone outside the group can't sign in.
 
 ---
 
@@ -140,7 +148,7 @@ and the bill appears in the Hive Inbox marked **From FiNS email**.
 
 After each update from the Legislature, the site writes its bill list into one sheet (named **Deseret Docket**) of the
 office's shared Excel tracker in SharePoint. It doesn't touch any other sheet. (Admins can also upload the tracker under
-**Admin → Bill data → Import bill tracker** to copy the office's existing work into the site. That needs nothing
+**Bills → Settings → Import bill tracker** to copy the office's existing work into the site. That needs nothing
 from IT.)
 
 1. Keep the workbook on a SharePoint team site (not a personal OneDrive).
@@ -226,7 +234,8 @@ use environment variables or the office's secrets store. Never put them in the c
 | `CRON_KEY` | 6 | 30+ random characters; the scheduled jobs send it to prove who they are |
 | `SITE_URL` | 6 | The site's address, used in links in emails |
 | `LEG_TOKEN` | 6 | The Utah Legislature API token (the site may only call it four times a weekday) |
-| `DOCKET_USERS` | — | Admin logins for the current username-and-password sign-in. Not needed after job 2. |
+| `MS_SIGNIN` | 2 | `on` to show **Sign in with your office Microsoft account** |
+| `DOCKET_USERS` | — | Emergency admin logins with a username and password (from `python3 make_password.py`). Keep one in case Microsoft sign-in is down. |
 | `RESEND_API_KEY`, `MAIL_FROM` | — | An outside email service, used only if Outlook isn't connected |
 
 ## Appendix B. Checklist to confirm everything works
@@ -244,8 +253,10 @@ use environment variables or the office's secrets store. Never put them in the c
 ## Appendix C. Security
 
 - Every page and email is marked "Attorney Work Product / Attorney-Client Communication."
-- Guests see only public bill information. Signed-in staff see what an admin allows. The Executive Team gets the Hive
-  automatically; interns see only the parts an admin turns on and can't change anything.
+- Staff sign in with their office Microsoft account; only members of the Deseret Docket Users group can. Guests see
+  only public bill information. Signed-in staff see what an admin allows. The Executive Team gets the Hive
+  automatically; interns see only the parts an admin turns on and can't change anything. Only admins, and people an
+  admin allows, can download the bill list, and the file is marked Draft and Attorney Work Product.
 - Email answer links work without signing in. Each one is a random 160-bit code for one division and one bill, works
   only for that request, and expires after 45 days. Those pages are hidden from search engines and can't be embedded
   in other sites.

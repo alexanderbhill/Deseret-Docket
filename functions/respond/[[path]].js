@@ -215,12 +215,12 @@ shows();counts();match();ftes();est();
 function confirmPage(ctx, d, est) {
   const amt = (s) => (s.yes === "yes" ? COLS.map((c) => `${colName(c)}: ${money(dollars(s.amt[c]) || 0)}`).join(" · ") : "No impact");
   const stateDl = (s, name) => `<h2>${name}</h2><dl class="sum"><dt>Agency</dt><dd>Attorney General</dd><dt>Impact?</dt><dd>${s.yes === "yes" ? "Yes" : "No"}</dd>${s.yes === "yes" ? `<dt>Amounts</dt><dd>${esc(amt(s))}</dd><dt>Code sections</dt><dd>${esc(s.secs || "None given")}</dd><dt>Line numbers</dt><dd>${esc(s.lines || "None given")}</dd><dt>Impact Explanation</dt><dd>${esc(s.why || "—")}</dd>` : ""}</dl>`;
-  return `<h1>Check your answers</h1>${ctx.billBox}<p class="muted">Nothing has been sent yet. If it all looks right, press <b>Confirm and send</b>.</p>
+  return `<h1>Check your answers</h1>${ctx.billBox}<p class="muted">This is everything you’re sending, including each impact statement in full. Nothing has been sent yet. If it all looks right, press <b>Confirm and send</b>.</p>
    <h2 style="border:0;padding:0;margin-top:10px">Any impact</h2><dl class="sum"><dt>Fiscal impact?</dt><dd>${d.any.impact === "yes" ? "Yes" : "No"}</dd><dt>Changes regulatory burden?</dt><dd>${d.any.reg === "yes" ? "Yes" : "No"}</dd>
    ${d.any.reg === "yes" ? `<dt>Burden Estimate</dt><dd>${esc((BURDEN.find((b) => b[0] === d.any.burden) || [])[2] || "")} ${esc(BNAME[d.any.burden])}</dd><dt>Impact Explanation</dt><dd>${esc(d.any.why)}</dd>` : ""}</dl>
    ${stateDl(d.rev, "State Revenue")}${stateDl(d.exp, "State Expenditure")}
    <h2>FTEs</h2><dl class="sum"><dt>New FTEs?</dt><dd>${d.fte.yes === "yes" ? `Yes, ${d.fte.list.length}` : "No"}</dd>${d.fte.yes === "yes" ? d.fte.list.map((f, i) => `<dt>FTE ${i + 1}</dt><dd>${esc(f.pos === "other" ? `Other: ${f.title}` : POS[f.pos])} · ${esc(LOC[f.loc])}</dd>`).join("") : ""}
-   ${est ? `<dt>Office estimate</dt><dd>${money(est.on)} ongoing, ${money(est.one)} one-time${est.missing.length ? ` (no rate for ${esc(est.missing.join(", "))})` : ""}</dd>` : ""}</dl>
+   ${est ? `<dt>Office estimate</dt><dd>${money(est.on)} ongoing, ${money(est.one)} one-time${est.missing.length ? ` (no rate for ${esc(est.missing.join(", "))})` : ""}${est.lines.length ? `\n${est.lines.map((x) => `FTE ${x.fte}: ${x.label}${x.on ? ", " + money(x.on) + " ongoing" : ""}${x.one ? ", " + money(x.one) + " one-time" : ""}`).map(esc).join("\n")}` : ""}</dd>` : ""}</dl>
    ${d.fte.yes === "yes" ? `<p class="tiny">Finance will get an email about ${d.fte.list.length === 1 ? "this FTE" : "these FTEs"}.</p>` : ""}
    ${d.notes || d.by ? `<h2>Anything else</h2><dl class="sum">${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ""}${d.by ? `<dt>Your name</dt><dd>${esc(d.by)}</dd>` : ""}</dl>` : ""}
    <form method="post" style="display:flex;gap:10px;flex-wrap:wrap"><input type="hidden" name="a" value="impact"><input type="hidden" name="data" value="${esc(JSON.stringify(d))}">

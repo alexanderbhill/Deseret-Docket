@@ -1,8 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Waggle">
   <title>Waggle (one color)</title>
-  <!-- A bee in front of a dotted figure eight -->
-  <defs><g id="bee"><path d="M-10 0l3.8-2v4z"/><ellipse cx="0" cy="0" rx="8" ry="5.4"/><circle cx="9.2" cy="-.6" r="3.8"/><ellipse cx="-2" cy="-7" rx="3.2" ry="5.6" transform="rotate(-22 -2 -7)"/><ellipse cx="3" cy="-6.6" rx="2.8" ry="4.8" transform="rotate(20 3 -6.6)"/></g><mask id="gap"><rect width="64" height="64" fill="#fff"/><use href="#bee" transform="translate(31 35) scale(1.15)" fill="#000" stroke="#000" stroke-width="2.6" stroke-linejoin="round"/></mask></defs>
+  <!-- A dotted figure eight: the path of a honeybee's waggle dance -->
   
-  <path d="M32 32C38 19 58 18 58 32S38 45 32 32 6 19 6 32 26 45 32 32Z" fill="none" stroke="#002147" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="0.1 6" mask="url(#gap)"/>
-  <use href="#bee" transform="translate(31 35) scale(1.15)" fill="#002147"/>
+  <path d="M32 32C38 19 58 18 58 32S38 45 32 32 6 19 6 32 26 45 32 32Z" fill="none" stroke="#002147" stroke-width="4.4" stroke-linecap="round" stroke-dasharray="0.1 6.4"/>
 </svg>

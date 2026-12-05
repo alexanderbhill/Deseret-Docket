@@ -24,13 +24,23 @@ Live site: https://deseret-docket.pages.dev (Cloudflare Pages, connected to this
   departments, only bills assigned to them, or a list), and whether they can open the **Hive**.
   New accounts can't see priorities.
 
+## Signing in with Microsoft
+
+When `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` are set and `MS_SIGNIN` is `on`, the sign-in page offers
+**Sign in with your office Microsoft account** (`lib/msauth.js`). The first sign-in makes an account from Microsoft:
+name, work email, job title, phone, and a section matched from the job title or department, with that section's usual
+permissions. Admins change anything afterward on the Admin tab; later sign-ins refresh only the name, email and title.
+Disabled accounts can't sign in. Leadership sections are never given automatically.
+
 ## Where the settings live
 
-- **Admin → Accounts:** account requests, accounts and permissions, invitations, extra names for "Assigned to".
-- **Admin → Bill data:** the shared bill tracker workbook, importing the office's Excel tracker, association positions,
-  the office budget request, and the Session wrap-up switch.
+- **Admin:** account requests, accounts and permissions (including which parts of the Hive an intern can see, and who
+  can download the bill list), invitations, extra names for "Assigned to".
+- **Bills → Settings (admins):** the shared bill tracker workbook, importing the office's Excel tracker, association
+  positions, and the Session wrap-up switch.
+- **Budget → Settings (admins):** the office budget request.
 - **Hive → Settings:** who gets each division's requests (with directors), custom divisions, the Appropriations
-  threshold, the Outbox, and (admins) what interns can see, Finance's FTE rates and the FiNS email intake.
+  threshold, the Outbox, and (admins) Finance's FTE rates and the FiNS email intake.
 - **Waggle → Settings:** who gets the interns' reports, floor time and rooms, and (admins) the Legislature's intern list.
 
 ## What's in this repository
@@ -117,7 +127,7 @@ on the Admin page.
    replaces the next automatic one or goes in addition. Each division's **director** (Settings → Who gets requests) is
    copied on every email about that division.
 6. **Who opens it:** admins, accounts with "Can open the Hive", and every Executive section except Intern and Lead
-   Intern (automatic, in `lib/auth.js`). Interns see only the panels turned on under **Hive → Settings → Hive for interns**,
+   Intern (automatic, in `lib/auth.js`). Interns see only the parts of the Hive turned on for them under **Admin → Edit**,
    and can't change anything.
 7. **Bills page:** the **Office fiscal note** column shows ✗ (not answered), ✓ (answered) or ○ (no request needed);
    hover or tap it for the whole story. `GET /api/hive/summary`.
@@ -135,7 +145,7 @@ every other email is logged and skipped. Turn it on, check now, or paste an emai
 The site shows the 2027 General Session (`DEFAULT_SESSION` in `site/app.js`). Signed-in people can switch to 2026 under
 **Account → Session data** (saved to their account); guests always see 2027.
 
-## Admin → Bill data → Import bill tracker
+## Bills → Settings → Import bill tracker
 
 Upload the office's Excel bill tracker (or a CSV), match its columns to Deseret Docket's fields (bill #, position,
 department, division, assigned to, notes, AG office action, priority, each association's position), check the preview
@@ -149,13 +159,13 @@ Deployments → pick an earlier deployment → **Rollback to this deployment**.
 
 ## The shared bill tracker workbook
 
-- **Admin → Bill data → Bill tracker workbook:** paste the workbook's Share link, the name people see, the sheet Deseret Docket fills in
+- **Bills → Settings → Bill tracker workbook:** paste the workbook's Share link, the name people see, the sheet Deseret Docket fills in
   (default “Deseret Docket”; no other sheet is touched), which bills (the office list or every bill) and the session.
 - **Who sees it:** admins always; anyone else only with Admin → Edit → **Can see the shared bill tracker workbook**. They get a
   card on the Updates page with the link, the last sync and a preview.
 - **Sync:** `sync_tracker.py` runs as the last step of each weekday data update (four times a day, right after the
   Legislature data), using the `MS_*` secrets above.
-- **Downloads:** only admins see the Download .csv buttons (on the Updates page it shares the tracker's tile), and the file is always named `2027 Bill Tracker Draft.csv`.
+- **Downloads:** only admins, and accounts an admin gives "Can download the bill list", see the Download .csv buttons. Files are named `Draft <session> Bill Tracker <date>.csv` and end with the Attorney Work Product line.
 
 ## Departments that aren't bill designations
 

@@ -12,6 +12,7 @@
 //   RESEND_API_KEY, MAIL_FROM   fallback email; CRON_KEY   for the email job (see README)
 import { COOKIE, USER_COOKIE, findUser, checkPassword, makeSession, sessionUser, ITER, pbkdf2 } from "../lib/auth.js";
 import { landingPage } from "../lib/landing.js";
+import { msSignIn, msLogin, msCallback } from "../lib/msauth.js";
 import { flushQueue } from "../lib/hive.js";
 import { ensureUsersTable, hashPassword, parseEnvAdmins, cleanPhone, setPhoneOp } from "../lib/auth.js";
 
@@ -26,7 +27,7 @@ async function sectionList(env, origin) {
   } catch { return []; }
 }
 async function loginPage(env, url, message, status = 200, next = "/", disabled = false, extra = {}) {
-  return landingPage({ message, status, next, disabled, sections: await sectionList(env, url.origin), ...extra });
+  return landingPage({ message, status, next, disabled, ms: msSignIn(env), sections: await sectionList(env, url.origin), ...extra });
 }
 
 async function findInvite(env, token) {
@@ -54,6 +55,18 @@ export async function onRequest(context) {
     const h = new Headers({ Location: "/" });
     clearCookies(h);
     return new Response(null, { status: 302, headers: h });
+  }
+
+  // Sign in with the office Microsoft account (lib/msauth.js), when IT has set it up.
+  if (url.pathname === "/auth/login" || url.pathname === "/auth/callback") {
+    if (!msSignIn(env) || !env.SESSION_SECRET || !env.DB) return loginPage(env, url, "Signing in with Microsoft isn't set up on this site yet.", 503);
+    if (url.pathname === "/auth/login") return msLogin(env, url, safeNext(url.searchParams.get("next") || "/"));
+    try {
+      return await msCallback(env, url, request, {
+        siteConfig: async () => (await env.ASSETS.fetch(new Request(url.origin + "/config.json"))).json(),
+        fail: (msg) => loginPage(env, url, msg, 401),
+      });
+    } catch (e) { return loginPage(env, url, "Microsoft sign-in didn't work. Try again, or ask an admin.", 500); }
   }
 
   if (url.pathname === "/login") {

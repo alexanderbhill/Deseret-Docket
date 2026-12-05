@@ -19,7 +19,7 @@
 // Hive (accounts that can open it; Executive sections get it automatically; interns see what Admin allows):
 //   GET  /api/hive/state?session=  cards, requests, contacts, settings      GET /api/hive/summary?session=  per-bill status for the Bills column
 //   POST /api/hive/remind          { id, mode: "replace" | "add" }           POST /api/hive/finsdone { id, done }
-//   POST /api/hive/rates           { fy, file, rows } Finance's FY rates (admin)   POST /api/hive/intern { panels, people } (admin)
+//   POST /api/hive/rates           { fy, file, rows } Finance's FY rates (admin)
 //   GET/POST /api/hive/fins        FiNS email intake: settings, log, check now, test a pasted email (admin)
 //   POST /api/bills/import       { rows, file } the office's Excel bill tracker → office fields (admin); { undo: true } reverses the last one
 // Admins only:
@@ -322,18 +322,14 @@ function confirmEmail(origin, token, changing) {
 }
 
 // ---------------------------------------------------------------- Hive: who sees what, FiNS suggestions, Bills-page summary
-// Panels an admin can turn on for interns (Admin → Hive for interns): the Inbox cards, response status
+// Parts of the Hive an admin can let an account look at without full access (Admin → Edit, usually for interns): the Inbox cards, response status
 // (Waiting / Needs attention / Answered), the leaderboard, the accuracy bar, the Appropriations list, each card's
 // history, and the fiscal note column on the Bills page.
 const HIVE_PANELS = ["inbox", "status", "board", "accuracy", "approp", "log", "billcol"];
 async function hivePanelsFor(db, user) {
   if (!user) return [];
   if (user.role === "admin" || (user.perms && user.perms.hive)) return "all";
-  if (!INTERN_SECTIONS.includes(user.section)) return [];
-  const s = await db.prepare("SELECT v FROM settings WHERE k = 'hive_intern'").first();
-  const o = obj(s && s.v);
-  const mine = o.people && Array.isArray(o.people[user.name]) ? o.people[user.name] : o.panels;
-  return (Array.isArray(mine) ? mine : []).filter((x) => HIVE_PANELS.includes(x));
+  return ((user.perms && user.perms.hivePanels) || []).filter((x) => HIVE_PANELS.includes(x));
 }
 // Suggested FiNS answers worked out in the browser from the bill text and the Code sections it amends.
 const BURDENS = ["high-dec", "med-dec", "low-dec", "none", "low-inc", "med-inc", "high-inc"];
@@ -357,7 +353,9 @@ async function fnSummary(env, db, origin, session) {
   for (const c of cards) {
     const rs = reqs.filter((r) => r.card_id === c.id).map((r) => { let e; try { e = JSON.parse(r.emails || "[]"); } catch { e = []; } const em = Array.isArray(e) ? { to: e, cc: [] } : { to: e.to || [], cc: e.cc || [] }; const a = obj(r.answer);
       return { division: r.division, to: who(em.to), cc: who(em.cc), status: r.status, sent_at: r.sent_at, answered_at: r.answered_at, reminders: r.reminders || 0, last_reminded_at: r.last_reminded_at, last_reminder_by: r.last_reminder_by, last_reminder_kind: r.last_reminder_kind,
-        answer: { amount: a.amount || 0, kind: a.kind || "", covers: a.covers || "", notes: a.notes || "", note: a.note || "", suggest: a.suggest || "", by: a.by || "", fte: a.fte && a.fte.yes ? (a.fte.list || []).length : 0, burden: (a.any && a.any.burden) || "" } }; });
+        answer: { amount: a.amount || 0, on: a.on || 0, one: a.one || 0, kind: a.kind || "", covers: a.covers || "", notes: a.notes || "", note: a.note || "", suggest: a.suggest || "", by: a.by || "", fte: a.fte && a.fte.yes ? (a.fte.list || []).length : 0,
+          ftes: a.fte && a.fte.yes ? (a.fte.list || []).map((f) => (f.pos === "other" ? f.title || "Other" : ({ aag: "AAG", investigator: "Investigator", paralegal: "Paralegal", "legal-assistant": "Legal Assistant" })[f.pos] || f.pos)) : [],
+          burden: (a.any && a.any.burden) || "", burdenWhy: (a.any && a.any.reg === "yes" && a.any.why) || "" } }; });
     (out[c.num] = out[c.num] || []).push({ ...c, reqs: rs, log: logs.filter((l) => l.card_id === c.id).slice(0, 12) });
   }
   return { bills: out };
@@ -776,6 +774,7 @@ export async function onRequest(context) {
     if (route === "impl") {
       await db.prepare(`CREATE TABLE IF NOT EXISTS impl (id TEXT PRIMARY KEY, key TEXT, item TEXT, division TEXT, due TEXT, status TEXT, notes TEXT,
         by TEXT, at TEXT, r30 INTEGER DEFAULT 0, r7 INTEGER DEFAULT 0)`).run();
+      try { await db.prepare("ALTER TABLE impl ADD COLUMN src TEXT").run(); } catch { /* already there */ } // "hive" for items made from Hive answers
       if (method === "GET") {
         const ses = String(url.searchParams.get("session") || "");
         const rows = (await db.prepare("SELECT * FROM impl WHERE key LIKE ? ORDER BY due").bind(ses + "/%").all()).results || [];
@@ -793,10 +792,10 @@ export async function onRequest(context) {
         const due = /^\d{4}-\d{2}-\d{2}$/.test(String(it.due || "")) ? it.due : null;
         const cur = await db.prepare("SELECT due FROM impl WHERE id = ?").bind(id).first();
         const reset = cur && cur.due !== due; // a new due date gets fresh reminders
-        stmts.push(db.prepare(`INSERT INTO impl (id, key, item, division, due, status, notes, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        stmts.push(db.prepare(`INSERT INTO impl (id, key, item, division, due, status, notes, by, at, src) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET item=excluded.item, division=excluded.division, due=excluded.due, status=excluded.status, notes=excluded.notes, by=excluded.by, at=excluded.at${reset ? ", r30=0, r7=0" : ""}`)
           .bind(id, key, String(it.item).trim().slice(0, 500), DIV_RE.test(String(it.division || "")) ? it.division : null, due,
-            ["todo", "doing", "done"].includes(it.status) ? it.status : "todo", String(it.notes || "").slice(0, 1000), user.name, t));
+            ["todo", "doing", "done"].includes(it.status) ? it.status : "todo", String(it.notes || "").slice(0, 1000), user.name, t, it.src === "hive" ? "hive" : null));
       }
       if (stmts.length) await db.batch(stmts);
       return json({ ok: true, saved: stmts.length });
@@ -1049,24 +1048,10 @@ export async function onRequest(context) {
         ]);
         return json({ ok: true, rates: v, history: h.map((x) => ({ fy: x.fy, file: x.file, by: x.by, at: x.at, n: x.rows.length })) });
       }
-      if (route === "hive/intern" && method === "GET") {
-        if (user.role !== "admin") return bad("Admins only.", 403);
-        const v = obj(((await db.prepare("SELECT v FROM settings WHERE k = 'hive_intern'").first()) || {}).v);
-        return json({ panels: v.panels || [], people: v.people || {}, all: HIVE_PANELS });
-      }
       if (route === "hive/rates" && method === "GET") {
         if (user.role !== "admin") return bad("Admins only.", 403);
         const h = arr(((await db.prepare("SELECT v FROM settings WHERE k = 'hive_rates_hist'").first()) || {}).v);
         return json({ rates: await getRates(db), history: h.map((x) => ({ fy: x.fy, file: x.file, by: x.by, at: x.at, n: (x.rows || []).length })) });
-      }
-      if (route === "hive/intern" && method === "POST") {
-        if (user.role !== "admin") return bad("Admins only.", 403);
-        const ok = (l) => [...new Set((Array.isArray(l) ? l : []).filter((x) => HIVE_PANELS.includes(x)))];
-        const people = {};
-        for (const [u, l] of Object.entries(body.people && typeof body.people === "object" ? body.people : {}).slice(0, 100)) if (/^[a-z0-9._-]{2,40}$/.test(u) && Array.isArray(l)) people[u] = ok(l);
-        const v = { panels: ok(body.panels), people };
-        await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_intern', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(v), user.name, t).run();
-        return json({ ok: true, ...v });
       }
       if (route === "hive/fins") {
         if (user.role !== "admin") return bad("Admins only.", 403);
@@ -1526,12 +1511,12 @@ export async function onRequest(context) {
         return json({ ok: true, people: await allPeople(env, db) });
       }
       if (method === "GET") {
-        const rows = (await db.prepare("SELECT username, name, email, role, perms, disabled, created_at, created_by, section FROM users ORDER BY username").all()).results || [];
+        const rows = (await db.prepare("SELECT u.username, u.name, u.email, u.role, u.perms, u.disabled, u.created_at, u.created_by, u.section, (u.ms_oid IS NOT NULL AND u.ms_oid <> '') AS ms, p.title FROM users u LEFT JOIN profiles p ON p.username = u.username ORDER BY u.username").all()).results || [];
         const phones = Object.fromEntries((((await db.prepare("SELECT username, phone FROM profiles WHERE phone <> ''").all()).results) || []).map((x) => [x.username, x.phone]));
         const pending = (await db.prepare("SELECT COUNT(*) AS n FROM account_requests WHERE status = 'pending'").first() || {}).n || 0;
         return json({
           admins: [...parseEnvAdmins(env).keys()],
-          users: rows.map((r) => ({ ...r, perms: cleanPerms(obj(r.perms)), disabled: !!r.disabled, phone: phones[r.username] || "" })),
+          users: rows.map((r) => ({ ...r, ms: !!r.ms, perms: cleanPerms(obj(r.perms)), disabled: !!r.disabled, phone: phones[r.username] || "" })),
           adminPhones: Object.fromEntries([...parseEnvAdmins(env).keys()].map((a) => [a, phones[a] || ""])),
           people: await allPeople(env, db),
           pending,

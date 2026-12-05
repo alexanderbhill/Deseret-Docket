@@ -50,13 +50,18 @@ function wrapGov(S){
 function wrapImpl(S){
   if(IMPL===null||IMPL.session!==S){IMPL={session:S,items:null};api('impl?session='+S).then(j=>{IMPL={session:S,items:j.items||[]};route(true)}).catch(e=>{IMPL={session:S,items:[],error:e.message};route(true)});return '<div class="card"><p>Loading…</p></div>'}
   if(!IMPL.items)return '<div class="card"><p>Loading…</p></div>';
-  const passed=allRows(S).filter(b=>!b.file&&(outcome(b)||{}).k==='pass'&&(onOffice(b)||b.agd.length));
+  // The Hive's answers: what each division said a bill would take (money, staff, new duties). They carry over here so
+  // the office knows what it has to do once the bill passes.
+  if(typeof fnSumLoad==='function'&&typeof FNSUM!=='undefined'&&FNSUM[S]===undefined)fnSumLoad(S);
+  const hiveOf=b=>typeof FNSUM==='undefined'?[]:((FNSUM[S]||{})[b.num]||[]).flatMap(c=>c.reqs||[]).filter(r=>r.status==='impact');
+  const passed=allRows(S).filter(b=>!b.file&&(outcome(b)||{}).k==='pass'&&(onOffice(b)||b.agd.length||hiveOf(b).length));
   const by={};for(const it of IMPL.items)(by[it.key]=by[it.key]||[]).push(it);
   const eff=((CONFIG.sessions||{})[S]||{deadlines:[]}).deadlines.find(x=>/effective date/i.test(x[2]));
   const can=canEdit('agAction');
   const divOpts=cur=>`<option value="">Owner…</option>${CONFIG.departments.map(d=>`<optgroup label="${esc(d.name)}">${CONFIG.divisions.filter(x=>x.dept===d.id).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}`;
   return `<div class="card"><h2>Implementation tracker</h2><p class="desc">What the office or a division has to do because a bill passed, and by when. Owners get an email 30 days and 7 days before each due date.${eff?` Most bills take effect <b>${fmtLong(pd(eff[0]))}</b>.`:''}</p>
    ${passed.length?passed.sort(SORTS.num).map(b=>{const its=by[b.key]||[];return `<div class="impl"><div class="impl-hd"><a class="billnum" href="${billHref(b)}">${esc(shortNum(b.num))}</a> <span class="serif">${esc(b.title)}</span>${can&&b.agd.length&&!its.length?`<button class="btn sm" data-implsug="${esc(b.key)}">Suggest items from the bill text</button>`:''}</div>
+     ${(()=>{const hv=hiveOf(b);return hv.length?`<div class="impl-hive"><div class="small"><b>${ic('hive')}What divisions told the Hive</b></div>${hv.map(r=>{const a=r.answer||{};return `<div class="small"><b>${esc(divName(r.division))}:</b> ${a.on||a.one?`${money(a.on||0)} ongoing, ${money(a.one||0)} one-time`:a.amount?money(a.amount):'probable impact'}${(a.ftes||[]).length?` · ${plural(a.ftes.length,'new FTE')} (${esc(a.ftes.join(', '))})`:''}${a.covers?`<div class="muted">${esc(a.covers.slice(0,400))}</div>`:''}${a.burdenWhy?`<div class="muted">Regulatory burden: ${esc(a.burdenWhy.slice(0,300))}</div>`:''}</div>`}).join('')}${can&&!its.some(it=>it.src==='hive')?`<button class="btn sm" data-implhive="${esc(b.key)}">Add these as items</button>`:''}</div>`:''})()}
      ${its.map(it=>`<div class="impl-row ${it.status}"><select data-implf="${it.id}|status" ${can?'':'disabled'} aria-label="Status"><option value="todo" ${it.status==='todo'?'selected':''}>To do</option><option value="doing" ${it.status==='doing'?'selected':''}>In progress</option><option value="done" ${it.status==='done'?'selected':''}>Done</option></select>
        <input data-implf="${it.id}|item" value="${esc(it.item)}" ${can?'':'readonly'} aria-label="What has to be done"><select data-implf="${it.id}|division" ${can?'':'disabled'} aria-label="Owner">${divOpts(it.division)}</select><input type="date" data-implf="${it.id}|due" value="${esc(it.due||'')}" ${can?'':'readonly'} aria-label="Due date">${can?`<button class="btn sm" data-impldel="${it.id}" aria-label="Remove">×</button>`:''}</div>`).join('')}
      ${can?`<button class="linkbtn small" data-impladd="${esc(b.key)}">+ Add an item</button>`:''}</div>`}).join(''):'<p class="empty">Passed bills on the office list (or that give the office a role) show up here.</p>'}</div>`;
@@ -125,6 +130,12 @@ function wrapBind(){
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}));a.download=`scorecard-${UI.session}.csv`;document.body.appendChild(a);a.click();a.remove()});
   const save=async items=>{try{await api('impl',{items});IMPL=null;route(true)}catch(e){toast(e.message)}};
   app.querySelectorAll('[data-impladd]').forEach(b=>b.onclick=()=>save([{key:b.dataset.impladd,item:'New item: describe what has to be done',status:'todo',due:(((CONFIG.sessions||{})[UI.session]||{deadlines:[]}).deadlines.find(x=>/effective date/i.test(x[2]))||[''])[0]}]));
+  // One item per division from its Hive answer, plus one for hiring any new FTEs it named.
+  app.querySelectorAll('[data-implhive]').forEach(b=>b.onclick=()=>{const bill=BYKEY[b.dataset.implhive];if(!bill)return;const eff=(((CONFIG.sessions||{})[UI.session]||{deadlines:[]}).deadlines.find(x=>/effective date/i.test(x[2]))||[''])[0];
+    const rs=((FNSUM[UI.session]||{})[bill.num]||[]).flatMap(c=>c.reqs||[]).filter(r=>r.status==='impact');const items=[];
+    for(const r of rs){const a=r.answer||{};items.push({key:bill.key,item:`Carry out ${shortNum(bill.num)}: ${(a.covers||'the duties the division described in the Hive').slice(0,260)}`,status:'todo',due:eff,division:r.division,src:'hive'});
+      if((a.ftes||[]).length)items.push({key:bill.key,item:`Hire ${plural(a.ftes.length,'FTE')} for ${shortNum(bill.num)}: ${a.ftes.join(', ')}`.slice(0,300),status:'todo',due:eff,division:r.division,src:'hive'})}
+    if(items.length)save(items)});
   app.querySelectorAll('[data-implsug]').forEach(b=>b.onclick=()=>{const bill=BYKEY[b.dataset.implsug];const eff=(((CONFIG.sessions||{})[UI.session]||{deadlines:[]}).deadlines.find(x=>/effective date/i.test(x[2]))||[''])[0];
     save(bill.agd.slice(0,6).map(x=>({key:bill.key,item:x[1].slice(0,300),status:'todo',due:eff,division:divsOf(bill)[0]||(bill.sug||[])[0]||''})))});
   app.querySelectorAll('[data-implf]').forEach(el=>el.onchange=()=>{const [id,f]=el.dataset.implf.split('|');const it=IMPL.items.find(x=>x.id===id);if(!it)return;it[f]=el.value;save([it])});

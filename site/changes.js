@@ -5,9 +5,10 @@
 const CHANGES=[
  ['2026-12-04','The Hive, a clearer Waggle logo, and tidier settings',[
    'The Fiscal Hive is now the <b>Hive</b>, and answers are <b>Probable impact</b> instead of “probable fiscal impact,” because divisions should weigh a bill’s whole impact: money, staff time, new duties and caseload.',
-   'Waggle has a simpler logo: a bee in front of a dotted figure eight.',
-   'Settings moved to where they’re used: Hive → Settings (interns’ access, Finance’s rates, FiNS email intake), Waggle → Settings (the Legislature’s intern list), and Admin → Bill data (the workbook, imports, association positions and the budget request).',
-   'The Hive walk-through shows the full Probable impact form, FTEs and the confirm page.']],
+   'Waggle has a simpler logo: a dotted figure eight, the path of a honeybee’s waggle dance.',
+   'Settings moved to where they’re used: Bills → Settings (the workbook, imports, association positions), Budget → Settings (the budget request), Hive → Settings (Finance’s rates, FiNS email intake) and Waggle → Settings (the Legislature’s intern list). What an intern can see in the Hive, and who can download the bill list, are set on each account under Admin.',
+   'The Hive walk-through shows the full Probable impact form, FTEs and the confirm page, with every impact statement.',
+   'Sign in with your office Microsoft account (once IT turns it on): your name and title fill in by themselves. The Waggle phone list has <b>Add to contacts</b>. Divisions’ Hive answers show up in the Session wrap-up’s implementation tracker for bills that pass. Bill list downloads are named “Draft …” and marked Attorney Work Product.']],
  ['2026-12-04','Hive asks FiNS’s questions, FTEs, Waggle, and 2027 by default',[
    'The <b>Probable impact</b> form divisions open from their email now asks the same questions as the Legislature’s fiscal note system (FiNS): any impact, the regulatory burden (with an icon for each Burden Estimate), and State Revenue and State Expenditure for the Attorney General, which must match before it can be sent. Answers are suggested from the bill, and a confirm page comes before anything is sent. The first email attaches the bill PDF.',
    'Divisions can mark <b>FTEs</b>: the position (AAG, Investigator, Paralegal, Legal Assistant or another title) and where the employee will work. Finance gets an email, and the form estimates the cost from Finance’s FY27 rates, which an admin uploads.',

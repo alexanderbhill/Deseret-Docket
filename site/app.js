@@ -73,7 +73,7 @@ const isAdmin=()=>ME&&ME.role==='admin';
 // Session wrap-up shows from the last week of a session (and for a few months after), or when an admin turns it on.
 function wrapVisible(){if(ME&&ME.flags&&ME.flags.wrap)return true;const now=Date.now();return Object.values((CONFIG&&CONFIG.sessions)||{}).some(x=>{const d=pd(x.sineDie);return d&&now>=d-7*864e5&&now<=d+120*864e5})}
 // The Hive: admins, accounts with "Can open the Hive" (the Executive Team gets it automatically), and
-// interns an admin has given some panels to look at (Admin → Hive for interns). The Bills-page column alone doesn't count.
+// interns an admin has given some panels to look at (Admin → Edit). The Bills-page column alone doesn't count.
 const canHive=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.hive)||(Array.isArray(ME.hivePanels)&&ME.hivePanels.some(p=>p!=='billcol')));
 const canFnCol=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.hive)||ME.hivePanels==='all'||!isInternSection(ME.section)||(Array.isArray(ME.hivePanels)&&ME.hivePanels.includes('billcol')));
 const canOutreach=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.outreach));
@@ -553,13 +553,23 @@ function colMenu(){
   const all=COLS.order.filter(colAllowed);
   return `<div class="colmenu ms" id="colMenu"><button type="button" class="btn" id="colBtn" aria-haspopup="true" aria-expanded="false" style="min-width:0">Columns</button></div>`;
 }
+// Bills → Settings (admins): the shared bill tracker workbook, importing the office's Excel tracker, outside
+// associations' positions, and the Session wrap-up switch.
+const billsNav=on=>isAdmin()?`<nav class="out-nav" aria-label="Bills" style="margin-bottom:14px"><a href="#bills" class="${on==='bills'?'on':''}" ${on==='bills'?'aria-current="page"':''}>Bills</a><a href="#bills-settings" class="${on==='settings'?'on':''}" ${on==='settings'?'aria-current="page"':''}>Settings</a></nav>`:'';
+function pageBillSettings(){
+  if(!isAdmin()) return shell('bills',`<div class="card"><h2>Admins only</h2></div>`);
+  return shell('bills',`${billsNav('settings')}
+   ${typeof adminTrackerHTML==='function'?adminTrackerHTML():''}
+   ${typeof adminImportHTML==='function'?adminImportHTML():''}
+   ${typeof adminExtraHTML==='function'?adminExtraHTML():''}`);
+}
 function pageBills(){
   const S=UI.session; const rows=filteredBills(); const cols=visibleCols();
   const per=100,pages=Math.max(1,Math.ceil(rows.length/per)); PAGE=Math.min(PAGE,pages);
   const slice=rows.slice((PAGE-1)*per,PAGE*per);
   const opts=showOptions();
   const sp=FLT.sponsor&&legById(FLT.sponsor);
-  return shell('bills',`${WATCHOPEN&&ME?watchCard():''}<div class="card">
+  return shell('bills',`${billsNav('bills')}${WATCHOPEN&&ME?watchCard():''}<div class="card">
    <h2>Bills</h2><p class="desc">${ME?`Set a bill’s department, division, and designations right in the table${canEdit('priority')?', along with its office priority':''}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder; your layout is saved to your account.`:`Every numbered bill and bill file in the ${esc(sessName(S))}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder.`} Bold sponsors are the chief sponsor; the other house’s name is the floor sponsor.</p>
    <form class="filters" id="billForm" onsubmit="return false">
     <div class="field"><label for="fShow">${ic('list')}Show</label><select id="fShow">${opts.map(([k,l,f])=>`<option value="${k}" ${k===FLT.show?'selected':''}>${esc(l)} (${allRows(S).filter(f).length.toLocaleString()})</option>`).join('')}</select></div>
@@ -571,7 +581,7 @@ function pageBills(){
     <div class="field grow"><label for="fFind">${ic('search')}Find</label><input type="search" id="fFind" value="${esc(FLT.find)}" placeholder="HB 101, title, sponsor, committee, note…"></div>
     ${legislatorFilter()}
     ${colMenu()}${typeof freezeMenu==='function'?freezeMenu():''}
-    ${isAdmin()?`<button type="button" class="btn" id="csvBtn" title="Download the bills shown as “${esc(TRACKER_FILE)}.csv”">Download .csv</button>`:''}
+    ${canCsv()?`<button type="button" class="btn" id="csvBtn" title="Download the bills shown as “${esc(trackerFile())}.csv”">Download .csv</button>`:''}
     ${ME?`<button type="button" class="btn ${WATCHOPEN?'primary':''}" id="watchToggle" aria-expanded="${WATCHOPEN}">Watch list${W.terms.length+W.codes.length?` (${W.terms.filter(x=>x.on).length+W.codes.filter(x=>x.on).length})`:''}</button>`:''}
    </form>
    ${FLT.sug&&divById(FLT.sug)?`<p class="small">Showing bills for <b>${esc(divName(FLT.sug))}</b>: assigned to it by the office or suggested by the bill text. <button class="linkbtn" id="clearSug">Show all divisions</button></p>`:''}
@@ -594,12 +604,15 @@ function csvFor(rows){
     lines.push([...(office?[posName(posOf(b))]:[]),b.file?fileStatus(b):shortNum(b.num),(outcome(b)||{}).l||'',b.title,b.description||'',...(office?[deptsOf(b).map(deptName).join('; '),divsOf(b).map(divName).join('; ')]:[]),committeeOf(b),spon(b,'H'),spon(b,'S'),`${b.act||''}${b.own?' — '+b.own:''}${b.date?' ('+fmtMDY(b.date)+')':''}`,fis(b),
       ...(office?CONFIG.designations.map(d=>{const x=cposOf(b)[d.id];return x?(x.pos==='tagged'?'X':posName(x.pos)):''}):[]),...(office&&canSee('priority')?[priName(priOf(b))]:[]),...(office?[assignOf(b).map(pn).join('; ')]:[]),...(office&&canSee('note')?[noteOf(b)]:[]),agActOf(b)||(b.agd.length?'From the bill text: '+b.agd.map(x=>x[1]).join(' | '):''),
       h?`${fmtMDY(h.d)} ${fmtTime(h.d)} ${h.committee}`:'',location.origin+'/'+billHref(b)].map(q).join(','))}
+  lines.push('',q('Attorney Work Product / Attorney-Client Communication'));
   return '﻿'+lines.join('\r\n');
 }
-// Only admins download the tracker; the file always carries this name.
-const TRACKER_FILE='2027 Bill Tracker Draft';
+// Downloading the bill list as a spreadsheet: admins, and accounts an admin gives "Can download the bill list".
+// Every file is named "Draft …" and ends with the work-product line.
+const canCsv=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.csv));
+const trackerFile=()=>`Draft ${sessName(UI.session)} Bill Tracker ${ymd(new Date())}`;
 function downloadCSV(rows,name){
-  if(!isAdmin())return;
+  if(!canCsv())return;
   const blob=new Blob([csvFor(rows)],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
   toast(`Downloaded ${plural(rows.length,'bill')}`);
@@ -669,7 +682,7 @@ function pageUpdates(){
    <div class="grid2" style="align-items:start">
     <div>${ME?`<div class="card"><h2>Get updates by email</h2><p class="desc">Turn on the emails you want and pick when they arrive. </p><p style="margin:4px 0 10px">${walkBtn('alerts')}</p>${emailForm(false)}</div>`:`<div class="card"><h2>Get updates by email</h2><p class="desc">Email alerts are for signed-in accounts. <a href="/login">Sign in</a> or ask for an account to choose yours. <button type="button" class="linkbtn demo-btn" data-demo="alerts">▶ See what the emails look like</button></p></div>`}
 </div>
-    <div>${(()=>{const dl=isAdmin()?`<div class="trk-dl"><h3>${ic('download')}Download the tracker</h3><p class="small">The office list (${plural(csvRows.length,'bill')}) as <b>${esc(TRACKER_FILE)}.csv</b>, with the same columns as the office’s Excel tracker: bill, title, summary, department, division, committee, House and Senate sponsors, last action, fiscal impact, one column for each designation, office priority, assignments, and notes. Opens in Excel, Numbers, or Google Sheets; to download a filtered set, use the Bills tab.</p></div>`:'';const t=typeof trackerHTML==='function'?trackerHTML(dl):'';return t||(dl?`<div class="card trk-card">${dl}<div class="trk-btns"><button class="btn primary" id="csvAll">${ic('download')}Download .csv</button></div></div>`:'')})()}
+    <div>${(()=>{const dl=canCsv()?`<div class="trk-dl"><h3>${ic('download')}Download the tracker</h3><p class="small">The office list (${plural(csvRows.length,'bill')}) as <b>${esc(trackerFile())}.csv</b>, with the same columns as the office’s Excel tracker: bill, title, summary, department, division, committee, House and Senate sponsors, last action, fiscal impact, one column for each designation, office priority, assignments, and notes. Opens in Excel, Numbers, or Google Sheets; to download a filtered set, use the Bills tab.</p></div>`:'';const t=typeof trackerHTML==='function'?trackerHTML(dl):'';return t||(dl?`<div class="card trk-card">${dl}<div class="trk-btns"><button class="btn primary" id="csvAll">${ic('download')}Download .csv</button></div></div>`:'')})()}
      ${typeof legNewsHTML==='function'?legNewsHTML():''}</div>
    </div>`);
 }
@@ -787,7 +800,7 @@ function pageBudget(){
   const mtgs=(B.meetings||[]).filter(m=>m.status==='ok'&&(budView.mtg!=='sel'||m.name.toLowerCase().includes(selName.toLowerCase().split(/[ ,]/)[0]))).slice(0,12);
   const vAtM=(m,vi,s)=>m.videos&&m.videos[vi]?`${m.videos[vi]}#t=${Math.max(0,Math.floor(s))}s`:m.page;
   const seg=(k,opts)=>`<div class="seg" role="group">${opts.map(([v,l])=>`<button type="button" data-bud="${k}|${v}" class="${budView[k]===v?'on':''}" aria-pressed="${budView[k]===v}">${l}</button>`).join('')}</div>`;
-  const T=BUDTAB, tabs=[['overview','Overview','chart'],['committee','Committee budget','layers'],['requests','Requests','user'],['meetings','Appropriations meetings','mic']];
+  const T=BUDTAB, tabs=[['overview','Overview','chart'],['committee','Committee budget','layers'],['requests','Requests','user'],['meetings','Appropriations meetings','mic'],...(isAdmin()?[['settings','Settings','gear']]:[])];
   const nav=`<nav class="billtabs budtabs" aria-label="Budget sections">${tabs.map(([k,l,i])=>`<button type="button" data-budtab="${k}" class="${T===k?'on':''}" aria-pressed="${T===k}">${ic(i)}${l}</button>`).join('')}<span class="grow"></span>${budJump(offReq_has(),talk_has(B))}${T!=='overview'?`<label class="budcom-l" for="budCom">Committee</label>${comSel}`:''}</nav>`;
   const P={};
   P.overview=`
@@ -815,6 +828,7 @@ function pageBudget(){
       <div class="links"><a href="${esc(m.page)}" target="_blank" rel="noopener">Meeting page</a>${m.agenda?`<a href="${esc(m.agenda)}" target="_blank" rel="noopener">Agenda</a>`:''}</div>
       ${m.rfa.length?`<div class="agbox" style="margin-bottom:10px"><b>Requests for appropriation</b><ul>${m.rfa.map(x=>`<li><a class="ts" href="${esc(vAtM(m,x[2],x[0]))}" target="_blank" rel="noopener">${clock(x[0])}</a><span>${esc(x[1])}</span></li>`).join('')}</ul></div>`:''}
       ${m.money.slice(0,40).map(x=>`<div class="money-moment"><a class="ts" href="${esc(vAtM(m,x[3],x[0]))}" target="_blank" rel="noopener">${clock(x[0])}</a><div>${x[1]?`<div class="ctx">${esc(x[1])}</div>`:''}${esc(x[2]).replace(/(\$\s?\d[\d,.]*\s*(?:million|billion|thousand)?|\b\d[\d,.]*\s+(?:million|billion)\b)/gi,'<mark>$1</mark>')}</div></div>`).join('')}</details>`}).join(''):`<p class="empty">No appropriations meeting transcripts yet.</p>`}</div>`;
+  P.settings=typeof budgetSettingsHTML==='function'?budgetSettingsHTML():'';
   return shell('budget',`<div class="budpage">${nav}${P[T]||P.overview}</div>`);
 }
 let BUDTAB='overview';
@@ -948,22 +962,18 @@ const isInternSection=id=>id===INTERN_SECTION||id===LEAD_INTERN_SECTION;
 const CDAG_SECTION='ex-cdag', DER_SECTION='ex-der';
 const isLeadershipSection=id=>id===CDAG_SECTION||id===DER_SECTION;
 // Every Executive section except Intern and Lead Intern gets the Hive automatically (enforced on the server too).
+// Parts of the Hive an account can look at without full access (interns, usually). Same keys as HIVE_PANELS on the server.
+const HIVE_PART_LABELS=[['inbox','Inbox cards (new bills and substitutes)'],['status','Who has answered: Waiting, Needs attention, Answered'],['board','Leaderboard'],['accuracy','Suggestion accuracy'],['approp','Appropriations list'],['log','Each bill’s history'],['billcol','The office fiscal note column on the Bills page']];
 const isExecSection=id=>/^ex-/.test(id||'')&&!isInternSection(id);
-const ALL_PERMS={edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,hive:true,tracker:true,outreach:true,interim:true,waggle:true,scope:'all',departments:[],bills:[]};
+const ALL_PERMS={edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,hive:true,csv:true,tracker:true,outreach:true,interim:true,waggle:true,scope:'all',departments:[],bills:[]};
 const internPreset=id=>id===LEAD_INTERN_SECTION?LEAD_INTERN_PERMS:INTERN_PERMS;
-function pageAdmin(sub){
+function pageAdmin(){
   if(!isAdmin()) return shell('',`<div class="card"><h2>Admins only</h2></div>`);
   if(!ADMIN){Promise.all([api('users'),api('requests').catch(()=>({requests:[]})),api('invites').catch(()=>({invites:[]}))]).then(([j,r,v])=>{ADMIN=j;ADMIN.requests=r.requests||[];ADMIN.invites=v.invites||[];route(true)}).catch(e=>{ADMIN={error:e.message};route(true)});return shell('admin',`<div class="card"><p>Loading accounts…</p></div>`)}
   if(ADMIN.error) return shell('admin',`<div class="card"><h2>Accounts</h2><p class="desc">${esc(ADMIN.error)}</p></div>`);
   const scopeTxt=p=>p.scope==='all'?'All bills':p.scope==='departments'?esc(p.departments.map(deptName).join(', ')||'No departments'):p.scope==='assigned'?'Assigned to them':`${p.bills.length} chosen bills`;
   const reqs=ADMIN.requests||[];
-  // Admin holds accounts and the office's bill data. Settings for the Hive and Waggle live on their own tabs.
-  const nav=`<nav class="out-nav" aria-label="Admin" style="margin-bottom:14px">${[['','Accounts'],['data','Bill data']].map(([k,l])=>`<a href="#admin${k?'-'+k:''}" class="${(sub||'')===k?'on':''}" ${(sub||'')===k?'aria-current="page"':''}>${l}</a>`).join('')}<span class="small muted" style="margin-left:auto">Hive settings are under <a href="#hive">Hive</a> → Settings; Waggle’s under <a href="#waggle-settings">Waggle</a> → Settings.</span></nav>`;
-  if(sub==='data') return shell('admin',`${nav}
-   ${typeof adminTrackerHTML==='function'?adminTrackerHTML():''}
-   ${typeof adminImportHTML==='function'?adminImportHTML():''}
-   ${typeof adminExtraHTML==='function'?adminExtraHTML():''}`);
-  return shell('admin',`${nav}${reqs.length?`<div class="card" id="reqCard"><h2>Account requests (${reqs.length})</h2><p class="desc">People who asked for an account on the sign-in page. Approve to choose what they can see and change; they can sign in right away with the password they picked.</p>
+  return shell('admin',`${reqs.length?`<div class="card" id="reqCard"><h2>Account requests (${reqs.length})</h2><p class="desc">People who asked for an account on the sign-in page. Approve to choose what they can see and change; they can sign in right away with the password they picked.</p>
    <div class="tablewrap" style="border:0"><table class="users"><thead><tr><th>Name</th><th>Email</th><th>Section</th><th>Username</th><th>Asked</th><th></th></tr></thead><tbody>
    ${reqs.map(r=>`<tr><td><b>${esc(r.first)} ${esc(r.last)}</b></td><td>${esc(r.email)}</td><td>${esc(sectionName(r.section))}</td><td>${esc(r.username)}</td><td class="small">${fmtLong(new Date(r.created_at))}</td>
     <td style="white-space:nowrap"><button class="btn sm primary" data-approve="${esc(r.id)}">Approve…</button> <button class="btn sm danger" data-deny="${esc(r.id)}">Deny</button></td></tr>`).join('')}</tbody></table></div></div>`:''}
@@ -971,7 +981,7 @@ function pageAdmin(sub){
    ${(ADMIN.invites||[]).length?`<div class="invites"><span class="flabel">Invitations waiting to be used</span>${ADMIN.invites.map(v=>`<div class="inv"><span>${ic('mail')}<b>${esc((v.first+' '+v.last).trim())}</b> · ${esc(v.email)}${v.section?' · '+esc(sectionName(v.section)):''} <span class="tiny muted">${v.role==='admin'?'Admin · ':''}sent by ${esc(v.created_by)}, link works until ${fmtMD(new Date(v.expires_at))}</span></span><span style="white-space:nowrap"><button class="btn sm" data-invdraft="${esc(v.token)}">Email again</button> <button class="btn sm danger" data-invrevoke="${esc(v.token)}">Cancel</button></span></div>`).join('')}</div>`:''}
    <div class="tablewrap" style="border:0"><table class="users" style="min-width:760px"><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Can change</th><th>Priority</th><th>Hive</th><th>Bills</th><th></th></tr></thead><tbody>
    ${ADMIN.admins.map(a=>`<tr><td><b>${esc(a)}</b></td><td class="muted">—${(ADMIN.adminPhones||{})[a]?`<div class="sub">${esc(ADMIN.adminPhones[a])}</div>`:''}</td><td>Admin</td><td>Everything</td><td>Visible</td><td>Yes</td><td>All bills</td><td class="small muted" style="white-space:nowrap">Set in Cloudflare <button class="btn sm" data-adminphone="${esc(a)}">Phone</button></td></tr>`).join('')}
-   ${ADMIN.users.map(u=>`<tr style="${u.disabled?'opacity:.55':''}"><td><b>${esc(u.username)}</b>${u.disabled?' <span class="pill muted">Disabled</span>':''}</td><td>${esc(u.name||'—')}<div class="sub">${esc(u.email||'')}${u.section?' · '+esc(sectionName(u.section)):''}${u.phone?' · '+esc(u.phone):' · <span title="No phone number yet">no phone</span>'}</div></td><td>${u.role==='admin'?'Admin':'Member'}</td>
+   ${ADMIN.users.map(u=>`<tr style="${u.disabled?'opacity:.55':''}"><td><b>${esc(u.username)}</b>${u.ms?' <span class="pill ink" title="Signs in with their office Microsoft account; name, email and title come from Microsoft">Microsoft</span>':''}${u.disabled?' <span class="pill muted">Disabled</span>':''}</td><td>${esc(u.name||'—')}<div class="sub">${u.title?esc(u.title)+' · ':''}${esc(u.email||'')}${u.section?' · '+esc(sectionName(u.section)):''}${u.phone?' · '+esc(u.phone):' · <span title="No phone number yet">no phone</span>'}</div></td><td>${u.role==='admin'?'Admin':'Member'}</td>
      <td class="small">${u.role==='admin'?'Everything':u.perms.edit&&u.perms.fields.length?esc(u.perms.fields.map(f=>FIELD_LABEL[f]).join(', ')):'View only'}</td><td>${u.role==='admin'||u.perms.seePriority?'Visible':'Hidden'}</td><td>${u.role==='admin'||u.perms.hive?'Yes':isExecSection(u.section)?'Yes <span class="tiny muted">(Executive)</span>':'No'}</td><td class="small">${u.role==='admin'?'All bills':scopeTxt(u.perms)}</td>
      <td style="white-space:nowrap"><button class="btn sm" data-edituser="${esc(u.username)}">Edit</button> <button class="btn sm" data-useract="${u.disabled?'enable':'disable'}|${esc(u.username)}">${u.disabled?'Enable':'Disable'}</button> <button class="btn sm danger" data-useract="delete|${esc(u.username)}">Delete</button></td></tr>`).join('')}
    </tbody></table></div></div>
@@ -982,7 +992,7 @@ function pageAdmin(sub){
 const sectionName=id=>id==='other'?'Other / not listed':divName(id)||id||'';
 function sectionSelect(cur){return `<select id="uSection" style="width:100%"><option value="">—</option>${CONFIG.departments.map(d=>`<optgroup label="${esc(d.name)}">${CONFIG.divisions.filter(x=>x.dept===d.id).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}<option value="other" ${cur==='other'?'selected':''}>Other / not listed</option></select>`}
 function userForm(u,req,inv){
-  let p=u?(u.role==='admin'?{edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,hive:true,tracker:true,outreach:true,interim:true,waggle:true,scope:'all',departments:[],bills:[]}:u.perms):{edit:true,fields:['position','departments','divisions','designations','note','assignees','agAction'],seePriority:false,seeNotes:true,watch:true,hive:false,interim:false,scope:'all',departments:[],bills:[]};
+  let p=u?(u.role==='admin'?{edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,hive:true,csv:true,tracker:true,outreach:true,interim:true,waggle:true,scope:'all',departments:[],bills:[]}:u.perms):{edit:true,fields:['position','departments','divisions','designations','note','assignees','agAction'],seePriority:false,seeNotes:true,watch:true,hive:false,interim:false,scope:'all',departments:[],bills:[]};
   if(!u&&req&&isInternSection(req.section))p={...internPreset(req.section)};
   if((u&&isLeadershipSection(u.section))||(!u&&req&&isLeadershipSection(req.section)))p={...ALL_PERMS};
   if(req&&req.section&&!isInternSection(req.section)){const dv=divById(req.section);if(dv&&billDepts().some(d=>d.id===dv.dept)){p.scope='departments';p.departments=[dv.dept]}}
@@ -1010,7 +1020,9 @@ function permsHTML(p,u){
     <label class="check"><input type="checkbox" id="pPri" ${p.seePriority?'checked':''}><span>Can see the office priority</span></label>
     <label class="check"><input type="checkbox" id="pNotes" ${p.seeNotes?'checked':''}><span>Can see notes</span></label>
     <label class="check"><input type="checkbox" id="pWatch" ${p.watch?'checked':''}><span>Can change the watch list</span></label>
-    <label class="check"><input type="checkbox" id="pHive" ${p.hive?'checked':''}><span>Can open the Hive (fiscal note dashboard)<span class="tiny muted"> · automatic for the Executive Team; interns see what Admin → Hive for interns allows</span></span></label>
+    <label class="check"><input type="checkbox" id="pHive" ${p.hive?'checked':''}><span>Can open the Hive (fiscal note dashboard)<span class="tiny muted"> · automatic for the Executive Team</span></span></label>
+    <div id="pHivePartsBox" class="perm-sub" ${p.hive?'hidden':''}><span class="tiny muted">Without full Hive access, they can still look at (but not change):</span>${HIVE_PART_LABELS.map(([k,l])=>`<label class="check"><input type="checkbox" data-hp="${k}" ${(p.hivePanels||[]).includes(k)?'checked':''}><span>${l}</span></label>`).join('')}</div>
+    <label class="check"><input type="checkbox" id="pCsv" ${p.csv?'checked':''}><span>Can download the bill list as a spreadsheet (.csv)</span></label>
     <label class="check"><input type="checkbox" id="pOutreach" ${p.outreach?'checked':''}><span>Can use Outreach (meetings with legislators, asks, testimony, amendments, draft review)</span></label>
     <label class="check"><input type="checkbox" id="pInterim" ${(p.interim===undefined?p.outreach:p.interim)?'checked':''}><span>Can use Interim (wish list, rumor bills, interim study items)</span></label>
     <label class="check"><input type="checkbox" id="pTracker" ${p.tracker?'checked':''}><span>Can see the shared bill tracker workbook (link and preview on the Updates page)</span></label>
@@ -1028,8 +1040,9 @@ function openUserDlg(u,req,inv){
   const sync=()=>{$('permBox').style.display=document.querySelector('input[name=uRole]:checked').value==='admin'?'none':''};sync();
   dlg.querySelectorAll('input[name=uRole]').forEach(r=>r.onchange=sync);
   // Choosing Executive → Intern as the section sets the intern permissions (the admin can still change them).
-  const applyPerms=q=>{$('pEdit').checked=q.edit;dlg.querySelectorAll('[data-pf]').forEach(x=>x.checked=q.fields.includes(x.dataset.pf));$('pPri').checked=q.seePriority;$('pNotes').checked=q.seeNotes;$('pWatch').checked=q.watch;$('pHive').checked=q.hive;$('pOutreach').checked=q.outreach;$('pInterim').checked=q.interim;$('pTracker').checked=q.tracker;if($('pWaggle'))$('pWaggle').checked=!!q.waggle;const r=dlg.querySelector(`input[name=pScope][value=${q.scope}]`);if(r)r.checked=true};
+  const applyPerms=q=>{$('pEdit').checked=q.edit;dlg.querySelectorAll('[data-pf]').forEach(x=>x.checked=q.fields.includes(x.dataset.pf));$('pPri').checked=q.seePriority;$('pNotes').checked=q.seeNotes;$('pWatch').checked=q.watch;$('pHive').checked=q.hive;if($('pCsv'))$('pCsv').checked=!!q.csv;dlg.querySelectorAll('[data-hp]').forEach(x=>x.checked=(q.hivePanels||[]).includes(x.dataset.hp));if($('pHivePartsBox'))$('pHivePartsBox').hidden=!!q.hive;$('pOutreach').checked=q.outreach;$('pInterim').checked=q.interim;$('pTracker').checked=q.tracker;if($('pWaggle'))$('pWaggle').checked=!!q.waggle;const r=dlg.querySelector(`input[name=pScope][value=${q.scope}]`);if(r)r.checked=true};
   if($('uSection'))$('uSection').addEventListener('change',e=>{if(isLeadershipSection(e.target.value)){applyPerms(ALL_PERMS);toast(`${sectionName(e.target.value)}: access to everything, including Outreach.`)}});
+  if($('pHive'))$('pHive').addEventListener('change',e=>{$('pHivePartsBox').hidden=e.target.checked});
   if($('uSection'))$('uSection').addEventListener('change',e=>{if(isExecSection(e.target.value)&&$('pHive')&&!$('pHive').checked){$('pHive').checked=true;toast('The Executive Team gets the Hive automatically.')}});
   if($('uSection'))$('uSection').addEventListener('change',e=>{const yes=isInternSection(e.target.value);$('internNote').hidden=!yes;if(yes){applyPerms(internPreset(e.target.value));const m=dlg.querySelector('input[name=uRole][value=member]');if(m){m.checked=true;sync()}toast(e.target.value===LEAD_INTERN_SECTION?'Lead Intern permissions applied (intern access plus Waggle).':'Intern permissions applied. Change anything you need.')}});
   if($('genPw'))$('genPw').onclick=()=>{const a='abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';$('uPw').value=[...crypto.getRandomValues(new Uint8Array(14))].map(x=>a[x%a.length]).join('')};
@@ -1037,12 +1050,12 @@ function openUserDlg(u,req,inv){
   $('userForm').onsubmit=async e=>{e.preventDefault();
     const toKey=s=>{const m=s.trim().toUpperCase().replace(/\./g,'').match(/^([A-Z]{2,4})\s*0*(\d{1,4})$/);return m?`${UI.session}/${m[1]}${m[2].padStart(4,'0')}`:null};
     const keepOther=u&&u.perms?u.perms.bills.filter(k=>!k.startsWith(UI.session+'/')):[];
-    const perms={edit:$('pEdit').checked,fields:[...dlg.querySelectorAll('[data-pf]')].filter(x=>x.checked).map(x=>x.dataset.pf),seePriority:$('pPri').checked,seeNotes:$('pNotes').checked,watch:$('pWatch').checked,hive:$('pHive').checked,tracker:$('pTracker').checked,waggle:!!($('pWaggle')&&$('pWaggle').checked),outreach:$('pOutreach').checked,interim:$('pInterim').checked,
+    const perms={edit:$('pEdit').checked,fields:[...dlg.querySelectorAll('[data-pf]')].filter(x=>x.checked).map(x=>x.dataset.pf),seePriority:$('pPri').checked,seeNotes:$('pNotes').checked,watch:$('pWatch').checked,hive:$('pHive').checked,hivePanels:[...dlg.querySelectorAll('[data-hp]')].filter(x=>x.checked).map(x=>x.dataset.hp),csv:!!($('pCsv')&&$('pCsv').checked),tracker:$('pTracker').checked,waggle:!!($('pWaggle')&&$('pWaggle').checked),outreach:$('pOutreach').checked,interim:$('pInterim').checked,
         scope:document.querySelector('input[name=pScope]:checked').value,departments:[...dlg.querySelectorAll('[data-pd]')].filter(x=>x.checked).map(x=>x.dataset.pd),bills:[...keepOther,...$('pBills').value.split(/[,;\n]+/).map(toKey).filter(Boolean)]};
     if(inv){const b={first:$('iFirst').value.trim(),last:$('iLast').value.trim(),email:$('uEmail').value.trim(),section:$('uSection').value,role:document.querySelector('input[name=uRole]:checked').value,perms};
       try{const j=await api('invites',b);dlg.close();ADMIN=null;route(true);setTimeout(()=>inviteDraft({...b,token:j.token,expires_at:j.expires}),50)}catch(err){toast(err.message)}return}
     const body={action:req?'approve':'save',id:req?req.id:undefined,username:$('uName').value.trim().toLowerCase(),name:$('uDisp').value.trim(),email:$('uEmail').value.trim(),section:$('uSection').value,password:$('uPw')?$('uPw').value:'',phone:$('uPhone')?$('uPhone').value:undefined,role:document.querySelector('input[name=uRole]:checked').value,
-      perms:{edit:$('pEdit').checked,fields:[...dlg.querySelectorAll('[data-pf]')].filter(x=>x.checked).map(x=>x.dataset.pf),seePriority:$('pPri').checked,seeNotes:$('pNotes').checked,watch:$('pWatch').checked,hive:$('pHive').checked,tracker:$('pTracker').checked,waggle:!!($('pWaggle')&&$('pWaggle').checked),outreach:$('pOutreach').checked,interim:$('pInterim').checked,
+      perms:{edit:$('pEdit').checked,fields:[...dlg.querySelectorAll('[data-pf]')].filter(x=>x.checked).map(x=>x.dataset.pf),seePriority:$('pPri').checked,seeNotes:$('pNotes').checked,watch:$('pWatch').checked,hive:$('pHive').checked,hivePanels:[...dlg.querySelectorAll('[data-hp]')].filter(x=>x.checked).map(x=>x.dataset.hp),csv:!!($('pCsv')&&$('pCsv').checked),tracker:$('pTracker').checked,waggle:!!($('pWaggle')&&$('pWaggle').checked),outreach:$('pOutreach').checked,interim:$('pInterim').checked,
         scope:document.querySelector('input[name=pScope]:checked').value,departments:[...dlg.querySelectorAll('[data-pd]')].filter(x=>x.checked).map(x=>x.dataset.pd),bills:[...keepOther,...$('pBills').value.split(/[,;\n]+/).map(toKey).filter(Boolean)]}};
     try{await api(req?'requests':'users',body);dlg.close();toast(req?`Approved. ${body.name} can sign in as ${body.username}.`:body.password?`Saved. Give ${body.username} their password: ${body.password}`:'Saved');ADMIN=null;route(true)}catch(err){toast(err.message)}};
 }
@@ -1200,7 +1213,7 @@ function route(soft){
   const h=decodeURIComponent(location.hash.slice(1))||'updates'; const parts=h.split('-'); const view=parts[0];
   const y=scrollY; let html;
   if(view==='updates') html=pageUpdates();
-  else if(view==='bills'){if(parts[1]&&showOptions().some(o=>o[0]===parts[1])){Object.assign(FLT,{show:parts[1],find:'',dept:[],div:[],desig:[],pri:[],pos:'',sponsor:'',sug:''});PAGE=1;saveFLT();location.replace('#bills');return}html=pageBills()}
+  else if(view==='bills'){if(parts[1]==='settings'){html=pageBillSettings()}else{if(parts[1]&&showOptions().some(o=>o[0]===parts[1])){Object.assign(FLT,{show:parts[1],find:'',dept:[],div:[],desig:[],pri:[],pos:'',sponsor:'',sug:''});PAGE=1;saveFLT();location.replace('#bills');return}html=pageBills()}}
   else if(view==='hearings'){location.replace('#updates');return}
   else if(view==='legislators'){const id=parts.slice(1).join('-');if(!id){location.replace('#learn-members');return}html=pageLearn('members',typeof legProfile==='function'?legProfile(id):'')}
   else if(view==='budget') html=pageBudget();
@@ -1208,7 +1221,7 @@ function route(soft){
   else if(view==='about') html=pageAbout();
   else if(view==='watchlist'){WATCHOPEN=true;location.replace('#bills');return}
   else if(view==='account') html=pageAccount();
-  else if(view==='admin') html=pageAdmin(parts.slice(1).join('-'));
+  else if(view==='admin') html=pageAdmin();
   else if(view==='email') html=pageEmail(parts.slice(1).join('-'));
   else if(view==='hive') html=pageHive(parts.slice(1).join('-'));
   else if(view==='waggle') html=typeof pageWaggle==='function'?pageWaggle(parts.slice(1).join('-')):shell('',`<div class="card"><h2>Not found</h2></div>`);
@@ -1238,8 +1251,8 @@ function bind(){
   const ff=$('fFind'); if(ff){ff.onchange=()=>{FLT.find=ff.value;PAGE=1;saveFLT();route()};ff.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ff.blur()}}}
   on('clearSp','onclick',()=>{FLT.sponsor='';saveFLT();route()});
   on('clearSug','onclick',()=>{FLT.sug='';saveFLT();route()});
-  on('csvBtn','onclick',()=>{if(isAdmin())downloadCSV(filteredBills(),TRACKER_FILE+'.csv')});
-  on('csvAll','onclick',()=>{if(isAdmin())downloadCSV(ME?allRows(UI.session).filter(onOffice).sort(SORTS.num):allRows(UI.session).sort(SORTS.num),TRACKER_FILE+'.csv')});
+  on('csvBtn','onclick',()=>{if(canCsv())downloadCSV(filteredBills(),trackerFile()+'.csv')});
+  on('csvAll','onclick',()=>{if(canCsv())downloadCSV(ME?allRows(UI.session).filter(onOffice).sort(SORTS.num):allRows(UI.session).sort(SORTS.num),trackerFile()+'.csv')});
   app.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{const c=btn.dataset.sort;FLT.sort=FLT.sort.col===c?{col:c,dir:-FLT.sort.dir}:{col:c,dir:1};saveFLT();route(true)});
   app.querySelectorAll('[data-page]').forEach(btn=>btn.onclick=()=>{PAGE+=+btn.dataset.page;route();scrollTo(0,0)});
   // drag a column heading to move it
