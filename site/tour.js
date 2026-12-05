@@ -14,7 +14,7 @@ const TOUR=[
   {hash:'learn-members',sel:'#legRank',title:'Members and their bills',text:'On the Learn tab: every legislator, ranked by how many bills they’re sponsoring. Open a profile for a photo, committees, and how each member’s votes line up with the positions you track.'},
   {hash:'budget',sel:'.budtabs',title:'Budget',text:'Tabs for the big picture, any appropriations committee’s budget and fiscal notes, legislators’ and the office’s requests, and what’s said in appropriations meetings.'},
   {hash:'bills',sel:'#watchToggle',need:'me',title:'Watch list',text:'Open the watch list from the Bills page: words and Utah Code chapters the office cares about. Every bill’s full text is checked against them, and substitutes that touch them raise an alert.'},
-  {hash:'fiscal',sel:'main .card',need:'fiscal',title:'Fiscal Hive',text:'Route new bills and substitutes to the right division in a few clicks. Divisions answer by email, and their estimates come back here.'},
+  {hash:'hive',sel:'main .card',need:'hive',title:'Hive',text:'Route new bills and substitutes to the right division in a few clicks. Divisions answer by email, and their estimates come back here.'},
   {hash:'postsession',sel:'main .card',need:'wrap',title:'Session wrap-up',text:'The end-of-session scorecard, governor watch, implementation tracker, and your personal season recap.'},
   {hash:'learn',sel:'main .card',title:'Learn the Legislature',text:'Games and visual guides for new staff and interns: match faces to names, guess who said it, and walk through how a bill becomes law.'},
   {hash:'admin',sel:'main .card',need:'admin',title:'Admin',text:'Approve account requests, choose what each person can see and change, and upload association positions and budget documents.'},
@@ -22,7 +22,7 @@ const TOUR=[
   {hash:'updates',sel:'#helpBtn',title:'That’s the tour',text:'Help is here whenever you need it, including this tour. Enjoy the session!'},
 ];
 let TS=null;
-function tourSteps(){return TOUR.filter(s=>!s.need||(s.need==='me'&&ME)||(s.need==='admin'&&isAdmin())||(s.need==='fiscal'&&canFiscal())||(s.need==='wrap'&&ME&&wrapVisible()))}
+function tourSteps(){return TOUR.filter(s=>!s.need||(s.need==='me'&&ME)||(s.need==='admin'&&isAdmin())||(s.need==='hive'&&canHive())||(s.need==='wrap'&&ME&&wrapVisible()))}
 function startTour(){endTour(true);TS={i:0,steps:tourSteps()};const spot=document.createElement('div');spot.className='tour-spot';const pop=document.createElement('div');pop.className='tour-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-modal','true');pop.setAttribute('aria-labelledby','tourTitle');document.body.append(spot,pop);TS.spot=spot;TS.pop=pop;TS.timer=setInterval(placeTour,400);tourStep()}
 function endTour(silent){if(!TS)return;clearInterval(TS.timer);TS.spot.remove();TS.pop.remove();TS=null;if(!silent){lsSet('docket-tour-done',1);if(ME)api('prefs',{tourDone:true}).catch(()=>{})}}
 function tourTarget(){const s=TS.steps[TS.i];return s&&document.querySelector(s.sel)}
@@ -86,7 +86,7 @@ function pageFeatures(){
       ['scale','What the AG office will have to do','The office’s notes plus every place the bill text gives the Attorney General a role.','#bills',1]]],
     ['Money','dollar',[
       ['chart','Budget','The state budget by appropriations committee, with each committee’s fiscal notes and requests.','#budget'],
-      ['hive','Fiscal Hive','Send new bills to the right divisions for cost estimates; answers come back by email.','#fiscal','fiscal']]],
+      ['hive','Hive','Send new bills to the right divisions to check their impact; answers come back by email.','#hive','hive']]],
     ['People and learning','users',[
       ['users','Members and their bills','Every legislator ranked by how many bills they’re sponsoring; open anyone for a full profile.','#learn-members'],
       ['book','Learn the Legislature','Face match, Red or blue?, Who said it?, Capitol quirks, vocabulary, and how a bill becomes law.','#learn'],
@@ -95,7 +95,7 @@ function pageFeatures(){
       ['wrap','Session wrap-up','A scorecard for every position the office took, governor watch, and an implementation tracker.','#postsession',1],
       ['file','Prep packets','A one-page brief for any bill, ready to print.','#bills',1]]],
   ];
-  const ok=x=>x[4]==='fiscal'?canFiscal():x[4]?!!ME:true;
+  const ok=x=>x[4]==='hive'?canHive():x[4]?!!ME:true;
   return shell('',`<a class="card welcome-card" href="/welcome"><div class="wc-mini" aria-hidden="true"><div class="wc-prog"><i class="d"></i><i class="d"></i><i class="h"></i><i></i><i></i></div><div class="wc-chips"><i style="--c:#2f6f3a"></i><i style="--c:#9a6b00"></i><i style="--c:#78081c"></i></div></div><div><h2>${ic('home','h')}The Deseret Docket overview</h2><p class="desc">The page people see before they sign in: what the site does, with pictures of each part. Good for showing a new coworker or your boss.</p><span class="btn primary sm">Open the overview →</span></div></a>
    <div class="card"><h2>What Deseret Docket does</h2><p class="desc">Everything the site can do, and where to find it. ${ME?'':'Some tools need you to sign in.'} <button type="button" class="linkbtn" id="featTour">Take the tour</button> for a quick walk-through.</p></div>
    ${F.map(([g,gi,list])=>`<div class="card"><h2>${ic(gi,'h')}${esc(g)}</h2><div class="feats">${list.map(x=>`<a class="feat ${ok(x)?'':'locked'}" href="${ok(x)?x[3]:'/login'}"><span class="fi">${ic(x[0])}</span><span><b>${esc(x[1])}</b><span>${esc(x[2])}</span>${ok(x)?'':'<span class="tiny muted">Sign in to use this</span>'}</span></a>`).join('')}</div></div>`).join('')}`);
@@ -110,7 +110,7 @@ function pageAbout(){
   const sec=[
     ['users','Only people the office approves','Every account is approved or invited by an admin, who chooses what each person can see and change. Guests see public bill information only, and nothing a guest changes is saved.'],
     ['gear','Passwords are never stored','Passwords are scrambled with PBKDF2 (100,000 rounds) before they’re saved, so nobody, including admins, can read them. Sign-ins use signed, secure cookies that expire.'],
-    ['building','Office information stays in the site’s database','Positions, notes, assignments, and Fiscal Hive answers live in the site’s own Cloudflare database. They aren’t sold, shared, or sent to outside services.'],
+    ['building','Office information stays in the site’s database','Positions, notes, assignments, and Hive answers live in the site’s own Cloudflare database. They aren’t sold, shared, or sent to outside services.'],
     ['spark','No AI reads the office’s data','The site doesn’t send office information to any AI service. The “Ask Claude” buttons only open claude.ai in your browser with a bill’s public title and summary, and only when you click them.'],
     ['file','Public information comes from public sources','Bill data comes from the Utah Legislature’s website and API, news from Utah newspapers’ public feeds, and the budget from the Legislature’s budget data.'],
     ['mail','Emails never include office positions','Alert emails link to the public bill pages and leave out the office’s positions and notes.'],

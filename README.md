@@ -13,7 +13,7 @@ Live site: https://deseret-docket.pages.dev (Cloudflare Pages, connected to this
   admin approves them and picks their permissions.
 - **Guests** ("Browse as a guest") see public information only: bills, bill files, hearings, legislators,
   the budget, transcripts, Daily Updates and Learn. No office positions, notes, assignments, committee
-  positions, Fiscal Hive, watch list or email alerts. Nothing a guest changes is saved.
+  positions, Hive, watch list or email alerts. Nothing a guest changes is saved.
 - **Admins** are the logins in the `DOCKET_USERS` secret. They see and change everything and manage the
   other accounts on the **Admin** tab.
 - **Invitations:** on the Admin tab, **Invite someone** sets a person's permissions first and opens an email draft
@@ -21,16 +21,25 @@ Live site: https://deseret-docket.pages.dev (Cloudflare Pages, connected to this
   password and are signed in right away, with no approval step.
 - **Members** are accounts an admin makes on the Admin tab. For each one the admin picks what they can
   change, whether they see the office priority and notes, and which bills they see (all, certain
-  departments, only bills assigned to them, or a list), and whether they can open the **Fiscal Hive**.
+  departments, only bills assigned to them, or a list), and whether they can open the **Hive**.
   New accounts can't see priorities.
+
+## Where the settings live
+
+- **Admin → Accounts:** account requests, accounts and permissions, invitations, extra names for "Assigned to".
+- **Admin → Bill data:** the shared bill tracker workbook, importing the office's Excel tracker, association positions,
+  the office budget request, and the Session wrap-up switch.
+- **Hive → Settings:** who gets each division's requests (with directors), custom divisions, the Appropriations
+  threshold, the Outbox, and (admins) what interns can see, Finance's FTE rates and the FiNS email intake.
+- **Waggle → Settings:** who gets the interns' reports, floor time and rooms, and (admins) the Legislature's intern list.
 
 ## What's in this repository
 
 - `site/index.html`, `site/app.js`, `site/style.css` – the website. Each newer feature has its own file:
-  `fiscal.js` (Fiscal Hive), `fhadmin.js` (the Bills page's office fiscal note column and the Admin tab's Fiscal Hive cards: intern access, Finance's rates, FiNS email intake, bill tracker import), `office.js` (association-position and budget uploads), `intel.js` (floor watch,
+  `hive.js` (Hive), `hiveadmin.js` (the Bills page's office fiscal note column and the Admin tab's Hive cards: intern access, Finance's rates, FiNS email intake, bill tracker import), `office.js` (association-position and budget uploads), `intel.js` (floor watch,
   collisions, run-before, media, follow the money), `legis.js` (legislator profiles), `learn.js`
   (Learn the Legislature: games, Capitol quirks, the sponsor ranking under “Members and their bills”, a
-  leaderboard stored in the `lgboard` setting, and “Who said it?” quotes people add, stored in `wsquotes`), `wrap.js` (session wrap-up and prep packets), `tour.js` (tour and Help menu), `map.js` (Learn → District map game and the reference map), `guides.js` (Learn → How a bill becomes law, including the budget), `agguide.js` (Learn → the AG's Office, explained, including the org chart's photo-and-bio cards, stored in the `agpeople` setting), `aggame.js` (Learn → AG Office Showdown, a timed quiz on the office), `tracker.js` (the shared Excel bill tracker card and its Admin settings), `hearshare.js` (the Share button on hearing tiles), `outreach.js` (the Outreach tab), `review.js` (Outreach → Draft review), `activity.js` (the activity log, Outreach → Legislators and Quick log), `interim.js` (the Interim tab and rumor bills), `meetgame.js` (Learn → Meet the Legislature and the Birthday hunt), `beeline.js` (Waggle: the lead intern's daily intern assignments and the interns' reports), `tables.js` (frozen columns and the top scroll bar on wide tables), `changes.js` (Help → About: what's new and usage stats), `staff.js` (staff hover cards and contact lists), `internguide.js` (the Legislative Intern Guide), `hover.js` (hover cards for committees, divisions and legislators, and pie-slice labels), `demo.js` (walk-through demos of Fiscal Hive, the email alerts and Draft review with Outlook connected)
+  leaderboard stored in the `lgboard` setting, and “Who said it?” quotes people add, stored in `wsquotes`), `wrap.js` (session wrap-up and prep packets), `tour.js` (tour and Help menu), `map.js` (Learn → District map game and the reference map), `guides.js` (Learn → How a bill becomes law, including the budget), `agguide.js` (Learn → the AG's Office, explained, including the org chart's photo-and-bio cards, stored in the `agpeople` setting), `aggame.js` (Learn → AG Office Showdown, a timed quiz on the office), `tracker.js` (the shared Excel bill tracker card and its Admin settings), `hearshare.js` (the Share button on hearing tiles), `outreach.js` (the Outreach tab), `review.js` (Outreach → Draft review), `activity.js` (the activity log, Outreach → Legislators and Quick log), `interim.js` (the Interim tab and rumor bills), `meetgame.js` (Learn → Meet the Legislature and the Birthday hunt), `waggle.js` (Waggle: the lead intern's daily intern assignments and the interns' reports), `tables.js` (frozen columns and the top scroll bar on wide tables), `changes.js` (Help → About: what's new and usage stats), `staff.js` (staff hover cards and contact lists), `internguide.js` (the Legislative Intern Guide), `hover.js` (hover cards for committees, divisions and legislators, and pie-slice labels), `demo.js` (walk-through demos of Hive, the email alerts and Draft review with Outlook connected)
 - `site/config.json` – departments, divisions (with the keywords used to suggest a division),
   designations and priorities. Edit and commit to change the lists.
 - `site/data/` – bill, budget and legislator data; rewritten by the weekday update, don't edit by hand
@@ -38,10 +47,10 @@ Live site: https://deseret-docket.pages.dev (Cloudflare Pages, connected to this
 - `functions/_middleware.js` – sign-in; lets guests through and tells the API who is signed in
 - `functions/api/[[route]].js` – office information, accounts, the watch list and email sign-ups,
   stored in the Cloudflare D1 database bound to the Pages project as `DB`
-- `functions/respond/` – the no-sign-in pages division staff open from Fiscal Hive emails (the FiNS-style impact form, FTEs, confirm page)
+- `functions/respond/` – the no-sign-in pages division staff open from Hive emails (the FiNS-style impact form, FTEs, confirm page)
 - `docs/IT-HANDOFF.md` (and `.docx`) – everything IT needs to set up
 - `functions/review/` – the no-sign-in pages divisions open from Draft review emails
-- `lib/` – shared sign-in code, Microsoft Graph for Outlook email (`graph.js`), the FiNS email intake (`fins.js`), the activity log (`activity.js`), the landing page, Fiscal Hive email logic, Outreach storage and follow-up reminders (`outreach.js`), Draft review emails and reminders (`review.js`) and the honeybee logo
+- `lib/` – shared sign-in code, Microsoft Graph for Outlook email (`graph.js`), the FiNS email intake (`fins.js`), the activity log (`activity.js`), the landing page, Hive email logic, Outreach storage and follow-up reminders (`outreach.js`), Draft review emails and reminders (`review.js`) and the honeybee logo
 - `intel_update.py` – newspaper mentions and sentiment, plus `data/ag.json` (the AG's office in the news, its press releases and AG Brown's op-eds); runs after each data update
 - `media_avail.py` – transcribes and summarizes House/Senate media availabilities (`.github/workflows/media.yml`)
 - `update_docket.py` – downloads bills, bill files, fiscal notes, text changes, transcripts, COBI budget
@@ -87,38 +96,38 @@ scheduled jobs, backups) is in **`docs/IT-HANDOFF.md`** (also `docs/IT-HANDOFF.d
 The Session wrap-up tab turns on by itself in the last week of a session; an admin can switch it on early
 on the Admin page.
 
-## Fiscal Hive in short
+## Hive in short
 
-1. An admin turns on **Can open the Fiscal Hive** for the point of contact (Admin → Edit).
-2. Under Fiscal Hive → **Settings**, add who gets requests for each division (or let it fall back to
+1. An admin turns on **Can open the Hive** for the point of contact (Admin → Edit).
+2. Under Hive → **Settings**, add who gets requests for each division (or let it fall back to
    approved accounts in that section) and set the Appropriations threshold (default $20,000).
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press
    Enter. Everything queued in one sitting goes out as one email per division when the POC leaves the
    dashboard, signs out, presses **Send now**, or after 10 idle minutes.
-4. Divisions answer from the email: **No impact**, **Probable fiscal impact** (amount + what it covers) or
+4. Divisions answer from the email: **No impact**, **Probable impact** (amount + what it covers) or
    **Wrong section** (who should get it). Unanswered requests get a reminder after 24 hours; the bell
    sends one right away.
-   The **Probable fiscal impact** page asks the same questions as FiNS (Any Impact; regulatory burden with a Burden
+   The **Probable impact** page asks the same questions as FiNS (Any Impact; regulatory burden with a Burden
    Estimate and an Impact Explanation of up to 8,000 characters; State Revenue and State Expenditure for the Attorney
    General, which must match before it can be sent), plus the office's FTE questions (position, and where the employee
    will work), with answers suggested from the bill. A confirm page comes before anything is saved. FTEs email
-   **Finance** (the Finance section) and show an estimate from Finance's FY rates (Admin → Finance's FTE rates).
+   **Finance** (the Finance section) and show an estimate from Finance's FY rates (Hive → Settings → Finance's FTE rates).
    Each division's first email attaches the bill PDF and links to the bill on le.utah.gov.
 5. Unanswered requests get a reminder every 24 hours, up to 7. **Remind** on a card sends one now and asks whether it
    replaces the next automatic one or goes in addition. Each division's **director** (Settings → Who gets requests) is
    copied on every email about that division.
-6. **Who opens it:** admins, accounts with "Can open the Fiscal Hive", and every Executive section except Intern and Lead
-   Intern (automatic, in `lib/auth.js`). Interns see only the panels turned on under **Admin → Fiscal Hive for interns**,
+6. **Who opens it:** admins, accounts with "Can open the Hive", and every Executive section except Intern and Lead
+   Intern (automatic, in `lib/auth.js`). Interns see only the panels turned on under **Hive → Settings → Hive for interns**,
    and can't change anything.
 7. **Bills page:** the **Office fiscal note** column shows ✗ (not answered), ✓ (answered) or ○ (no request needed);
-   hover or tap it for the whole story. `GET /api/fn/summary`.
+   hover or tap it for the whole story. `GET /api/hive/summary`.
 8. Until Outlook (`MAIL_MAILBOX` + `MS_*`) or Resend is set up, emails are saved to the **Outbox** instead of sent.
 
 ### FiNS email intake (experiment)
 
-Admin → **FiNS email intake**. When the office's FiNS notifications go to the `FINS_MAILBOX` shared mailbox, the
+Hive → Settings → **FiNS email intake** (admins). When the office's FiNS notifications go to the `FINS_MAILBOX` shared mailbox, the
 15-minute email job reads new mail there (`lib/fins.js`). Each "FiNS | FN: … Unnumbered Fiscal Note is Now Public"
-email becomes a Fiscal Hive card right away (marked **From FiNS email**), before the next Legislature data update;
+email becomes a Hive card right away (marked **From FiNS email**), before the next Legislature data update;
 every other email is logged and skipped. Turn it on, check now, or paste an email to test on the Admin tab.
 
 ## Session data
@@ -126,7 +135,7 @@ every other email is logged and skipped. Turn it on, check now, or paste an emai
 The site shows the 2027 General Session (`DEFAULT_SESSION` in `site/app.js`). Signed-in people can switch to 2026 under
 **Account → Session data** (saved to their account); guests always see 2027.
 
-## Admin → Import bill tracker
+## Admin → Bill data → Import bill tracker
 
 Upload the office's Excel bill tracker (or a CSV), match its columns to Deseret Docket's fields (bill #, position,
 department, division, assigned to, notes, AG office action, priority, each association's position), check the preview
@@ -140,7 +149,7 @@ Deployments → pick an earlier deployment → **Rollback to this deployment**.
 
 ## The shared bill tracker workbook
 
-- **Admin → Bill tracker workbook:** paste the workbook's Share link, the name people see, the sheet Deseret Docket fills in
+- **Admin → Bill data → Bill tracker workbook:** paste the workbook's Share link, the name people see, the sheet Deseret Docket fills in
   (default “Deseret Docket”; no other sheet is touched), which bills (the office list or every bill) and the session.
 - **Who sees it:** admins always; anyone else only with Admin → Edit → **Can see the shared bill tracker workbook**. They get a
   card on the Updates page with the link, the last sync and a preview.
@@ -151,17 +160,17 @@ Deployments → pick an earlier deployment → **Rollback to this deployment**.
 ## Departments that aren't bill designations
 
 A department with `"designate": false` in `site/config.json` (today: **Executive**, with a single
-Executive division) is used for accounts, Fiscal Hive routing, the implementation tracker and the org
-chart, but is never offered as a bill's department or division. Fiscal Hive → Settings → **Custom divisions** adds routing-only
-units (a name and Send/CC emails) stored in the `fn_customdivs` setting.
+Executive division) is used for accounts, Hive routing, the implementation tracker and the org
+chart, but is never offered as a bill's department or division. Hive → Settings → **Custom divisions** adds routing-only
+units (a name and Send/CC emails) stored in the `hive_customdivs` setting.
 
 ## Waggle (interns)
 
-Waggle was called Beeline until December 2026; the code, tables and permission keys still say `beeline`, and old
-`#beeline` links redirect. Its logo is in `site/brand/` (`waggle.svg`, `waggle-mono.svg`, `waggle-16.svg`).
+Waggle was called Beeline, and the Hive was called the Fiscal Hive. Older databases are renamed the first time the new code
+runs (`renameOld` in `lib/hive.js`). Waggle's logo is in `site/brand/` (`waggle.svg`, `waggle-mono.svg`, `waggle-16.svg`).
 
 
-The lead intern's desk, and each intern's assignments and reports. Server code in `lib/beeline.js`; tables `bee_days` and `bee_reports`; settings key `beeline`.
+The lead intern's desk, and each intern's assignments and reports. Server code in `lib/waggle.js`; tables `waggle_days` and `waggle_reports`; settings key `waggle`.
 
 - **Who:** accounts in **Executive → Intern** see their own assignments. **Executive → Lead Intern** starts with the intern permissions plus
   **Runs Waggle** (Admin → Edit), which every admin also has.
@@ -179,14 +188,14 @@ The lead intern's desk, and each intern's assignments and reports. Server code i
   transcript lines about each bill. They fix anything wrong, check off every part, add notes and send it in.
 - **Compile and submit:** Waggle → Reports shows each report as it comes in, who wrote it and what's missing. **Submit report** emails the compilation to
   whoever has the section Chief Deputy Attorney General or Director of External Relations (on by default, with the email on their account; unchecking
-  them stores their username in the `beeline` setting's `skip`) plus anyone else with an account picked under Waggle → Settings (stored in `to`).
+  them stores their username in the `waggle` setting's `skip`) plus anyone else with an account picked under Waggle → Settings (stored in `to`).
 - **Intern guide:** `site/internguide.js`. Interns (Executive → Intern or Lead Intern) and all admins see it on Waggle → Intern guide; interns also get a link at the top of Waggle
   and as a pop-up the first time they sign in (the `guideSeen` pref). Names come from accounts by section; `site/staff.js` makes the hover cards (phone and
   email from Your account → Your profile, photo and bio from the org chart) and holds the office contacts who may not have accounts.
 - **See how Waggle works** (top of the tab) walks through the whole day as a demo, built from a real agenda; nothing is saved or sent.
 - **Media availabilities** live only in Waggle (no longer on Updates). A bill named in a media availability
   gets a **Media avail.** tag and a "Said at media availabilities" section on its page with the line and a link to the video.
-- Until email is connected, assignment and report emails wait in Fiscal Hive → Settings → Outbox.
+- Until email is connected, assignment and report emails wait in Hive → Settings → Outbox.
 
 ## Outreach
 
@@ -196,7 +205,7 @@ The relationship side of the session, for admins and anyone with Admin → Edit 
   divisions** and **Waiting on the drafter**, each with how long it's been there.
   1. **Log a draft** when one comes in from the drafter (LRGC), a sponsor or a stakeholder: the bill or bill file, version, who it's from
      and their email, the legislators to copy, a link to the draft, the point of contact, the divisions and the due dates.
-  2. **Send to divisions** emails each division (its people under Fiscal Hive → Settings → Who gets requests) with **No concerns** and
+  2. **Send to divisions** emails each division (its people under Hive → Settings → Who gets requests) with **No concerns** and
      **Send comments** buttons. They answer without signing in; comments can include suggested language. A division that answered some
      other way can be recorded with **Record answer**.
   3. One reminder goes out by itself on the due date (or two days after the request with no due date); **Remind** sends one any time.
@@ -205,13 +214,13 @@ The relationship side of the session, for admins and anyone with Admin → Edit 
      Outlook or Outlook on the web, send it, then press **Yes, mark it sent back**.
   5. **Log a reply or call** adds to the draft's trail; **New version came in** closes the round and starts the next one with the same
      people and divisions. The bill page (or the bill file's page) shows its draft review too.
-  Until email is connected, the division emails wait in Fiscal Hive → Settings → Outbox. **See it with email connected** walks through how
+  Until email is connected, the division emails wait in Hive → Settings → Outbox. **See it with email connected** walks through how
   it works once Outlook is hooked up (spotting drafts in the POC's inbox, sending from their own mailbox in the drafter's thread, and
   logging replies automatically), which would need Microsoft Graph Mail.Send and Mail.Read permissions on the mailboxes of the people who use it.
 - **Meetings:** who the office met with (legislators, staff, stakeholders), who from the office went, bills discussed, notes and a follow-up date.
 - **Asks:** what the office asked each legislator for, what they said or committed to, status, owner and follow-up date.
 - **Testimony:** pick a bill and get a two-minute draft built from the office position, what the bill does, the divisions it touches,
-  the fiscal note and Fiscal Hive estimates, earlier versions and association positions. Edit, rehearse against a timer, save, copy or print.
+  the fiscal note and Hive estimates, earlier versions and association positions. Edit, rehearse against a timer, save, copy or print.
 - **Amendments:** language requests tied to the bill's page and lines, with status and owner.
 - **Interim:** study items for each interim committee, with the division affected and who's preparing.
 - **Overview:** the walk-through, the wish list, what's due this week, committee meetings in the next two weeks that need testimony, recent meetings, and sponsors of
@@ -279,7 +288,7 @@ interns and who-goes-where table, the Reports status table, and next to the inte
 
 The Executive section holds the Executive Team's titles: Chief Deputy Attorney General, Solicitor General, Civil Deputy Attorney General,
 Public Protection Deputy Attorney General, Criminal Deputy Attorney General, Administrator and Director of External Relations (plus
-Intern and Lead Intern). Everyone in Executive except Intern and Lead Intern gets the Fiscal Hive automatically.
+Intern and Lead Intern). Everyone in Executive except Intern and Lead Intern gets the Hive automatically.
 
 **Executive → Chief Deputy Attorney General** (`ex-cdag`) and **Executive → Director of External Relations** (`ex-der`) get access to everything
 (enforced in `lib/auth.js` → `findUser`, whatever their saved permissions say), including Outreach; no other section gets Outreach automatically.
@@ -288,7 +297,7 @@ Only an admin can put someone in either section. The site names whoever holds th
 ## Interns
 
 The **Intern** section (Executive → Intern in `site/config.json`, id `ex-intern`) starts an account with: can see
-the office priority and notes, can change association positions and notes, no Fiscal Hive, Outreach, Interim, watch
+the office priority and notes, can change association positions and notes, no Hive, Outreach, Interim, watch
 list or shared tracker. It applies when an admin picks Intern as the section while approving, inviting or adding
 someone (and on the server when no permissions are sent). The admin can change anything afterward.
 
@@ -305,14 +314,14 @@ someone (and on the server when no permissions are sent). The admin can change a
 
 Shows what the latest updates did (edit `CHANGES` at the top of `site/changes.js` with each release) and usage
 counts from `GET /api/stats` (accounts, who used the site today, this week and this month from the `seen` table,
-office edits, Fiscal Hive, Outreach, Interim and Learn). Counts only, signed-in accounts only.
+office edits, Hive, Outreach, Interim and Learn). Counts only, signed-in accounts only.
 
 ## Schedules
 
 - Data: weekdays at about 6:40 am, 12:40 pm, 5:25 pm and 7:40 pm Mountain (an hour later during
   daylight saving time). Run it by hand from the Actions tab any time.
 - Email: every 15 minutes; each person's emails go out at the times and on the days they chose.
-  The same job sends idle Fiscal Hive queues, 24-hour reminders and implementation-tracker reminders.
+  The same job sends idle Hive queues, 24-hour reminders and implementation-tracker reminders.
   GitHub's timer can run a few minutes late.
 - Media availabilities: every 30 minutes, 10 am–6 pm on weekdays, January–March (or run it by hand with a link).
 - Session dates and deadlines (the sine die bar) live in `site/config.json` under `sessions`; add each new

@@ -111,7 +111,7 @@ function brFromRows(rows){
 function budgetReqHTML(){
   if(BREQ===null||BREQ===undefined){if(ME)loadBREQ();return ''}
   const it=(BREQ.items||[]).filter(x=>x.req>0||x.got>0);
-  if(!it.length) return ME&&isAdmin()?`<div class="card"><h2>What we asked for vs. what we’re getting</h2><p class="desc">Upload the office’s budget request on the <a href="#admin">Admin</a> page to compare it with what’s being funded.</p></div>`:'';
+  if(!it.length) return ME&&isAdmin()?`<div class="card"><h2>What we asked for vs. what we’re getting</h2><p class="desc">Upload the office’s budget request on the <a href="#admin-data">Admin → Bill data</a> page to compare it with what’s being funded.</p></div>`:'';
   const pal=it.map((x,i)=>PAL[i%PAL.length]);
   const req=it.map((x,i)=>({l:x.cat,v:x.req,c:pal[i]})), got=it.map((x,i)=>({l:x.cat,v:x.got||0,c:pal[i]}));
   const tr=it.reduce((s,x)=>s+x.req,0), tg=it.reduce((s,x)=>s+(x.got||0),0), anyGot=it.some(x=>x.got!=null);

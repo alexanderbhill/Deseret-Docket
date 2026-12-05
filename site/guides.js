@@ -58,7 +58,7 @@ function guideProcess(){
    <div class="cal-strip">${[['May–Dec','Interim: studies, audits, bill requests',1.7],['Late Jan','Session opens',.5],['45 days','Committees and floor votes',2],['Early Mar','Sine die',.5],['+20 days','Governor acts',.7],['Early May','Most laws take effect',.7]].map(([w,t,f])=>`<div style="flex:${f}"><b>${w}</b><span>${t}</span></div>`).join('')}</div></div>
 
   <div class="card guide" id="g-fn"><h2>4. Fiscal notes: what a bill costs</h2>
-   <div class="flowline">${[['📝','Bill drafted'],['💵','Fiscal analyst assigned'],['🏢','Agencies estimate the cost (the AG’s office answers through Fiscal Hive)'],['📄','Fiscal note posted with the bill'],['🏦','If it costs money, it needs funding in the budget']].map(([i,t])=>`<div><span class="ico">${i}</span><span>${esc(t)}</span></div>`).join('<span class="arr" aria-hidden="true">→</span>')}</div>
+   <div class="flowline">${[['📝','Bill drafted'],['💵','Fiscal analyst assigned'],['🏢','Agencies estimate the cost (the AG’s office answers through Hive)'],['📄','Fiscal note posted with the bill'],['🏦','If it costs money, it needs funding in the budget']].map(([i,t])=>`<div><span class="ico">${i}</span><span>${esc(t)}</span></div>`).join('<span class="arr" aria-hidden="true">→</span>')}</div>
    <p class="small" style="margin-top:12px">A bill that costs money usually can’t pass until the Executive Appropriations Committee sets money aside for it near the end of the session. Unfunded bills often stall on the calendar and die at sine die, even after passing committee. A new substitute gets a new fiscal note, because changes can change the cost.</p></div>
 
   ${budgetGuide()}

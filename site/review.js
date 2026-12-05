@@ -5,7 +5,7 @@
      Waiting on divisions  a division hasn't answered yet
      Waiting on the drafter  the feedback went back; "New version came in" starts the next round
    Divisions answer from a private link in their email (functions/review/[[path]].js). Until email is connected,
-   those emails wait in Fiscal Hive → Settings → Outbox. Stored as Outreach items of kind "review" (lib/review.js). */
+   those emails wait in Hive → Settings → Outbox. Stored as Outreach items of kind "review" (lib/review.js). */
 'use strict';
 const REV_TURN={us:'Waiting on us',team:'Waiting on divisions',drafter:'Waiting on the drafter',closed:'Closed'};
 const REV_ROLE={drafter:'Drafter (LRGC)',sponsor:'Sponsor',stakeholder:'Stakeholder',office:'Our own language'};
@@ -69,7 +69,7 @@ function revBillBox(b){
 // ---------- actions
 async function revStep(action,id,extra){
   try{const j=await api('outreach',{action:'review-'+action,id,...(extra||{})});OUT=j.items;const i=j.info||{};
-    if(action==='send'){const parts=[];if(i.sent)parts.push(`Emailed ${plural(i.sent,'division')}`);if(i.outbox)parts.push(`${plural(i.outbox,'request')} saved to the Outbox (email isn’t connected yet)`);if(i.none&&i.none.length)parts.push(`No one to send to for ${i.none.join(', ')}: add people under Fiscal Hive → Settings`);toast(parts.join('. ')||'Sent')}
+    if(action==='send'){const parts=[];if(i.sent)parts.push(`Emailed ${plural(i.sent,'division')}`);if(i.outbox)parts.push(`${plural(i.outbox,'request')} saved to the Outbox (email isn’t connected yet)`);if(i.none&&i.none.length)parts.push(`No one to send to for ${i.none.join(', ')}: add people under Hive → Settings`);toast(parts.join('. ')||'Sent')}
     else if(action==='remind')toast(i.reminded?`Reminder sent to ${plural(i.reminded,'division')}`:'Reminder recorded (no addresses to send to)');
     else toast({answer:'Answer recorded',sent:'Marked as sent back',unsend:'Marked not sent yet',log:'Added to the trail',close:'Saved',next:'Next version started'}[action]||'Saved');
     route(true);const dlg=$('revDlg');if(dlg&&dlg.open)revOpen(i.next||id);return j}catch(e){toast(e.message)}

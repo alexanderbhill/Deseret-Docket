@@ -1,8 +1,8 @@
-/* Fiscal Hive: the fiscal note request dashboard.
+/* Hive: the fiscal note request dashboard.
    New bills and every new substitute show up as cards. The point of contact (POC) confirms which
    division should weigh in; everything routed in one sitting is emailed together, one email per
    division, when they leave the dashboard, sign out, press Send now, or after 10 idle minutes.
-   Divisions answer from the email (No impact / Probable fiscal impact / Wrong section) and the answers
+   Divisions answer from the email (No impact / Probable impact / Wrong section) and the answers
    come back here. */
 'use strict';
 let FH=null, FHVIEW='inbox', FHI=0, FHFILTER='all', FHSEL=null, AIDATA={};
@@ -10,7 +10,7 @@ const FH_IDLE_MS=10*60e3;
 let fhLastAct=Date.now(), fhPingAt=0;
 
 // ---------- the assessment shown on each card: the AI's when the data update has one, otherwise automatic
-function loadAI(s){if(AIDATA[s]!==undefined)return;AIDATA[s]=null;getJSON(`data/${s}/ai.json`).then(j=>{AIDATA[s]=j||{};if(location.hash.startsWith('#fiscal'))route(true)}).catch(()=>{AIDATA[s]={}})}
+function loadAI(s){if(AIDATA[s]!==undefined)return;AIDATA[s]=null;getJSON(`data/${s}/ai.json`).then(j=>{AIDATA[s]=j||{};if(location.hash.startsWith('#hive'))route(true)}).catch(()=>{AIDATA[s]={}})}
 // Words that point to money: what the bill costs or spends, not new duties for the office.
 const NEED_RE=/\b(appropriat\w*|grant program|restricted account|special revenue fund|expendable (?:special revenue )?fund|general fund|income tax fund|ongoing (?:funding|appropriation)|one-time (?:funding|appropriation)|fee (?:increase|schedule)|new (?:position|fte)s?|full-time equivalent)\b/gi;
 function autoAssess(b){
@@ -85,23 +85,23 @@ const queued=()=>(FH.requests||[]).filter(r=>r.status==='queued'&&r.poc===ME.use
 async function fhLoad(force){
   const S=UI.session;
   if(FH&&FH.session===S&&!force) return;
-  try{const j=await api('fn/state?session='+encodeURIComponent(S));FH={...j,session:S};FH_CUSTOM=(j.customDivs||[]).map(d=>({...d,dept:'custom'}));}catch(e){FH={error:e.message,session:S}}
-  if(location.hash.startsWith('#fiscal'))route(true);
+  try{const j=await api('hive/state?session='+encodeURIComponent(S));FH={...j,session:S};FH_CUSTOM=(j.customDivs||[]).map(d=>({...d,dept:'custom'}));}catch(e){FH={error:e.message,session:S}}
+  if(location.hash.startsWith('#hive'))route(true);
 }
 async function fhAct(path,body,msg){try{const r=await api(path,body);if(msg)toast(msg);await fhLoad(true);return r}catch(e){toast(e.message);return null}}
 
 // ---------- who sees what: "all", or the panels an admin turned on for interns (look, don't touch)
-const fhPanels=()=>FH&&FH.panels?FH.panels:(ME&&ME.fnPanels)||[];
+const fhPanels=()=>FH&&FH.panels?FH.panels:(ME&&ME.hivePanels)||[];
 const fhAll=()=>fhPanels()==='all';
 const fhSee=p=>fhAll()||(Array.isArray(fhPanels())&&fhPanels().includes(p));
 // ---------- page
-function pageFiscal(){
-  if(!canFiscal()) return shell('',`<div class="card" style="max-width:640px"><h2>Fiscal Hive</h2><p class="desc">${ME?'Your account doesn’t have access to the Fiscal Hive. Ask an admin to turn it on.':'Sign in to use the Fiscal Hive.'}</p></div>`);
+function pageHive(){
+  if(!canHive()) return shell('',`<div class="card" style="max-width:640px"><h2>Hive</h2><p class="desc">${ME?'Your account doesn’t have access to the Hive. Ask an admin to turn it on.':'Sign in to use the Hive.'}</p></div>`);
   const S=UI.session;
-  if(!BILLS[S]){loadSession(S).then(()=>route(true));return shell('fiscal','<div class="card"><p>Loading bills…</p></div>')}
+  if(!BILLS[S]){loadSession(S).then(()=>route(true));return shell('hive','<div class="card"><p>Loading bills…</p></div>')}
   loadAI(S);
-  if(!FH||FH.session!==S){fhLoad();return shell('fiscal','<div class="card"><p>Loading the Fiscal Hive…</p></div>')}
-  if(FH.error) return shell('fiscal',`<div class="card"><h2>Fiscal Hive</h2><p class="desc">${esc(FH.error)}</p></div>`);
+  if(!FH||FH.session!==S){fhLoad();return shell('hive','<div class="card"><p>Loading the Hive…</p></div>')}
+  if(FH.error) return shell('hive',`<div class="card"><h2>Hive</h2><p class="desc">${esc(FH.error)}</p></div>`);
   const inbox=inboxList(), q=queued(), cards=FH.cards||[];
   const waiting=cards.filter(c=>c.status==='sent'), attention=cards.filter(c=>c.status==='attention'||reqsOf(c.id).some(r=>r.status==='nocontact')), answered=cards.filter(c=>c.status==='answered');
   const approp=cards.filter(c=>cardTotal(c.id)>FH.threshold);
@@ -116,11 +116,11 @@ function pageFiscal(){
   else if(FHVIEW==='approp') body=fhList(approp,`Bills whose estimated impact adds up to more than ${money(FH.threshold)}. These have to go through the Appropriations committee.`);
   else if(FHVIEW==='board') body=fhBoard();
   else body=fhSettings();
-  return shell('fiscal',`
-   <div class="card fh-head"><div class="fh-title"><div><h2>Fiscal Hive</h2><p class="desc">Route each new bill and substitute to the divisions that should estimate its cost. Divisions answer by email; their answers land here.</p>${fhAll()?'':'<p class="small rev-banner">You can look at the parts of the Fiscal Hive an admin turned on for interns. Only the Executive Team and the point of contact can route or remind.</p>'}${walkBtn('fiscal')}</div>${fhSee('accuracy')?fhAccuracy():''}</div>
-    ${q.length?`<div class="fh-queue" role="status"><b>${plural(qBills,'bill')} queued for ${plural(qDivs,'division')}.</b> <span>One email per division goes out when you leave the Fiscal Hive, sign out, or after 10 idle minutes.</span><button class="btn sm primary" id="fhSend">Send now</button></div>`:''}
-    ${FH.mailReady||!fhAll()?'':`<div class="fh-note">Email isn’t connected yet, so messages are saved to the <a href="#fiscal" data-fhview="settings">Outbox</a> instead of being sent. Everything else works, including the answer links.</div>`}
-    <nav class="fh-tabs" aria-label="Fiscal Hive views">${views.map(([k,l,n])=>`<button type="button" data-fhview="${k}" class="${FHVIEW===k?'on':''}" aria-pressed="${FHVIEW===k}">${l}${n!==''?` <span class="n">${n}</span>`:''}</button>`).join('')}</nav></div>
+  return shell('hive',`
+   <div class="card fh-head"><div class="fh-title"><div><h2>Hive</h2><p class="desc">Route each new bill and substitute to the divisions that should estimate its impact. Divisions answer by email; their answers land here.</p>${fhAll()?'':'<p class="small rev-banner">You can look at the parts of the Hive an admin turned on for interns. Only the Executive Team and the point of contact can route or remind.</p>'}${walkBtn('hive')}</div>${fhSee('accuracy')?fhAccuracy():''}</div>
+    ${q.length?`<div class="fh-queue" role="status"><b>${plural(qBills,'bill')} queued for ${plural(qDivs,'division')}.</b> <span>One email per division goes out when you leave the Hive, sign out, or after 10 idle minutes.</span><button class="btn sm primary" id="fhSend">Send now</button></div>`:''}
+    ${FH.mailReady||!fhAll()?'':`<div class="fh-note">Email isn’t connected yet, so messages are saved to the <a href="#hive" data-fhview="settings">Outbox</a> instead of being sent. Everything else works, including the answer links.</div>`}
+    <nav class="fh-tabs" aria-label="Hive views">${views.map(([k,l,n])=>`<button type="button" data-fhview="${k}" class="${FHVIEW===k?'on':''}" aria-pressed="${FHVIEW===k}">${l}${n!==''?` <span class="n">${n}</span>`:''}</button>`).join('')}</nav></div>
    ${body}`);
 }
 function fhAccuracy(){
@@ -130,7 +130,7 @@ function fhAccuracy(){
   const hits=routed.filter(c=>!miss(c)).length, pct=Math.round(hits/routed.length*100);
   return `<div class="acc" title="A bill counts as a miss if the POC changed the suggested divisions before sending, or a division answered “wrong section.”"><div class="acc-l">Suggestion accuracy</div><div class="acc-n">${pct}%</div><div class="bar acc-bar" style="--c:${pct>=80?'var(--green)':pct>=60?'var(--steel)':'var(--maroon)'}"><i style="width:${pct}%"></i></div><div class="small muted">${hits} of ${routed.length} sent to the right place the first time · <button class="linkbtn small" data-fhmiss>see misses</button></div></div>`;
 }
-// Every unit the Fiscal Hive can send to: the office's divisions (Executive included) plus custom ones.
+// Every unit the Hive can send to: the office's divisions (Executive included) plus custom ones.
 const fhDivs=()=>[...CONFIG.divisions,...FH_CUSTOM];
 const fhGroups=()=>[...CONFIG.departments,...(FH_CUSTOM.length?[{id:'custom',name:'Custom'}]:[])];
 function fhOpts(skip,cur){return fhGroups().map(d=>`<optgroup label="${esc(d.name)}">${fhDivs().filter(x=>x.dept===d.id&&!(skip||[]).includes(x.id)).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}
@@ -176,7 +176,7 @@ function fhList(cards,desc){
      <div class="fh-reqs">${rs.map(r=>`<div><span class="dot" style="--c:${msColor('divisions',r.division)}"></span> ${esc(divName(r.division))}: ${fhAnswerText(r)}</div>`).join('')}${tot?`<div class="fh-total ${tot>FH.threshold?'over':''}">Total ${money(tot)}${tot>FH.threshold?' · needs Appropriations':''}</div>`:''}</div>
      <div class="fh-rbtns">${rs.some(r=>r.status==='pending')&&fhAll()?`<button class="btn sm primary fh-bell" data-fhbell="${esc(c.id)}" title="Email a reminder now to every division that hasn’t answered${last?`; last reminder ${fmtLong(new Date(last))}`:''}" aria-label="Send a reminder for ${esc(shortNum(c.num))}">🔔 Remind</button>`:''}${last?`<span class="tiny muted">${esc(fhLastRem(rs))}</span>`:''}${c.status==='answered'&&fhAll()?`<label class="check tiny" style="margin:0"><input type="checkbox" data-fhfins="${esc(c.id)}" ${c.fins_done?'checked':''}><span>Entered in FiNS</span></label>`:c.fins_done?'<span class="pill pass tiny">Entered in FiNS</span>':''}${fhSee('log')?`<button class="btn sm" data-fhlog="${esc(c.id)}">History</button>`:''}</div></div>`}).join('')}</div>`:'<p class="empty">Nothing here.</p>'}</div>`;
 }
-// "Reminded Dec 4 by Daniel Burton" / "Automatic reminder Dec 4"
+// "Reminded Dec 4 by Jane Doe" / "Automatic reminder Dec 4"
 function fhLastRem(rs){const r=rs.filter(x=>x.last_reminded_at).sort((a,b)=>b.last_reminded_at.localeCompare(a.last_reminded_at))[0];if(!r)return '';
   return r.last_reminder_kind==='auto'||(!r.last_reminder_kind&&r.last_reminder_by==='system')?`Automatic reminder ${fmtMD(new Date(r.last_reminded_at))}`:`Reminded ${fmtMD(new Date(r.last_reminded_at))}${r.last_reminder_by?' by '+pn(r.last_reminder_by):''}${r.last_reminder_kind==='manual-add'?' (extra)':''}`}
 function fhAttention(cards){
@@ -246,7 +246,7 @@ const fhPeopleStr=l=>(l||[]).map(x=>x.n?`${x.n} <${x.e}>`:x.e).join(', ');
 const fhPeopleParse=t=>String(t||'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>{const m=x.match(/^(.*?)\s*<([^>]+)>$/);return m?{n:m[1].replace(/^"|"$/g,''),e:m[2]}:{n:'',e:x}}).filter(x=>/@/.test(x.e));
 let FHOUT=null;
 function fhSettings(){
-  if(!FHOUT){api('fn/outbox').then(j=>{FHOUT=j;route(true)}).catch(()=>{FHOUT={outbox:[]}})}
+  if(!FHOUT){api('hive/outbox').then(j=>{FHOUT=j;route(true)}).catch(()=>{FHOUT={outbox:[]}})}
   const groups=fhGroups().map(d=>`<h4 style="margin:16px 0 4px">${esc(d.name)}</h4>${fhDivs().filter(x=>x.dept===d.id).map(x=>{const c=fhContact(x.id);const fb=(FH.sectionEmails||{})[x.id]||[];
     return `<div class="fh-contact2"><b>${esc(x.name)}</b><div class="field"><label for="ct-${x.id}" class="tiny">Send (To)</label><input id="ct-${x.id}" data-ct="${x.id}" value="${esc(fhPeopleStr(c.send))}" placeholder="${fb.length?esc('Using accounts in this section: '+fb.join(', ')):'Name <name@agutah.gov>, …'}"></div><div class="field"><label for="cc-${x.id}" class="tiny">CC</label><input id="cc-${x.id}" data-cc="${x.id}" value="${esc(fhPeopleStr(c.cc))}" placeholder="Copied on every request"></div><div class="field"><label for="dir-${x.id}" class="tiny">Division director</label><input id="dir-${x.id}" data-dir="${x.id}" value="${esc(fhPeopleStr(c.dir))}" placeholder="Copied on every email about this division"></div></div>`}).join('')}`).join('');
   return `<div class="grid2" style="align-items:start"><div class="card"><h2>Appropriations threshold</h2><p class="desc">When a bill’s estimated impact (all divisions added together) is more than this, it’s flagged as needing the Appropriations committee.</p>
@@ -254,41 +254,42 @@ function fhSettings(){
    <div class="card"><h2>Outbox</h2><p class="desc">${FH.mailReady?`Every email the site has sent, newest first${FH.mailVia==='outlook'?' (through Outlook)':FH.mailVia==='resend'?' (through Resend)':''}.`:'Email isn’t connected yet (IT needs to connect the office’s Outlook mailbox; see docs/IT-HANDOFF.md), so emails wait here. Open one to see exactly what a division would get, and use its links to test answering.'}</p>
     ${FHOUT&&FHOUT.outbox.length?`<div class="rows">${FHOUT.outbox.slice(0,30).map(m=>`<div class="row" style="grid-template-columns:110px minmax(0,1fr) auto"><span class="small">${fmtMD(new Date(m.at))} ${fmtTime(new Date(m.at))}</span><div class="what" style="font-size:14.5px">${esc(m.subject)}<span class="sub">to ${esc(m.to_addr)}</span></div><div class="r">${m.sent?'<span class="pill pass">Sent</span>':m.error?`<span class="pill warn" title="${esc(m.error)}">Failed</span>`:'<span class="pill muted">Waiting</span>'}<button class="btn sm" data-fhmail="${m.id}">Open</button></div></div>`).join('')}</div>`:'<p class="empty">No emails yet.</p>'}</div></div>
    ${fhStaffCard()}
+   ${typeof hiveAdminHTML==='function'?hiveAdminHTML():''}
    <div class="card"><h2>Custom divisions</h2><p class="desc">For a team that isn’t on the office’s list: a task force, a working group, one person who handles a topic. Give it a name and the emails that get its requests. It shows up in the <b>+ Add a division</b> menu on every card, and divisions answer from the email the same way.</p>
     ${FH_CUSTOM.length?`<div class="rows">${FH_CUSTOM.map(d=>{const c=fhContact(d.id);return `<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(d.name)}<span class="sub">To: ${esc(fhPeopleStr(c.send)||'nobody yet')}${c.cc.length?' · CC: '+esc(fhPeopleStr(c.cc)):''}</span></div><div class="r"><button class="btn sm" data-fhcuedit="${esc(d.id)}">Edit</button><button class="btn sm" data-fhcudel="${esc(d.id)}">Remove</button></div></div>`}).join('')}</div>`:'<p class="empty">No custom divisions yet.</p>'}
     <form id="fhCuForm" class="fh-cuform"><input type="hidden" id="fhCuId" value=""><div class="field"><label for="fhCuName">Division name</label><input id="fhCuName" maxlength="80" placeholder="e.g. Opioid Settlement Team" required></div>
      <div class="field"><label for="fhCuSend">Send (To)</label><input id="fhCuSend" placeholder="Name &lt;name@agutah.gov&gt;, …" required></div>
      <div class="field"><label for="fhCuCc">CC <span class="tiny muted">(optional)</span></label><input id="fhCuCc" placeholder="Copied on every request"></div>
      <p><button class="btn primary" id="fhCuSave">Add custom division</button> <button type="button" class="btn" id="fhCuCancel" style="display:none">Cancel</button></p></form></div>
-   <div class="card"><h2>Who gets requests</h2><p class="desc">For each division: <b>Send</b> people are on the To line and can answer; <b>CC</b> people are copied on the request and its reminders; the <b>Division director</b> is copied on every Fiscal Hive email about that division (requests, reminders and re-sends). <b>Finance</b> (under Finance) gets an email whenever a division says a bill needs FTEs. Separate people with commas; “Name &lt;email&gt;” keeps their name. If Send is blank, requests go to approved accounts that work in that section.</p>${groups}<p><button class="btn primary" id="fhSaveCt">Save contacts</button></p></div>`;
+   <div class="card"><h2>Who gets requests</h2><p class="desc">For each division: <b>Send</b> people are on the To line and can answer; <b>CC</b> people are copied on the request and its reminders; the <b>Division director</b> is copied on every Hive email about that division (requests, reminders and re-sends). <b>Finance</b> (under Finance) gets an email whenever a division says a bill needs FTEs. Separate people with commas; “Name &lt;email&gt;” keeps their name. If Send is blank, requests go to approved accounts that work in that section.</p>${groups}<p><button class="btn primary" id="fhSaveCt">Save contacts</button></p></div>`;
 }
 
 // ---------- binding (called from app.js bind via the hook below)
 function fhOpenDlg(html){let dlg=$('fhDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='fhDlg';document.body.appendChild(dlg)}dlg.innerHTML=html+'<div style="text-align:right;margin-top:12px"><button class="btn" id="fhDlgX">Close</button></div>';dlg.showModal();$('fhDlgX').onclick=()=>dlg.close()}
 function fhBind(){
-  if(!location.hash.startsWith('#fiscal')) return;
+  if(!location.hash.startsWith('#hive')) return;
   app.querySelectorAll('[data-fhview]').forEach(b=>b.onclick=e=>{e.preventDefault();FHVIEW=b.dataset.fhview;FHOUT=null;route(true)});
   app.querySelectorAll('[data-fhf]').forEach(b=>b.onclick=()=>{FHFILTER=b.dataset.fhf;FHI=0;route(true)});
   app.querySelectorAll('[data-fhgo]').forEach(b=>b.onclick=()=>{FHI+=+b.dataset.fhgo;FHSEL=null;route(true)});
   app.querySelectorAll('[data-fhrm]').forEach(b=>b.onclick=()=>{FHSEL.divs=FHSEL.divs.filter(d=>d!==b.dataset.fhrm);route(true)});
   on('fhAdd','onchange',e=>{if(e.target.value){FHSEL.divs.push(e.target.value);route(true)}});
   const cur=()=>{const l=inboxList();return l[Math.max(0,Math.min(FHI,l.length-1))]};
-  on('fhQueue','onclick',async()=>{const x=cur();if(!x||!FHSEL.divs.length)return;await fhAct('fn/route',{id:x.fins?x.fins.id:cardId(x.b),title:x.b.title,divisions:FHSEL.divs,ai:x.ai,prev:x.prev?x.prev.id:'',pdf:x.fins&&x.fins.meta&&x.fins.meta.pdf&&!x.b.docs.length?x.fins.meta.pdf:billPdf(x.b)},`${shortNum(x.b.num)} queued for ${FHSEL.divs.map(divName).join(', ')}`);FHSEL=null});
-  on('fhClear','onclick',async()=>{const x=cur();if(!x)return;await fhAct('fn/clear',{id:x.fins?x.fins.id:cardId(x.b),title:x.b.title,ai:x.ai},`${shortNum(x.b.num)}: no request needed`);FHSEL=null});
-  on('fhSend','onclick',async()=>{const r=await fhAct('fn/flush',{});if(r)toast(r.sent?`Sent ${plural(r.sent,'email')} to ${plural(r.divisions,'division')}`:'Nothing could be sent: check that each division has a contact')});
+  on('fhQueue','onclick',async()=>{const x=cur();if(!x||!FHSEL.divs.length)return;await fhAct('hive/route',{id:x.fins?x.fins.id:cardId(x.b),title:x.b.title,divisions:FHSEL.divs,ai:x.ai,prev:x.prev?x.prev.id:'',pdf:x.fins&&x.fins.meta&&x.fins.meta.pdf&&!x.b.docs.length?x.fins.meta.pdf:billPdf(x.b)},`${shortNum(x.b.num)} queued for ${FHSEL.divs.map(divName).join(', ')}`);FHSEL=null});
+  on('fhClear','onclick',async()=>{const x=cur();if(!x)return;await fhAct('hive/clear',{id:x.fins?x.fins.id:cardId(x.b),title:x.b.title,ai:x.ai},`${shortNum(x.b.num)}: no request needed`);FHSEL=null});
+  on('fhSend','onclick',async()=>{const r=await fhAct('hive/flush',{});if(r)toast(r.sent?`Sent ${plural(r.sent,'email')} to ${plural(r.divisions,'division')}`:'Nothing could be sent: check that each division has a contact')});
   app.querySelectorAll('[data-fhbell]').forEach(b=>b.onclick=()=>{const id=b.dataset.fhbell;const c=(FH.cards||[]).find(x=>x.id===id);const waiting=reqsOf(id).filter(r=>r.status==='pending');const mode=lsGet('docket-remind-mode','replace');
     fhOpenDlg(`<h2>Send a reminder</h2><p class="small">${esc(shortNum(c?c.num:''))}: ${esc(c?c.title:'')}</p><p class="small">Goes to ${waiting.map(r=>`<b>${esc(divName(r.division))}</b>`).join(', ')||'nobody'} now, with each division’s director copied.</p>
      <fieldset class="fh-remind"><legend class="flabel">And the automatic reminder (every 24 hours)?</legend>
       <label class="check"><input type="radio" name="fhRm" value="replace" ${mode!=='add'?'checked':''}><span><b>Replace the next automatic reminder.</b> The 24-hour clock restarts now, so the next automatic one comes 24 hours from now.</span></label>
       <label class="check"><input type="radio" name="fhRm" value="add" ${mode==='add'?'checked':''}><span><b>Send this in addition.</b> The automatic reminders keep their schedule.</span></label></fieldset>
      <p><button class="btn primary" id="fhRmGo">Send reminder</button></p>`);
-    $('fhRmGo').onclick=async()=>{const m=(document.querySelector('input[name=fhRm]:checked')||{}).value||'replace';lsSet('docket-remind-mode',m);$('fhDlg').close();const r=await fhAct('fn/remind',{id,mode:m});if(r)toast(r.reminded?`Reminder sent (${plural(r.reminded,'email')})`:'Everyone has already answered')}});
-  app.querySelectorAll('[data-fhfins]').forEach(x=>x.onchange=()=>fhAct('fn/finsdone',{id:x.dataset.fhfins,done:x.checked},x.checked?'Marked entered in FiNS':'Unmarked'));
-  app.querySelectorAll('[data-fhreroute]').forEach(b=>b.onclick=async()=>{const [id,from]=b.dataset.fhreroute.split('|');const sel=app.querySelector(`[data-fhto="${CSS.escape(from)}"]`);await fhAct('fn/reroute',{id,from,division:sel.value},`Queued for ${divName(sel.value)}`)});
-  app.querySelectorAll('[data-fhlog]').forEach(b=>b.onclick=async()=>{try{const j=await api('fn/log?id='+encodeURIComponent(b.dataset.fhlog));fhOpenDlg(`<h2>History</h2><p class="small muted">${esc(b.dataset.fhlog.replace(/\//g,' · '))}</p><table class="compact"><tbody>${j.log.map(x=>`<tr><td style="white-space:nowrap">${fmtMDY(new Date(x.at))} ${fmtTime(new Date(x.at))}</td><td>${esc(pn(x.by))}</td><td>${esc(x.what)}</td></tr>`).join('')||'<tr><td>No history.</td></tr>'}</tbody></table>`)}catch(e){toast(e.message)}});
+    $('fhRmGo').onclick=async()=>{const m=(document.querySelector('input[name=fhRm]:checked')||{}).value||'replace';lsSet('docket-remind-mode',m);$('fhDlg').close();const r=await fhAct('hive/remind',{id,mode:m});if(r)toast(r.reminded?`Reminder sent (${plural(r.reminded,'email')})`:'Everyone has already answered')}});
+  app.querySelectorAll('[data-fhfins]').forEach(x=>x.onchange=()=>fhAct('hive/finsdone',{id:x.dataset.fhfins,done:x.checked},x.checked?'Marked entered in FiNS':'Unmarked'));
+  app.querySelectorAll('[data-fhreroute]').forEach(b=>b.onclick=async()=>{const [id,from]=b.dataset.fhreroute.split('|');const sel=app.querySelector(`[data-fhto="${CSS.escape(from)}"]`);await fhAct('hive/reroute',{id,from,division:sel.value},`Queued for ${divName(sel.value)}`)});
+  app.querySelectorAll('[data-fhlog]').forEach(b=>b.onclick=async()=>{try{const j=await api('hive/log?id='+encodeURIComponent(b.dataset.fhlog));fhOpenDlg(`<h2>History</h2><p class="small muted">${esc(b.dataset.fhlog.replace(/\//g,' · '))}</p><table class="compact"><tbody>${j.log.map(x=>`<tr><td style="white-space:nowrap">${fmtMDY(new Date(x.at))} ${fmtTime(new Date(x.at))}</td><td>${esc(pn(x.by))}</td><td>${esc(x.what)}</td></tr>`).join('')||'<tr><td>No history.</td></tr>'}</tbody></table>`)}catch(e){toast(e.message)}});
   app.querySelectorAll('[data-fhmiss]').forEach(b=>b.onclick=()=>{const miss=(FH.cards||[]).filter(c=>c.status!=='cleared'&&(c.ai.divs||[]).length&&(!c.kept_ai||reqsOf(c.id).some(r=>r.status==='wrong'||r.status==='rerouted')));
     fhOpenDlg(`<h2>Where the suggestion missed</h2>${miss.length?`<table class="compact"><thead><tr><th>Bill</th><th>Suggested</th><th>Sent to</th><th>Why</th></tr></thead><tbody>${miss.map(c=>`<tr><td>${esc(shortNum(c.num))}</td><td>${esc((c.ai.divs||[]).map(divName).join(', '))}</td><td>${esc((c.divisions||[]).map(divName).join(', '))}</td><td class="small">${!c.kept_ai?'POC changed it':'Division said wrong section'}</td></tr>`).join('')}</tbody></table>`:'<p>No misses yet.</p>'}`)});
-  on('fhThr','onsubmit',async e=>{e.preventDefault();const v=+$('fhThrIn').value.replace(/[$,\s]/g,'');await fhAct('fn/threshold',{amount:v},`Threshold set to ${money(v)}`)});
+  on('fhThr','onsubmit',async e=>{e.preventDefault();const v=+$('fhThrIn').value.replace(/[$,\s]/g,'');await fhAct('hive/threshold',{amount:v},`Threshold set to ${money(v)}`)});
   on('fhStaffFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{FHSTAFF=fhStaffParse(await readSheetFile(f))}catch(err){FHSTAFF={err:err.message}}route(true)});
   app.querySelectorAll('[data-fhsrm]').forEach(b=>b.onclick=()=>{const [i,d]=b.dataset.fhsrm.split('|');const p=FHSTAFF.people[+i];p.divs=p.divs.filter(x=>x!==d);route(true)});
   app.querySelectorAll('[data-fhsadd]').forEach(sel=>sel.onchange=()=>{if(!sel.value)return;FHSTAFF.people[+sel.dataset.fhsadd].divs.push(sel.value);route(true)});
@@ -296,28 +297,28 @@ function fhBind(){
   app.querySelectorAll('[data-fhsrole]').forEach(sel=>sel.onchange=()=>{FHSTAFF.people[+sel.dataset.fhsrole].role=sel.value});
   on('fhStaffApply','onclick',async()=>{const c={};for(const d of fhDivs()){const x=fhContact(d.id);c[d.id]={send:x.send.slice(),cc:x.cc.slice(),dir:x.dir.slice()}}
     for(const p of FHSTAFF.people)for(const d of p.divs){const k=c[d]=c[d]||{send:[],cc:[]};const l=k[p.role||'send'];if(![...k.send,...k.cc].some(x=>x.e.toLowerCase()===p.email.toLowerCase()))l.push({n:p.name,e:p.email})}
-    const n=FHSTAFF.people.filter(p=>p.divs.length).length;const r=await fhAct('fn/contacts',{contacts:c},`Added ${plural(n,'person','people')} to the contacts`);if(r)FHSTAFF=null;route(true)});
+    const n=FHSTAFF.people.filter(p=>p.divs.length).length;const r=await fhAct('hive/contacts',{contacts:c},`Added ${plural(n,'person','people')} to the contacts`);if(r)FHSTAFF=null;route(true)});
   on('fhCuForm','onsubmit',async e=>{e.preventDefault();const send=fhPeopleParse($('fhCuSend').value),cc=fhPeopleParse($('fhCuCc').value),id=$('fhCuId').value;
     if(!send.length){toast('Add at least one email address for Send');return}
-    const r=await fhAct('fn/customdiv',{id,name:$('fhCuName').value,send,cc},id?'Custom division saved':`Added ${$('fhCuName').value.trim()}`);if(r)route(true)});
+    const r=await fhAct('hive/customdiv',{id,name:$('fhCuName').value,send,cc},id?'Custom division saved':`Added ${$('fhCuName').value.trim()}`);if(r)route(true)});
   app.querySelectorAll('[data-fhcuedit]').forEach(b=>b.onclick=()=>{const d=FH_CUSTOM.find(x=>x.id===b.dataset.fhcuedit);if(!d)return;const c=fhContact(d.id);
     $('fhCuId').value=d.id;$('fhCuName').value=d.name;$('fhCuSend').value=fhPeopleStr(c.send);$('fhCuCc').value=fhPeopleStr(c.cc);$('fhCuSave').textContent='Save changes';$('fhCuCancel').style.display='';$('fhCuName').focus()});
   on('fhCuCancel','onclick',()=>route(true));
-  app.querySelectorAll('[data-fhcudel]').forEach(b=>b.onclick=async()=>{const d=FH_CUSTOM.find(x=>x.id===b.dataset.fhcudel);if(!d||!confirm(`Remove ${d.name}? Requests already sent keep their answers.`))return;await fhAct('fn/customdiv',{action:'delete',id:d.id},`Removed ${d.name}`)});
-  on('fhSaveCt','onclick',async()=>{const c={};app.querySelectorAll('[data-ct]').forEach(i=>{const k=CSS.escape(i.dataset.ct);c[i.dataset.ct]={send:fhPeopleParse(i.value),cc:fhPeopleParse((app.querySelector(`[data-cc="${k}"]`)||{}).value),dir:fhPeopleParse((app.querySelector(`[data-dir="${k}"]`)||{}).value)}});await fhAct('fn/contacts',{contacts:c},'Contacts saved')});
-  app.querySelectorAll('[data-fhmail]').forEach(b=>b.onclick=async()=>{try{const j=await api('fn/outbox-one?id='+b.dataset.fhmail);const m=j.mail;fhOpenDlg(`<h2 style="font-size:17px">${esc(m.subject)}</h2><p class="small muted">To ${esc(m.to_addr)} · ${fmtLong(new Date(m.at))}${m.error?` · <span style="color:var(--maroon)">${esc(m.error)}</span>`:''}</p><iframe sandbox="allow-popups allow-popups-to-escape-sandbox" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:8px" srcdoc="${esc(m.html.replace(/<a /g,'<a target="_blank" '))}"></iframe>`)}catch(e){toast(e.message)}});
+  app.querySelectorAll('[data-fhcudel]').forEach(b=>b.onclick=async()=>{const d=FH_CUSTOM.find(x=>x.id===b.dataset.fhcudel);if(!d||!confirm(`Remove ${d.name}? Requests already sent keep their answers.`))return;await fhAct('hive/customdiv',{action:'delete',id:d.id},`Removed ${d.name}`)});
+  on('fhSaveCt','onclick',async()=>{const c={};app.querySelectorAll('[data-ct]').forEach(i=>{const k=CSS.escape(i.dataset.ct);c[i.dataset.ct]={send:fhPeopleParse(i.value),cc:fhPeopleParse((app.querySelector(`[data-cc="${k}"]`)||{}).value),dir:fhPeopleParse((app.querySelector(`[data-dir="${k}"]`)||{}).value)}});await fhAct('hive/contacts',{contacts:c},'Contacts saved')});
+  app.querySelectorAll('[data-fhmail]').forEach(b=>b.onclick=async()=>{try{const j=await api('hive/outbox-one?id='+b.dataset.fhmail);const m=j.mail;fhOpenDlg(`<h2 style="font-size:17px">${esc(m.subject)}</h2><p class="small muted">To ${esc(m.to_addr)} · ${fmtLong(new Date(m.at))}${m.error?` · <span style="color:var(--maroon)">${esc(m.error)}</span>`:''}</p><iframe sandbox="allow-popups allow-popups-to-escape-sandbox" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:8px" srcdoc="${esc(m.html.replace(/<a /g,'<a target="_blank" '))}"></iframe>`)}catch(e){toast(e.message)}});
 }
 // keyboard shortcuts on the inbox card
 document.addEventListener('keydown',e=>{
-  if(!location.hash.startsWith('#fiscal')||FHVIEW!=='inbox'||document.querySelector('dialog[open]')||(typeof TS!=='undefined'&&TS))return;
+  if(!location.hash.startsWith('#hive')||FHVIEW!=='inbox'||document.querySelector('dialog[open]')||(typeof TS!=='undefined'&&TS))return;
   if(['INPUT','TEXTAREA','SELECT'].includes((e.target.tagName||''))||e.metaKey||e.ctrlKey||e.altKey)return;
   const click=id=>{const el=$(id);if(el&&!el.disabled){e.preventDefault();el.click()}};
   if(e.key==='Enter')click('fhQueue');else if(e.key==='n'||e.key==='N')click('fhClear');
   else if(e.key==='ArrowRight'){e.preventDefault();FHI++;FHSEL=null;route(true)}else if(e.key==='ArrowLeft'&&FHI>0){e.preventDefault();FHI--;FHSEL=null;route(true)}
 });
 // ---------- sending the queue: leaving the dashboard, closing the page, or 10 idle minutes
-['click','keydown','pointermove','scroll'].forEach(ev=>document.addEventListener(ev,()=>{if(!location.hash.startsWith('#fiscal'))return;fhLastAct=Date.now();if(canFiscal()&&Date.now()-fhPingAt>60e3){fhPingAt=Date.now();api('fn/ping',{}).catch(()=>{})}},{passive:true}));
-setInterval(()=>{if(FH&&ME&&queued().length&&Date.now()-fhLastAct>FH_IDLE_MS){fhLastAct=Date.now();fhAct('fn/flush',{}).then(r=>{if(r&&r.sent)toast(`You were away for 10 minutes, so your queued requests were emailed (${plural(r.sent,'email')}).`)})}},30e3);
-let fhWasOn=location.hash.startsWith('#fiscal');
-window.addEventListener('hashchange',()=>{const onNow=location.hash.startsWith('#fiscal');if(fhWasOn&&!onNow&&FH&&ME&&queued().length){fhAct('fn/flush',{}).then(r=>{if(r&&r.sent)toast(`Fiscal Hive: emailed ${plural(r.divisions,'division')}`)})}fhWasOn=onNow});
-window.addEventListener('pagehide',()=>{if(FH&&ME&&queued().length&&location.hash.startsWith('#fiscal'))navigator.sendBeacon('/api/fn/flush',new Blob(['{}'],{type:'application/json'}))});
+['click','keydown','pointermove','scroll'].forEach(ev=>document.addEventListener(ev,()=>{if(!location.hash.startsWith('#hive'))return;fhLastAct=Date.now();if(canHive()&&Date.now()-fhPingAt>60e3){fhPingAt=Date.now();api('hive/ping',{}).catch(()=>{})}},{passive:true}));
+setInterval(()=>{if(FH&&ME&&queued().length&&Date.now()-fhLastAct>FH_IDLE_MS){fhLastAct=Date.now();fhAct('hive/flush',{}).then(r=>{if(r&&r.sent)toast(`You were away for 10 minutes, so your queued requests were emailed (${plural(r.sent,'email')}).`)})}},30e3);
+let fhWasOn=location.hash.startsWith('#hive');
+window.addEventListener('hashchange',()=>{const onNow=location.hash.startsWith('#hive');if(fhWasOn&&!onNow&&FH&&ME&&queued().length){fhAct('hive/flush',{}).then(r=>{if(r&&r.sent)toast(`Hive: emailed ${plural(r.divisions,'division')}`)})}fhWasOn=onNow});
+window.addEventListener('pagehide',()=>{if(FH&&ME&&queued().length&&location.hash.startsWith('#hive'))navigator.sendBeacon('/api/hive/flush',new Blob(['{}'],{type:'application/json'}))});

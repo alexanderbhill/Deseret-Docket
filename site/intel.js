@@ -74,7 +74,6 @@ function billExtraParts(b){
   if(col.length)o.collisions=`<section id="bs-collisions"><h2>Bill collisions</h2><p class="small muted">Other bills this session that amend the same Utah Code sections. Different wording in the same subsection usually needs a coordination clause.</p>${col.slice(0,8).map(x=>`<div class="coll ${x.nd?'hot':''}"><a class="billnum" href="${billHref(x.other)}">${esc(shortNum(x.other.num))}</a> <span class="serif">${esc(x.other.title)}</span><div class="small">Both amend Section ${esc(x.sec)}${x.nd?` · <b>different wording in ${esc(x.diff.join(', '))}${x.nd>x.diff.length?` and ${x.nd-x.diff.length} more`:''}</b>`:' · no conflicting wording found'}</div></div>`).join('')}</section>`;
   return o;
 }
-function billOverviewExtras(b){const o=billExtraParts(b);return (o.plain||'')+(o.version||'')+(o.floor||'')+(o.collisions||'')}
 const BILL_TABS=[['overview','Overview'],['hearings','Hearings and debate'],['text','Text and watch list'],['history','History and votes'],['media','News']];const BTICON={overview:'home',hearings:'mic',text:'diff',history:'clock',media:'news'};
 function billTabsNav(b,secs){
   if(b.file)return '';

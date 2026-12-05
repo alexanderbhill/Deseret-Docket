@@ -16,7 +16,7 @@ function trkSyncLine(sy){
   if(!sy)return `<p class="small muted">Not synced yet. It updates ${TRK_TIMES}, right after the Legislature data refresh.</p>`;
   const when=`${fmtLong(new Date(sy.at))} at ${fmtTime(new Date(sy.at))}`;
   if(sy.ok)return `<p class="small"><span class="pill pass">Synced</span> Updated from Deseret Docket ${esc(when)} · ${plural(sy.rows,'bill')}</p>`;
-  if(!sy.connected)return `<p class="small"><span class="pill warn">Not writing to Excel yet</span> The Microsoft 365 connection isn’t set up, so the workbook isn’t being updated. Below is what the next sync would write (${plural(sy.rows,'bill')}, as of ${esc(when)}).${isAdmin()?' See <a href="#admin">Admin → Bill tracker workbook</a> for the setup steps.':' An admin needs to finish the setup.'}</p>`;
+  if(!sy.connected)return `<p class="small"><span class="pill warn">Not writing to Excel yet</span> The Microsoft 365 connection isn’t set up, so the workbook isn’t being updated. Below is what the next sync would write (${plural(sy.rows,'bill')}, as of ${esc(when)}).${isAdmin()?' See <a href="#admin-data">Admin → Bill data → Bill tracker workbook</a> for the setup steps.':' An admin needs to finish the setup.'}</p>`;
   return `<p class="small"><span class="pill warn">Didn’t sync</span> Last try ${esc(when)}: ${esc(sy.error||'unknown error')}</p>`;
 }
 function trkPreview(sy){
@@ -34,7 +34,7 @@ function trackerHTML(dl=''){
   const c=(T&&!T.error&&T.cfg)||{};
   if(T.error||!c.url){
     if(!isAdmin())return '';
-    return `<div class="card trk-card"><h2>${ic('file')}${esc(c.name||'2027 Bill Tracker (Draft)')}</h2><p class="desc">${T.error?esc(T.error):'Paste the workbook’s Share link on the <a href="#admin">Admin tab</a> to show it here and keep it up to date from Deseret Docket.'}</p>${dl}<div class="trk-btns">${dlBtn}${walkBtn('tracker')}</div></div>`;
+    return `<div class="card trk-card"><h2>${ic('file')}${esc(c.name||'2027 Bill Tracker (Draft)')}</h2><p class="desc">${T.error?esc(T.error):'Paste the workbook’s Share link on the <a href="#admin-data">Admin → Bill data</a> to show it here and keep it up to date from Deseret Docket.'}</p>${dl}<div class="trk-btns">${dlBtn}${walkBtn('tracker')}</div></div>`;
   }
   return `<div class="card trk-card"><h2>${ic('file')}${esc(c.name)}</h2><p class="desc">The office’s shared Excel tracker. Deseret Docket fills in the <b>${esc(c.sheet||'Deseret Docket')}</b> sheet ${TRK_TIMES}.</p>
     ${trkSyncLine(T.sync)}${trkPreview(T.sync)}

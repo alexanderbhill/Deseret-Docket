@@ -9,7 +9,6 @@ function loadMapGeo(){if(MAPGEO===null){MAPGEO=undefined;getJSON('geo/districts.
 function wasatchVB(g){const p=g.proj,x=lon=>(lon-p.x0)*p.k*p.s,y=lat=>(p.y1-lat)*p.s;const x0=x(-112.32),x1=x(-111.42),y0=y(41.36),y1=y(39.98);return [x0,y0,x1-x0,y1-y0]}
 const mapCh=()=>LG.mapch||'S';
 const legForDist=(ch,n)=>(LEGS||[]).find(l=>l.house===ch&&String(l.district)===String(n));
-let EXECAPP=null;
 function leaders(){const c=(typeof loadComs==='function'?loadComs():[]).find(x=>x.id==='APPEXE');return new Set(c?(c.members||[]).map(m=>m.id):[])}
 const newMember=l=>{const y=+((l.since||'').match(/\d{4}/)||[0])[0];return y>=new Date().getFullYear()-3};
 // One map pane. opts: {dots, hl:{n:class}, click}

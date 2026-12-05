@@ -4,7 +4,7 @@
 Picks up (1) any Facebook video links an admin pasted on the Daily Updates page and (2) new videos on
 the Facebook pages in site/config.json ("mediaPages"). For each new recording it downloads the audio
 (yt-dlp), transcribes it (faster-whisper, on the GitHub runner), then writes a summary with topics,
-bills mentioned and notable quotes with who said them (a plain extract; the site has a button to summarize it in Claude). Results go to site/data/media-avail.json, which the Daily Updates page shows.
+bills mentioned and notable quotes with who said them (a plain extract; the site has a button to open it in an AI assistant for a summary). Results go to site/data/media-avail.json, which the Daily Updates page shows.
 
 Usage: python3 media_avail.py [--url FACEBOOK_URL]   (env: SITE_URL, CRON_KEY)
 Facebook sometimes blocks automated downloads; when that happens the job says so on the site and an
@@ -70,22 +70,8 @@ def transcribe(url):
 
 def summarize(lines, label):
     text = "\n".join(f"[{t//60}:{t%60:02d}] {x}" for t, x in lines)
-    key = None  # summaries are made on the site with the "Summarize in Claude" button
-    if key:
-        prompt = f"""This is an automatic transcript of a Utah Legislature media availability ({label}). Reporters ask legislative leaders questions.
-Return JSON only: {{"summary": "3-5 sentences", "topics": ["short topic", ...], "bills": ["HB 12", ...],
-"speakers": ["names you can identify from the transcript (e.g. 'Speaker Schultz', 'President Adams')"],
-"quotes": [{{"t": seconds, "who": "speaker if clear from context, else 'Unclear'", "text": "short quote, under 30 words"}}] (up to 8)}}
-Only attribute a quote to someone if the transcript makes it clear who is talking. Transcript:
-{text[:60000]}"""
-        body = json.dumps({"model": os.environ.get("AI_MODEL", "claude-haiku-5-5"), "max_tokens": 1500, "messages": [{"role": "user", "content": prompt}]}).encode()
-        raw = http("https://api.anthropic.com/v1/messages", data=body, headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}, timeout=180)
-        out = "".join(b.get("text", "") for b in json.loads(raw).get("content", []))
-        m = re.search(r"\{[\s\S]*\}", out)
-        if m:
-            j = json.loads(m.group(0)); j["src"] = "ai"; return j
     bills = sorted(set(re.sub(r"\s+", " ", b.upper()) for b in re.findall(r"\b[HS]\.?\s?[BJ]\.?\s?R?\.?\s?\d{1,4}\b", text)))
-    return {"summary": "Automatic transcript. Use “Summarize in Claude” on the site for a written summary with who said what.", "topics": [], "bills": bills,
+    return {"summary": "Automatic transcript. Use the summarize button on the site for a written summary with who said what.", "topics": [], "bills": bills,
             "speakers": [], "quotes": [{"t": t, "who": "Unclear", "text": x[:200]} for t, x in lines[:: max(1, len(lines) // 6)][:6]], "src": "auto"}
 
 

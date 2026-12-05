@@ -1,5 +1,5 @@
 {
- "contactEmail": "alexander@hillfamily.net",
+ "contactEmail": "",
  "_about": "Office lists used by the website and the nightly update. Edit names or keywords here and commit; both pick up the change. Keywords match whole words in a bill's title, summary, subjects and transcripts. Codes are Utah Code title/chapter prefixes the bill amends.",
  "departments": [
   {
@@ -118,7 +118,7 @@
    "id": "ex-lead-intern",
    "dept": "executive",
    "name": "Lead Intern",
-   "_about": "The lead intern. Starts with the intern permissions plus Beeline: planning each day's committee and floor assignments, flagging agenda items, sending the assignment emails and compiling the interns' reports.",
+   "_about": "The lead intern. Starts with the intern permissions plus Waggle: planning each day's committee and floor assignments, flagging agenda items, sending the assignment emails and compiling the interns' reports.",
    "keywords": [],
    "codes": []
   },

@@ -3,13 +3,18 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
- ['2026-12-04','Fiscal Hive asks FiNS’s questions, FTEs, Waggle, and 2027 by default',[
-   'The <b>Probable fiscal impact</b> form divisions open from their email now asks the same questions as the Legislature’s fiscal note system (FiNS): any impact, the regulatory burden (with an icon for each Burden Estimate), and State Revenue and State Expenditure for the Attorney General, which must match before it can be sent. Answers are suggested from the bill, and a confirm page comes before anything is sent. The first email attaches the bill PDF.',
+ ['2026-12-04','The Hive, a clearer Waggle logo, and tidier settings',[
+   'The Fiscal Hive is now the <b>Hive</b>, and answers are <b>Probable impact</b> instead of “probable fiscal impact,” because divisions should weigh a bill’s whole impact: money, staff time, new duties and caseload.',
+   'Waggle has a simpler logo: a bee in front of a dotted figure eight.',
+   'Settings moved to where they’re used: Hive → Settings (interns’ access, Finance’s rates, FiNS email intake), Waggle → Settings (the Legislature’s intern list), and Admin → Bill data (the workbook, imports, association positions and the budget request).',
+   'The Hive walk-through shows the full Probable impact form, FTEs and the confirm page.']],
+ ['2026-12-04','Hive asks FiNS’s questions, FTEs, Waggle, and 2027 by default',[
+   'The <b>Probable impact</b> form divisions open from their email now asks the same questions as the Legislature’s fiscal note system (FiNS): any impact, the regulatory burden (with an icon for each Burden Estimate), and State Revenue and State Expenditure for the Attorney General, which must match before it can be sent. Answers are suggested from the bill, and a confirm page comes before anything is sent. The first email attaches the bill PDF.',
    'Divisions can mark <b>FTEs</b>: the position (AAG, Investigator, Paralegal, Legal Assistant or another title) and where the employee will work. Finance gets an email, and the form estimates the cost from Finance’s FY27 rates, which an admin uploads.',
-   'The Executive Team gets the Fiscal Hive automatically. A <b>Remind</b> button on each waiting card sends a reminder now and asks whether it replaces the next automatic one; reminders go every 24 hours, with each division’s director copied. Interns see the parts an admin turns on.',
+   'The Executive Team gets the Hive automatically. A <b>Remind</b> button on each waiting card sends a reminder now and asks whether it replaces the next automatic one; reminders go every 24 hours, with each division’s director copied. Interns see the parts an admin turns on.',
    'The Bills page has an <b>Office fiscal note</b> column: ✗ until the office has answered, ✓ after. Hover for who it went to, when, the answers and comments.',
    'New Executive titles (Solicitor General, the three Deputy Attorneys General, Administrator) and a <b>Finance</b> section. Beeline is now <b>Waggle</b>, with a new logo.',
-   'The site shows the <b>2027</b> session; switch to 2026 under Account → Session data. Admins can import the office’s Excel bill tracker, and try reading FiNS emails straight into the Fiscal Hive.']],
+   'The site shows the <b>2027</b> session; switch to 2026 under Account → Session data. Admins can import the office’s Excel bill tracker, and try reading FiNS emails straight into the Hive.']],
  ['2026-12-03','Intern guide, leadership positions, and cleanup',[
    'The <b>Legislative Intern Guide</b> lives on Waggle → Intern guide for interns, and opens as a welcome pop-up the first time an intern signs in after approval. Names in it come from accounts, and hovering over any staff name shows their phone, email, and org-chart profile.',
    'Two new sections under Executive: <b>Chief Deputy Attorney General</b> and <b>Director of External Relations</b>. They get access to everything, and they’re the only accounts that get Outreach automatically.',
@@ -35,14 +40,14 @@ const CHANGES=[
    'Draft review tracks a draft from the drafter, out to the divisions (who answer from their email, with redlines) and back.',
    'The wish list with its language, emails sent under your own name and title, and a walk-through of the whole loop.']],
  ['2026-11-25','Executive department and the shared tracker',[
-   'An Executive department for accounts and Fiscal Hive routing, custom Fiscal Hive divisions, a Share button on hearings, AG Office Showdown, and org chart bios.',
+   'An Executive department for accounts and Hive routing, custom Hive divisions, a Share button on hearings, AG Office Showdown, and org chart bios.',
    'The shared Excel bill tracker fills itself in four times a day once Microsoft 365 is connected.']],
  ['2026-11-20','Legislator profiles, Learn, and the landing page',[
    'Legislator profiles with bills by committee, vote alignment, and the cities each district covers; prep packets; hover cards for committees, divisions, and legislators.',
    'Learn the Legislature overhaul: district map, the AG’s Office explained, Who said it?, leaderboard.',
    'A new sign-in page with account requests and invitations, Add to calendar for hearings, and a phone layout pass.']],
- ['2026-11-19','Fiscal Hive and bill intelligence',[
-   'Fiscal Hive: bill cards for new bills and substitutes, batched division emails, one-click answers, reminders, and the Appropriations threshold.',
+ ['2026-11-19','Hive and bill intelligence',[
+   'Hive: bill cards for new bills and substitutes, batched division emails, one-click answers, reminders, and the Appropriations threshold.',
    'Floor calendar watch, substitute summaries, bill collisions, “this bill has run before,” news coverage and media availability summaries.']],
 ];
 let STATS=null;
@@ -63,7 +68,7 @@ function aboutExtrasHTML(){
    <h4 class="out-sub">People</h4><div class="st-grid">${tile('accounts',n(S.accounts),S.pending?`${n(S.pending)} waiting for approval`:'')}${tile('used it today',n(S.activeToday))}${tile('used it this week',n(S.active7))}${tile('used it this month',n(S.active30))}${tile('email alert sign-ups',n(S.emailSubs))}</div>
    <h4 class="out-sub">Bills</h4><div class="st-grid">${tile(`bills in the ${esc(sessName(S0))}`,n(bills),`plus ${n(files)} bill files`)}${tile('on the office list',n(S.officeBills))}${tile('with an office position',n(S.positions))}${tile('with team notes',n(S.notes))}${tile('edits this week',n(S.edits7),`by ${plural(+S.editors7||0,'person','people')} · ${n(S.edits)} all time`)}</div>
    ${spark?`<div class="st-sparkwrap"><span class="tiny muted">Edits to office information, last 30 days</span>${spark}</div>`:''}
-   <h4 class="out-sub">Fiscal Hive, Outreach, and Interim</h4><div class="st-grid">${tile('fiscal note requests',n(S.fiscalAsked),S.fiscalAsked?`${Math.round((S.fiscalAnswered||0)/S.fiscalAsked*100)}% answered`:'')}${tile('drafts reviewed',n(o.review))}${tile('meetings and calls logged',n(o.meet))}${tile('wish list ideas',n(o.wish))}${tile('rumored bills',n(o.rumor))}${tile('things logged this week',n(S.activity7))}</div>
+   <h4 class="out-sub">Hive, Outreach, and Interim</h4><div class="st-grid">${tile('fiscal note requests',n(S.fiscalAsked),S.fiscalAsked?`${Math.round((S.fiscalAnswered||0)/S.fiscalAsked*100)}% answered`:'')}${tile('drafts reviewed',n(o.review))}${tile('meetings and calls logged',n(o.meet))}${tile('wish list ideas',n(o.wish))}${tile('rumored bills',n(o.rumor))}${tile('things logged this week',n(S.activity7))}</div>
    <h4 class="out-sub">Learn</h4><div class="st-grid">${tile('people playing the games',n(S.gamers))}${tile('meeting legislators',n(S.metPeople),S.metTotal?`${n(S.metTotal)} introductions in all`:'')}${tile('birthdays found',`${n(S.bdays)}<small> of ${legsN}</small>`)}</div>
    <p class="tiny muted">Counts only. “Used it” counts the accounts that opened the site, once an hour at most.</p>`}</div>`;
   return news+stats;

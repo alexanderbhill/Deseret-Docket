@@ -1,5 +1,6 @@
-/* The office fiscal note column on the Bills page (with the full story on hover), and the Admin tab's Fiscal Hive
-   cards: what interns can see, Finance's FY rates, the FiNS email intake, and importing the office's Excel bill tracker. */
+/* The office fiscal note column on the Bills page (with the full story on hover); the admin-only cards under
+   Hive → Settings (what interns can see, Finance's FY rates, the FiNS email intake); and Admin → Bill data → Import
+   bill tracker. */
 'use strict';
 
 // ===================== Bills page: office fiscal note column =====================
@@ -8,7 +9,7 @@ function fnSumLoad(S,force){
   if(!ME||!canFnCol())return;
   if(!force&&FNSUM_AT[S]&&Date.now()-FNSUM_AT[S]<120e3)return;
   FNSUM_AT[S]=Date.now();
-  api('fn/summary?session='+encodeURIComponent(S)).then(j=>{FNSUM[S]=j.bills||{};if(/^#(bills|bill-)/.test(location.hash)||location.hash===''||location.hash==='#')route(true)}).catch(()=>{FNSUM[S]=FNSUM[S]||{}});
+  api('hive/summary?session='+encodeURIComponent(S)).then(j=>{FNSUM[S]=j.bills||{};if(/^#(bills|bill-)/.test(location.hash)||location.hash===''||location.hash==='#')route(true)}).catch(()=>{FNSUM[S]=FNSUM[S]||{}});
 }
 // The newest card for a bill (each substitute is its own card).
 function fnCardOf(b){const l=(FNSUM[b.session]||{})[b.num];if(!l||!l.length)return null;return l.slice().sort((x,y)=>(y.routed_at||y.created_at||'').localeCompare(x.routed_at||x.created_at||''))[0]}
@@ -35,7 +36,7 @@ function fnStoryHTML(b){
   if(!l.length)return '';
   const when=x=>x?`${fmtMD(new Date(x))} ${fmtTime(new Date(x))}`:'';
   const ans=r=>{const a=r.answer||{};
-    if(r.status==='impact')return `<b>Probable fiscal impact</b>${a.amount?`: ${money(a.amount)}${a.kind?' '+esc(a.kind):''}`:''}${a.fte?` · ${plural(a.fte,'FTE')}`:''}${a.burden&&a.burden!=='none'?` · burden ${esc((typeof BURDEN_LABEL!=='undefined'&&BURDEN_LABEL[a.burden])||a.burden)}`:''}${a.covers?`<div class="fq">“${esc(a.covers.slice(0,240))}${a.covers.length>240?'…':''}”</div>`:''}${a.notes?`<div class="fq">Notes: ${esc(a.notes.slice(0,200))}</div>`:''}`;
+    if(r.status==='impact')return `<b>Probable impact</b>${a.amount?`: ${money(a.amount)}${a.kind?' '+esc(a.kind):''}`:''}${a.fte?` · ${plural(a.fte,'FTE')}`:''}${a.burden&&a.burden!=='none'?` · burden ${esc((typeof BURDEN_LABEL!=='undefined'&&BURDEN_LABEL[a.burden])||a.burden)}`:''}${a.covers?`<div class="fq">“${esc(a.covers.slice(0,240))}${a.covers.length>240?'…':''}”</div>`:''}${a.notes?`<div class="fq">Notes: ${esc(a.notes.slice(0,200))}</div>`:''}`;
     if(r.status==='no_impact')return `<b>No impact</b>${a.notes?`<div class="fq">${esc(a.notes.slice(0,200))}</div>`:''}`;
     if(r.status==='wrong')return `<b>Wrong section</b>${a.suggest?` → ${esc(a.suggest==='unknown'?'not sure':divName(a.suggest))}`:''}${a.note?`<div class="fq">“${esc(a.note.slice(0,200))}”</div>`:''}`;
     return {pending:'<span style="color:var(--maroon)">Waiting for an answer</span>',queued:'Queued, not sent yet',rerouted:'Sent elsewhere',nocontact:'<span style="color:var(--maroon)">Nobody to email</span>'}[r.status]||esc(r.status)};
@@ -44,7 +45,7 @@ function fnStoryHTML(b){
     ${(c.reqs||[]).length?`<table class="fns-t"><tbody>${c.reqs.map(r=>`<tr><td><b>${esc(divName(r.division))}</b>${r.to.length?`<div class="tiny muted">To ${esc(r.to.join(', '))}${r.cc.length?` · CC ${esc(r.cc.join(', '))}`:''}</div>`:''}${r.sent_at?`<div class="tiny muted">Sent ${when(r.sent_at)}${r.reminders?` · ${plural(r.reminders,'reminder')}${r.last_reminded_at?`, last ${when(r.last_reminded_at)}${r.last_reminder_kind==='auto'?' (automatic)':r.last_reminder_by?' by '+esc(pn(r.last_reminder_by)):''}`:''}`:''}</div>`:''}</td>
       <td>${ans(r)}${r.answered_at?`<div class="tiny muted">${when(r.answered_at)}${r.answer&&r.answer.by?' · '+esc(r.answer.by):''}</div>`:''}</td></tr>`).join('')}</tbody></table>`:''}
     ${(c.log||[]).length?`<details class="tiny"><summary>History</summary>${c.log.map(x=>`<div>${when(x.at)} · ${esc(pn(x.by))}: ${esc(x.what)}</div>`).join('')}</details>`:''}</div>`).join('')
-   +(canFiscal()?`<p class="tiny" style="margin:6px 0 0"><a href="#fiscal">Open the Fiscal Hive</a></p>`:'');
+   +(canHive()?`<p class="tiny" style="margin:6px 0 0"><a href="#hive">Open the Hive</a></p>`:'');
 }
 // The hover card (hover, focus, or tap on a phone).
 (()=>{let tip=null,pinned=false;const hide=()=>{if(tip){tip.remove();tip=null;pinned=false}};
@@ -59,26 +60,35 @@ function fnStoryHTML(b){
   document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()});addEventListener('hashchange',hide);addEventListener('scroll',()=>{if(!pinned)hide()},true);})();
 setInterval(()=>{if(ME&&canFnCol()&&!document.hidden&&/^#bills/.test(location.hash))fnSumLoad(UI.session,true)},120e3);
 
-// ===================== Admin cards =====================
+// ===================== Admin-only settings =====================
 let FHA={intern:null,rates:null,fins:null,imp:null};
 const FN_PANEL_LABELS=[['inbox','Inbox cards (new bills and substitutes)'],['status','Response status: Waiting, Needs attention, Answered'],['board','Leaderboard'],['accuracy','Suggestion accuracy bar'],['approp','Appropriations list'],['log','Each card’s history'],['billcol','Office fiscal note column on the Bills page']];
+// One at a time (and once more if a request fails), so a cold server isn't asked for four things at once.
+async function fhaGet(path){try{return await api(path)}catch(e){try{return await api(path)}catch(e2){return {error:e2.message}}}}
 function fhaLoad(){
   if(FHA.loading)return;FHA.loading=true;
-  Promise.all([api('fn/intern').catch(e=>({error:e.message})),api('fn/rates').catch(e=>({error:e.message})),api('fn/fins').catch(e=>({error:e.message})),api('bills/import').catch(e=>({error:e.message}))])
-   .then(([i,r,f,m])=>{FHA.intern=i;FHA.rates=r;FHA.fins=f;FHA.imp=m;FHA.loading=false;if(location.hash.startsWith('#admin'))route(true)});
+  (async()=>{FHA.intern=await fhaGet('hive/intern');FHA.rates=await fhaGet('hive/rates');FHA.fins=await fhaGet('hive/fins');FHA.imp=await fhaGet('bills/import');FHA.loading=false;
+    if(/^#(admin|hive)/.test(location.hash))route(true)})();
 }
-function adminFhHTML(){
+// Hive → Settings, for admins: interns' access, Finance's rates, and the FiNS email intake.
+function hiveAdminHTML(){
   if(!isAdmin())return '';
-  if(!FHA.intern){fhaLoad();return `<div class="card"><h2>Fiscal Hive settings</h2><p>Loading…</p></div>`}
-  return fhaInternCard()+fhaRatesCard()+fhaFinsCard()+fhaImportCard();
+  if(!FHA.intern){fhaLoad();return `<div class="card"><h2>Admin settings</h2><p>Loading…</p></div>`}
+  return fhaInternCard()+fhaRatesCard()+fhaFinsCard();
+}
+// Admin → Bill data
+function adminImportHTML(){
+  if(!isAdmin())return '';
+  if(!FHA.imp){fhaLoad();return `<div class="card"><h2>Import bill tracker</h2><p>Loading…</p></div>`}
+  return fhaImportCard();
 }
 
 // ---- interns
 function fhaInternCard(){
-  const v=FHA.intern||{};if(v.error)return `<div class="card"><h2>Fiscal Hive for interns</h2><p class="desc">${esc(v.error)}</p></div>`;
+  const v=FHA.intern||{};if(v.error)return `<div class="card"><h2>Hive for interns</h2><p class="desc">${esc(v.error)}</p></div>`;
   const interns=((ADMIN&&ADMIN.users)||[]).filter(u=>!u.disabled&&isInternSection(u.section));
   const box=(name,sel,dis)=>FN_PANEL_LABELS.map(([k,l])=>`<label class="check"><input type="checkbox" data-fhip="${esc(name)}" value="${k}" ${sel.includes(k)?'checked':''} ${dis?'disabled':''}><span>${l}</span></label>`).join('');
-  return `<div class="card" id="fhaIntern"><h2>Fiscal Hive for interns</h2><p class="desc">The Executive Team (every Executive section except Intern and Lead Intern) gets the Fiscal Hive automatically. Interns and the Lead Intern see only the parts you turn on here, and can look but not route, remind or change anything.</p>
+  return `<div class="card" id="fhaIntern"><h2>Hive for interns <span class="pill muted tiny" style="vertical-align:3px">Admins</span></h2><p class="desc">The Executive Team (every Executive section except Intern and Lead Intern) gets the Hive automatically. Interns and the Lead Intern see only the parts you turn on here, and can look but not route, remind or change anything.</p>
    <span class="flabel">All interns</span><div class="fha-grid">${box('*',v.panels||[])}</div>
    ${interns.length?`<span class="flabel" style="margin-top:14px">Different for one person</span><div class="tablewrap" style="border:0"><table class="compact"><tbody>${interns.map(u=>{const own=Array.isArray((v.people||{})[u.username]);return `<tr><td style="white-space:nowrap"><b>${esc(u.name||u.username)}</b><div class="tiny muted">${esc(sectionName(u.section))}</div></td><td><label class="check"><input type="checkbox" data-fhiown="${esc(u.username)}" ${own?'checked':''}><span>Own settings</span></label><div class="fha-grid ${own?'':'hidden'}" data-fhibox="${esc(u.username)}">${box(u.username,own?v.people[u.username]:(v.panels||[]))}</div></td></tr>`}).join('')}</tbody></table></div>`:'<p class="small muted">No intern accounts yet.</p>'}
    <p><button class="btn primary" id="fhaInternSave">Save intern access</button></p></div>`;
@@ -123,14 +133,15 @@ function fhaFinsCard(){
   const c=v.cfg||{};const log=v.log||[];
   const st={card:['pass','New card'],duplicate:['muted','Already in the Hive'],skipped:['muted','Skipped']};
   return `<div class="card" id="fhaFins"><h2>FiNS email intake <span class="pill warn" style="vertical-align:3px">Experiment</span></h2>
-   <p class="desc">When FiNS emails the office that a bill’s fiscal note “is Now Public,” the bill goes straight into the Fiscal Hive Inbox, without waiting for the next Legislature data update. The office’s FiNS notifications need to go to an Exchange shared mailbox that Deseret Docket can read (see the IT handoff document). Only “Fiscal Note is Now Public” emails are used; everything else is skipped.</p>
-   <dl class="kv"><dt>Mailbox</dt><dd>${v.connected?'<span class="pill pass">Connected</span>':'<span class="pill warn">Not connected</span> <span class="small muted">Needs FINS_MAILBOX and the MS_* settings in Cloudflare</span>'}</dd>
+   <p class="desc">When FiNS emails the office that a bill’s fiscal note “is Now Public,” the bill goes straight into the Hive Inbox, without waiting for the next Legislature data update. The office’s FiNS notifications need to go to an Exchange shared mailbox that Deseret Docket can read (see the IT handoff document). Only “Fiscal Note is Now Public” emails are used; everything else is skipped.</p>
+   ${v.connected?'':`<div class="small rev-banner"><b>Waiting on IT.</b> The site can’t read FiNS emails yet, so turning this on does nothing until these are done (all in the IT handoff, part 4):<ol style="margin:6px 0 0 18px;padding:0"><li>IT makes a shared Outlook mailbox for FiNS emails and lets Deseret Docket read it.</li><li>Whoever manages the office in FiNS points FiNS’s emails at that mailbox.</li><li>The mailbox address and the Microsoft app keys go into the site’s settings (FINS_MAILBOX, MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).</li></ol>Until then, use <b>Try it with a pasted email</b> below to see what the site would read from a real FiNS email, and to put that bill in the Inbox by hand.</div>`}
+   <dl class="kv"><dt>Mailbox</dt><dd>${v.connected?'<span class="pill pass">Connected</span>':'<span class="pill warn">Not connected yet</span>'}</dd>
     <dt>Checking</dt><dd>${c.on?'Every 15 minutes':'Off'}</dd><dt>Last check</dt><dd>${c.lastRun?fmtLong(new Date(c.lastRun))+' '+fmtTime(new Date(c.lastRun)):'Never'}${c.lastError?`<div class="small" style="color:var(--maroon)">${esc(c.lastError)}</div>`:''}</dd></dl>
    <p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ${c.on?'':'primary'}" id="fiToggle">${c.on?'Turn off':'Turn on'}</button><button class="btn" id="fiCheck">Check the mailbox now</button></p>
    <details style="margin:10px 0"><summary class="small"><b>Try it with a pasted email</b></summary><p class="small muted">Paste a FiNS email’s subject and body to see what the site reads from it.</p>
     <div class="field"><label for="fiSubj">Subject</label><input id="fiSubj" placeholder="FiNS | FN: S.B. 28 Unnumbered Fiscal Note is Now Public" style="width:100%"></div>
     <div class="field"><label for="fiBody">Body</label><textarea id="fiBody" placeholder="S.B. 28, Road Jurisdiction Amendments by Harper, Wayne A. has been numbered…"></textarea></div>
-    <label class="check"><input type="checkbox" id="fiCreate"><span>Also put it in the Fiscal Hive Inbox</span></label><p><button class="btn" id="fiTest">Read it</button></p><div id="fiOut"></div></details>
+    <label class="check"><input type="checkbox" id="fiCreate"><span>Also put it in the Hive Inbox</span></label><p><button class="btn" id="fiTest">Read it</button></p><div id="fiOut"></div></details>
    <span class="flabel">Emails read</span>${log.length?`<div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Received</th><th>Subject</th><th>What happened</th></tr></thead><tbody>${log.slice(0,40).map(x=>`<tr><td class="small" style="white-space:nowrap">${x.received?fmtMD(new Date(x.received))+' '+fmtTime(new Date(x.received)):''}</td><td class="small">${esc(x.subject)}</td><td class="small"><span class="pill ${(st[x.status]||['muted'])[0]}">${esc((st[x.status]||[0,x.status])[1])}</span>${x.num?` ${esc(shortNum(x.num))}`:''}${x.note?` <span class="muted">${esc(x.note)}</span>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Nothing read yet.</p>'}</div>`;
 }
 
@@ -197,23 +208,23 @@ function fhaImportCard(){
 }
 
 function fhAdminBind(){
-  if(!location.hash.startsWith('#admin')||!isAdmin())return;
+  if(!/^#(admin|hive)/.test(location.hash)||!isAdmin())return;
   // interns
   app.querySelectorAll('[data-fhiown]').forEach(x=>x.onchange=()=>{const b=app.querySelector(`[data-fhibox="${CSS.escape(x.dataset.fhiown)}"]`);if(b)b.classList.toggle('hidden',!x.checked)});
   on('fhaInternSave','onclick',async()=>{const pick=n=>[...app.querySelectorAll(`[data-fhip="${CSS.escape(n)}"]`)].filter(x=>x.checked).map(x=>x.value);const people={};
     app.querySelectorAll('[data-fhiown]').forEach(x=>{if(x.checked)people[x.dataset.fhiown]=pick(x.dataset.fhiown)});
-    try{FHA.intern=await api('fn/intern',{panels:pick('*'),people});toast('Intern access saved');route(true)}catch(e){toast(e.message)}});
+    try{FHA.intern=await api('hive/intern',{panels:pick('*'),people});toast('Intern access saved');route(true)}catch(e){toast(e.message)}});
   // rates
   on('rtFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{RATEUP=rateParse(await readSheetFile(f),f.name)}catch(err){RATEUP={err:err.message}}route(true)});
   app.querySelectorAll('[data-rtcol]').forEach(s=>s.onchange=()=>{RATEUP.role[+s.dataset.rtcol]=s.value;route(true)});
   app.querySelectorAll('[data-rtcat]').forEach(s=>s.onchange=()=>{RATEUP.cats[+s.dataset.rtcat]=s.value;route(true)});
   on('rtFy','onchange',e=>{RATEUP.fy=e.target.value});
   on('rtCancel','onclick',()=>{RATEUP=null;route(true)});
-  on('rtSave','onclick',async()=>{const rows=rateRows().filter(r=>r.cat);try{const j=await api('fn/rates',{fy:$('rtFy').value||'FY27',file:RATEUP.file,rows});FHA.rates={rates:j.rates,history:j.history};RATEUP=null;toast(`Saved ${plural(rows.length,'rate')}`);route(true)}catch(e){toast(e.message)}});
+  on('rtSave','onclick',async()=>{const rows=rateRows().filter(r=>r.cat);try{const j=await api('hive/rates',{fy:$('rtFy').value||'FY27',file:RATEUP.file,rows});FHA.rates={rates:j.rates,history:j.history};RATEUP=null;toast(`Saved ${plural(rows.length,'rate')}`);route(true)}catch(e){toast(e.message)}});
   // FiNS
-  on('fiToggle','onclick',async()=>{try{const j=await api('fn/fins',{action:'toggle',on:!(FHA.fins.cfg||{}).on});FHA.fins.cfg=j.cfg;toast(j.cfg.on?'FiNS intake is on':'FiNS intake is off');route(true)}catch(e){toast(e.message)}});
-  on('fiCheck','onclick',async()=>{try{const j=await api('fn/fins',{action:'check'});toast(j.error?j.error:`Checked: ${plural(j.seen||0,'email')}, ${plural(j.added||0,'new card')}`);FHA.fins=await api('fn/fins');if(typeof FH!=='undefined')FH=null;route(true)}catch(e){toast(e.message)}});
-  on('fiTest','onclick',async()=>{try{const j=await api('fn/fins',{action:'test',subject:$('fiSubj').value,body:$('fiBody').value,create:$('fiCreate').checked});const p=j.parsed;
+  on('fiToggle','onclick',async()=>{try{const j=await api('hive/fins',{action:'toggle',on:!(FHA.fins.cfg||{}).on});FHA.fins.cfg=j.cfg;toast(j.cfg.on?'FiNS intake is on':'FiNS intake is off');route(true)}catch(e){toast(e.message)}});
+  on('fiCheck','onclick',async()=>{try{const j=await api('hive/fins',{action:'check'});toast(j.error?j.error:`Checked: ${plural(j.seen||0,'email')}, ${plural(j.added||0,'new card')}`);FHA.fins=await api('hive/fins');if(typeof FH!=='undefined')FH=null;route(true)}catch(e){toast(e.message)}});
+  on('fiTest','onclick',async()=>{try{const j=await api('hive/fins',{action:'test',subject:$('fiSubj').value,body:$('fiBody').value,create:$('fiCreate').checked});const p=j.parsed;
     $('fiOut').innerHTML=p?`<dl class="kv small"><dt>Bill</dt><dd>${esc(shortNum(p.num))} (${esc(sessName(p.session))})</dd><dt>Title</dt><dd>${esc(p.title||'—')}</dd><dt>Sponsor</dt><dd>${esc(p.sponsor||'—')}</dd><dt>Analyst</dt><dd>${esc(p.analyst||'—')}</dd><dt>Drafting attorney</dt><dd>${esc(p.attorney||'—')}</dd><dt>Bill page</dt><dd><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a></dd><dt>PDF</dt><dd>${esc(p.pdf)}</dd></dl>${j.made?`<p class="small"><b>${j.made.status==='card'?'Added to the Inbox.':'Not added: '+esc(j.made.note)}</b></p>`:''}`:'<p class="small" style="color:var(--maroon)">That isn’t a “Fiscal Note is Now Public” email, so the site would skip it.</p>';if(j.made&&j.made.status==='card'&&typeof FH!=='undefined')FH=null}catch(e){toast(e.message)}});
   // import
   on('impFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{const rows=await readSheetFile(f);const sc=r=>r.filter(h=>h&&impGuess(h,(FHA.imp||{}).mapping)!=='ignore').length;let hi=0;rows.slice(0,8).forEach((r,i)=>{if(sc(r)>sc(rows[hi]))hi=i});const head=rows[hi]||[];

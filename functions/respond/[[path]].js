@@ -1,4 +1,4 @@
-// Pages division staff open from a Fiscal Hive email. No sign-in: the link's token identifies the
+// Pages division staff open from a Hive email. No sign-in: the link's token identifies the
 // request, and it only works for that request.
 //   /respond/<token>?a=none     records "no impact" (confirms with one tap if the browser blocks scripts)
 //   /respond/<token>?a=impact   the fiscal impact form. It asks the same questions as the Legislature's fiscal note
@@ -6,7 +6,7 @@
 //                               the office's own FTE questions, with suggested answers filled in from the bill. Then a
 //                               confirm page; nothing is saved until they press "Confirm and send".
 //   /respond/<token>?a=wrong    form: which division should get it instead
-import { ensureFiscal, unitConfig, logFn, settleCard, getRates, fteEstimate, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, billPdfUrl } from "../../lib/fiscal.js";
+import { ensureHive, unitConfig, logFn, settleCard, getRates, fteEstimate, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, billPdfUrl } from "../../lib/hive.js";
 import { BEE, BEE_CSS } from "../../lib/logo.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -27,7 +27,7 @@ const COLS = ["on", "y1", "y2", "y3"];
 
 function page(title, body, status = 200, script = "") {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>${esc(title)} · Fiscal Hive</title><style>
+<title>${esc(title)} · Hive</title><style>
 :root{--navy:#002147;--steel:#3c5a78;--gold:#e9d8a6;--cream:#fffdf2;--ink:#333;--muted:#5b6672;--line:#dbe3ea;--field:#a8b7c6;--row:#ebf4f8;--maroon:#78081c;--green:#2f6f3a;--honey:#e3a52a;--bee-ink:#2a2418;--wing:#eef3f7;--wing-line:#9aa8b4}
 *{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
 header{background:var(--navy);color:#fff;border-bottom:4px solid var(--gold);padding:14px 20px;display:flex;align-items:center;gap:10px;font-weight:600}
@@ -52,7 +52,7 @@ table.amt{width:100%;border-collapse:collapse;font-size:14.5px}table.amt th{text
 .est table{width:100%;font-size:13.5px;border-collapse:collapse}.est td{padding:2px 4px}.est .r{text-align:right}.cnt{font-size:12px;color:var(--muted);text-align:right}
 dl.sum{display:grid;grid-template-columns:minmax(150px,220px) 1fr;gap:6px 14px;margin:6px 0}dl.sum dt{color:var(--muted);font-size:14px}dl.sum dd{margin:0;white-space:pre-wrap}
 .hidden{display:none}
-</style></head><body><header>${BEE}Fiscal Hive · Deseret Docket</header><main><div class="card">${body}</div></main>
+</style></head><body><header>${BEE}Hive · Deseret Docket</header><main><div class="card">${body}</div></main>
 <footer>Attorney Work Product / Attorney-Client Communication</footer>${script}</body></html>`, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" } });
 }
 
@@ -155,14 +155,14 @@ function fteBlock(d) {
    <template id="fteTpl">${one("__I__", {})}</template></div>`;
 }
 function estimateBlock(rates) {
-  return `<div class="est" id="est" data-show="fte"><b>The office's estimated fiscal impact</b>${rates ? ` <span class="tiny">from Finance's ${esc(rates.fy)} rates</span>` : ""}
+  return `<div class="est" id="est" data-show="fte"><b>The office's estimated cost</b>${rates ? ` <span class="tiny">from Finance's ${esc(rates.fy)} rates</span>` : ""}
     <div id="estBody">${rates ? '<p class="muted">Pick each FTE’s position and work location to see the estimate.</p>' : '<p class="muted">Finance’s rates spreadsheet hasn’t been uploaded yet, so the site can’t estimate FTE costs. Enter your own amounts above.</p>'}</div>
     ${rates ? '<button type="button" class="sec sm" id="useEst" disabled>Use this estimate for the amounts</button> <span class="tiny">Puts the ongoing cost and the first year’s one-time cost in both State Expenditure and State Revenue (FiNS needs them to match). You can still change them.</span>' : ""}</div>`;
 }
 function impactForm(ctx, d, errors) {
   const { billBox, already, sug, rates } = ctx;
-  return `<h1>Probable fiscal impact</h1>${billBox}${already}
-   <p class="muted">These are the same questions the Legislature’s fiscal note system (FiNS) asks, so the office can copy your answers straight in. Answers marked <span class="sug">Suggested</span> were filled in from the bill: check and change them. You’ll see everything on a confirm page before it’s sent.</p>
+  return `<h1>Probable impact</h1>${billBox}${already}
+   <p class="muted">Think about the bill’s whole impact on your section: what it would cost, and also the staff time, new duties, reports, rules or caseload it would bring. These are the same questions the Legislature’s fiscal note system (FiNS) asks, so the office can copy your answers straight in. Answers marked <span class="sug">Suggested</span> were filled in from the bill: check and change them. You’ll see everything on a confirm page before it’s sent.</p>
    ${errors && errors.length ? `<div class="err" role="alert"><b>Please fix ${errors.length === 1 ? "this" : "these"}:</b><ul>${errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
    <form method="post" id="fx" novalidate><input type="hidden" name="a" value="impact"><input type="hidden" name="step" value="review">
    <h2 style="border:0;padding:0;margin-top:10px">Any impact</h2>
@@ -244,21 +244,21 @@ function blankFrom(sug, prior) {
 
 export async function onRequest({ request, env, params }) {
   if (!env.DB) return page("Not set up", "<h1>Not set up yet</h1>", 503);
-  const db = env.DB; await ensureFiscal(db);
+  const db = env.DB; await ensureHive(db);
   const url = new URL(request.url);
   const token = String((params.path || [])[0] || "");
-  const req = /^[0-9a-f]{40}$/.test(token) ? await db.prepare("SELECT * FROM fn_requests WHERE token = ?").bind(token).first() : null;
+  const req = /^[0-9a-f]{40}$/.test(token) ? await db.prepare("SELECT * FROM hive_requests WHERE token = ?").bind(token).first() : null;
   if (!req) return page("Link not found", "<h1>That link didn’t work</h1><p>It may be mistyped, or the request was withdrawn. Contact the person who sent it.</p>", 404);
   if (req.sent_at && Date.now() - new Date(req.sent_at) > TOKEN_DAYS * 864e5) return page("Link expired", "<h1>This link has expired</h1><p>Contact the person who sent the request for a new one.</p>", 410);
   if (req.status === "rerouted") return page("Sent elsewhere", "<h1>This request went to another section</h1><p>Thanks for pointing it the right way. Nothing more is needed from you.</p>");
-  const card = await db.prepare("SELECT * FROM fn_cards WHERE id = ?").bind(req.card_id).first();
+  const card = await db.prepare("SELECT * FROM hive_cards WHERE id = ?").bind(req.card_id).first();
   const cfg = await unitConfig(env, db, url.origin);
   const divName = (id) => ((cfg.divisions || []).find((d) => d.id === id) || {}).name || id;
   const yr = +String(card.session).slice(0, 4);
   YEARS = [yr, yr + 1, yr + 2];
   const billBox = `<div class="bill"><b>${esc(shortNum(card.num))}${card.version ? ` (${esc(card.version)})` : ""}</b>: ${esc(card.title)}<div class="muted">Asked of ${esc(divName(req.division))} · <a href="https://le.utah.gov/~${esc(String(card.session).slice(0, 4))}/bills/static/${esc(card.num)}.html" target="_blank" rel="noopener">Read the bill</a> · <a href="${esc(billPdfUrl(card))}" target="_blank" rel="noopener">Bill PDF</a></div></div>`;
   const prior = obj(req.answer);
-  const already = req.answered_at ? `<p class="muted">Already answered ${req.status === "no_impact" ? "“no impact”" : req.status === "impact" ? "“probable fiscal impact”" : "“wrong section”"} on ${new Date(req.answered_at).toLocaleDateString("en-US", { timeZone: "America/Denver" })}. Sending again replaces that answer.</p>` : "";
+  const already = req.answered_at ? `<p class="muted">Already answered ${req.status === "no_impact" ? "“no impact”" : req.status === "impact" ? "“probable impact”" : "“wrong section”"} on ${new Date(req.answered_at).toLocaleDateString("en-US", { timeZone: "America/Denver" })}. Sending again replaces that answer.</p>` : "";
 
   if (request.method === "POST") {
     const f = await request.formData();
@@ -272,9 +272,9 @@ export async function onRequest({ request, env, params }) {
       let d;
       if (f.get("data")) { try { d = fromData(JSON.parse(String(f.get("data")))); } catch { d = null; } }
       if (!d) d = readForm(f);
-      if (step === "edit") return page("Probable fiscal impact", impactForm(ctx, d, []), 200, formScript(rates));
+      if (step === "edit") return page("Probable impact", impactForm(ctx, d, []), 200, formScript(rates));
       const errors = check(d);
-      if (errors.length) return page("Probable fiscal impact", impactForm(ctx, d, errors), 400, formScript(rates));
+      if (errors.length) return page("Probable impact", impactForm(ctx, d, errors), 400, formScript(rates));
       const est = d.fte.yes === "yes" && rates ? { ...fteEstimate(rates, d.fte.list), fy: rates.fy } : null;
       if (step !== "send") return page("Check your answers", confirmPage(ctx, d, est));
       // Saved: the full FiNS-shaped answer, plus the totals the dashboard and the Appropriations check use.
@@ -287,12 +287,12 @@ export async function onRequest({ request, env, params }) {
       };
       const status = d.any.impact === "yes" ? "impact" : "no_impact";
       await db.batch([
-        db.prepare("UPDATE fn_requests SET status = ?, answer = ?, answered_at = ? WHERE id = ?").bind(status, JSON.stringify(answer), t, req.id),
+        db.prepare("UPDATE hive_requests SET status = ?, answer = ?, answered_at = ? WHERE id = ?").bind(status, JSON.stringify(answer), t, req.id),
         logFn(db, req.card_id, `${divName(req.division)}${d.by ? " (" + d.by + ")" : ""}`, `answered ${status}${answer.amount ? " $" + answer.amount : ""}${d.any.reg === "yes" ? " · burden " + BNAME[d.any.burden] : ""}${answer.fte.yes ? " · " + answer.fte.list.length + " FTE" : ""}`),
       ]);
       await settleCard(db, req.card_id);
       if (answer.fte.yes) { try { await financeEmail(env, db, url.origin, card, divName(req.division), answer); } catch { /* logged in the outbox */ } }
-      return page("Thank you", `<h1 class="ok">Thank you</h1>${billBox}<p>Recorded: <b>${status === "impact" ? "probable fiscal impact" : "no fiscal impact"}</b>${answer.amount ? `, about ${money(on)} ongoing and ${money(one)} one-time` : ""}${answer.fte.yes ? `, with ${answer.fte.list.length} FTE${answer.fte.list.length === 1 ? "" : "s"} (Finance has been told)` : ""}. The office will follow up if they have questions.</p><p class="muted">You can close this tab.</p>`);
+      return page("Thank you", `<h1 class="ok">Thank you</h1>${billBox}<p>Recorded: <b>${status === "impact" ? "probable impact" : "no impact"}</b>${answer.amount ? `, about ${money(on)} ongoing and ${money(one)} one-time` : ""}${answer.fte.yes ? `, with ${answer.fte.list.length} FTE${answer.fte.list.length === 1 ? "" : "s"} (Finance has been told)` : ""}. The office will follow up if they have questions.</p><p class="muted">You can close this tab.</p>`);
     }
     let status, answer, msg;
     if (a === "none") { status = "no_impact"; answer = { by: String(f.get("by") || "").slice(0, 80) }; msg = "Recorded: <b>no fiscal impact</b>. Thank you!"; }
@@ -303,7 +303,7 @@ export async function onRequest({ request, env, params }) {
       msg = `Thanks. We’ve told the office this should go to <b>${esc(sugg === "unknown" ? "another section" : divName(sugg))}</b>. They’ll send it on.`;
     } else return page("Unknown answer", "<h1>Something went wrong</h1>", 400);
     await db.batch([
-      db.prepare("UPDATE fn_requests SET status = ?, answer = ?, answered_at = ? WHERE id = ?").bind(status, JSON.stringify(answer), t, req.id),
+      db.prepare("UPDATE hive_requests SET status = ?, answer = ?, answered_at = ? WHERE id = ?").bind(status, JSON.stringify(answer), t, req.id),
       logFn(db, req.card_id, `${divName(req.division)}${answer.by ? " (" + answer.by + ")" : ""}`, `answered ${status}${answer.suggest ? " → " + answer.suggest : ""}`),
     ]);
     await settleCard(db, req.card_id);
@@ -320,7 +320,7 @@ export async function onRequest({ request, env, params }) {
   if (a === "impact") {
     const rates = await getRates(db);
     const sug = await suggestions(env, url.origin, card);
-    return page("Probable fiscal impact", impactForm({ billBox, already, sug, rates }, blankFrom(sug, prior), []), 200, formScript(rates));
+    return page("Probable impact", impactForm({ billBox, already, sug, rates }, blankFrom(sug, prior), []), 200, formScript(rates));
   }
   if (a === "wrong") {
     const groups = {};
@@ -330,5 +330,5 @@ export async function onRequest({ request, env, params }) {
       <label for="suggest">Who should receive it</label><select id="suggest" name="suggest" required><option value="">Choose a section…</option>${Object.entries(groups).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("")}</optgroup>`).join("")}<option value="unknown">Not sure, but not us</option></select>
       <label for="note">Note for the office (optional)</label><textarea id="note" name="note"></textarea>${byField}<button>Send back to the office</button></form>`);
   }
-  return page("Fiscal impact check", `<h1>Fiscal impact check</h1>${billBox}${already}<p>Choose an answer:</p><p><a href="?a=none">No impact</a> · <a href="?a=impact">Probable fiscal impact</a> · <a href="?a=wrong">Wrong section</a></p>`);
+  return page("Impact check", `<h1>Impact check</h1>${billBox}${already}<p>Choose an answer:</p><p><a href="?a=none">No impact</a> · <a href="?a=impact">Probable impact</a> · <a href="?a=wrong">Wrong section</a></p>`);
 }

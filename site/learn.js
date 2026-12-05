@@ -63,19 +63,6 @@ document.addEventListener('keydown',e=>{
 });
 const keyHint=(n=4)=>`<p class="tiny muted lg-keys">Keys: <kbd>1</kbd>–<kbd>${n}</kbd> to answer · <kbd>Enter</kbd> for the next one</p>`;
 
-const STEPS=[
- ['Bill file opened','A legislator asks Legislative Research and General Counsel to draft a bill. Only the title is public at first.','📝'],
- ['Numbered and introduced','The bill gets a number (H.B. 12, S.B. 3) and a first reading on the floor of the house where it started.','🔢'],
- ['Rules Committee','Rules decides which standing committee hears it. Bills can sit in Rules a long time, or never leave.','🗂️'],
- ['Standing committee hearing','The sponsor presents, the public testifies, and the committee votes: favorable, held, amended, or substituted.','🏛️'],
- ['Second reading calendar','Back on the floor. In the Senate, bills are debated and voted on second reading too.','📋'],
- ['Third reading and final vote','The final debate and vote in that house. A bill can be circled (put on hold) and uncircled later.','🗳️'],
- ['The other house','It all repeats in the second chamber: Rules, committee, second and third readings.','🔁'],
- ['Concurrence','If the second house changed the bill, the first house must agree (concur) to the changes.','🤝'],
- ['Enrolled','The final text is prepared and signed by the Speaker and the Senate President.','✒️'],
- ['Governor','The governor has 20 days after the session ends to sign or veto. Bills not acted on become law without a signature.','🏢'],
- ['Effective date','Most bills take effect in early May. Some take effect on signing or another date in the bill.','📅'],
-];
 const TERMS=[
  ['Circled','A bill is placed on hold on the floor until a member moves to uncircle it.',['Sent back to committee for good','Passed with no debate','Combined with another bill']],
  ['Sine die','The final adjournment of the session, at midnight on the 45th day.',['The first day of the session','A vote to override a veto','A tie vote']],
