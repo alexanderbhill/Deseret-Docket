@@ -33,13 +33,6 @@
    "id": "admin",
    "name": "Administration",
    "color": "#4d6b5c"
-  },
-  {
-   "id": "finance",
-   "name": "Finance",
-   "color": "#5c6b2e",
-   "designate": false,
-   "_about": "The office's Finance team. Used for accounts and for the Fiscal Hive's FTE emails (Finance gets an email whenever a division says a bill needs new FTEs); never offered as a bill department or division."
   }
  ],
  "divisions": [
@@ -969,9 +962,10 @@
   },
   {
    "id": "fi-finance",
-   "dept": "finance",
+   "dept": "admin",
+   "designate": false,
    "name": "Finance",
-   "_about": "Finance staff. Gets the Fiscal Hive's FTE emails. Fiscal Hive → Settings → Who gets requests can name the exact people; otherwise accounts in this section get them.",
+   "_about": "Finance staff, under Administration. \"designate\": false: used for accounts, the org chart and the Hive's FTE emails, never offered as a bill's division. Gets the Fiscal Hive's FTE emails. Fiscal Hive → Settings → Who gets requests can name the exact people; otherwise accounts in this section get them.",
    "keywords": [],
    "codes": []
   }
@@ -1079,6 +1073,38 @@
   "2027GS": {
    "start": "2027-01-19",
    "sineDie": "2027-03-05T23:59",
+   "_dayOnTheHill_about": "Waggle shows a Day on the Hill tile on the day plan. List each year's Day on the Hill events here (date as YYYY-MM-DD). Only events held in the Rotunda show (a location listing several rooms counts if one is the Rotunda); events marked \"weekly\": true are left out.",
+   "dayOnTheHill": [
+     {"date": "2027-01-21", "event": "Outdoor Recreation Day on the Hill", "time": "7–10 a.m.", "location": "Rotunda"},
+     {"date": "2027-01-21", "event": "Nonprofit Day on the Hill", "time": "9 a.m.–2 p.m.", "location": "Copper Room / Board Room / Rotunda"},
+     {"date": "2027-01-21", "event": "NABIP Utah Day on the Hill", "time": "2–6 p.m.", "location": "Board Room / Rotunda"},
+     {"date": "2027-01-22", "event": "History Day on the Hill", "time": "7–11 a.m.", "location": "Rotunda"},
+     {"date": "2027-01-22", "event": "Humanities Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-01-26", "event": "Charter Day on the Hill", "time": "7 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-01-27", "event": "Utah Land and Title Association Day on the Hill", "time": "7–10 a.m.", "location": "Rotunda"},
+     {"date": "2027-01-28", "event": "STEM Day on the Hill", "time": "7–10 a.m.", "location": "Rotunda"},
+     {"date": "2027-01-28", "event": "Aerospace and Defense Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-01-29", "event": "Tourism Day on the Hill", "time": "10:45 a.m.–2 p.m.", "location": "Board Room / Rotunda"},
+     {"date": "2027-01-29", "event": "Refugee Day on the Hill", "time": "3–6 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-02", "event": "UAPA Day on the Hill", "time": "7–11 a.m.", "location": "Rotunda / Aspen Room"},
+     {"date": "2027-02-03", "event": "WSU Day on the Hill", "time": "10:30 a.m.–6 p.m.", "location": "South Conference Center / Rotunda"},
+     {"date": "2027-02-03", "event": "UIPA Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-04", "event": "Library Day on the Hill", "time": "7–10 a.m.", "location": "Rotunda"},
+     {"date": "2027-02-04", "event": "Museum Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-04", "event": "Utah Electrification Day on the Hill", "time": "3–6 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-05", "event": "Utah Farm Bureau Day on the Hill", "time": "8 a.m.–2 p.m.", "location": "North Conference Center / South Steps / Rotunda"},
+     {"date": "2027-02-05", "event": "UEA Retired Day on the Hill", "time": "3–6 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-08", "event": "USHE Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-08", "event": "Housing Day on the Hill", "time": "3–6 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-09", "event": "Snow College Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-11", "event": "BYU Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-16", "event": "Fishing Utah Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-19", "event": "Diplomacy Day on the Hill", "time": "3–6 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-24", "event": "Manufacturing Day on the Hill", "time": "7–10 a.m.", "location": "Rotunda"},
+     {"date": "2027-02-24", "event": "Afterschool Day on the Hill", "time": "3–6 p.m.", "location": "Rotunda"},
+     {"date": "2027-02-25", "event": "WGU Day on the Hill", "time": "10:30 a.m.–6 p.m.", "location": "Board Room / Rotunda"},
+     {"date": "2027-02-26", "event": "Utah Career and Technical Education Day on the Hill", "time": "11 a.m.–2 p.m.", "location": "Rotunda"}
+   ],
    "deadlines": [
     [
      "2026-11-18",
@@ -1175,6 +1201,8 @@
   }
  },
  "_designations_about": "Outside committees whose positions the office tracks. Their positions use the same scale as the office's positions.",
+ "_legNews_about": "Updates → Legislature in the news keeps only Utah Legislature stories. utahSignals: phrases that count as a Utah signal (regular expressions, case ignored). A Utah legislator (\"Rep. Last\", \"Sen. Last\" or their full name) and this session's bill numbers count too, and so does capitolHill together with a word from capitolHillWith. A story with no Utah signal is dropped, and so is one whose headline has an exclude word or a delegation name without a Utah signal in the headline.",
+ "legNews": {"utahSignals": ["Utah Legislature", "Utah State Legislature", "Utah House", "Utah Senate", "Utah lawmakers?", "Utah legislators?", "Utah legislative", "Utah state (?:senator|representative|senators|representatives|lawmakers?|legislators?)", "state lawmakers in Utah", "Utah House Speaker", "Utah Senate President", "Speaker Mike Schultz", "Senate President Stuart Adams", "Utah State Capitol"], "capitolHill": ["Capitol Hill"], "capitolHillWith": ["Utah", "Salt Lake"], "exclude": ["Congress", "congressional", "U\\.S\\. House", "U\\.S\\. Senate", "US House", "US Senate", "federal"], "delegation": ["John Curtis", "Sen\\.? Curtis", "Mike Lee", "Sen\\.? Lee", "Celeste Maloy", "Rep\\.? Maloy", "Burgess Owens", "Rep\\.? Owens", "Blake Moore", "Rep\\.? Moore", "Mike Kennedy", "Rep\\.? Kennedy"]},
  "_newsFeeds_about": "News sources for each bill's Media & Sentiment tab. Add or remove feeds here (any RSS or Atom feed URL). Feeds that fail are skipped.",
  "newsFeeds": [
   {

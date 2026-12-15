@@ -34,15 +34,15 @@
 // The email job (GitHub Actions, header X-Cron-Key):
 //   GET  /api/cron/subs          confirmed subscriptions and the bills each one covers
 //   POST /api/cron/send          { emails: [...] } sends through Resend and records what went out
-import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, threshold, logFn, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, getRates, RATE_CATS, MAX_AUTO_REMINDERS } from "../../lib/hive.js";
-import { finsTick, finsCfg, parseFinsEmail, cardFromFins } from "../../lib/fins.js";
+import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, threshold, logFn, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, getRates, RATE_CATS, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
+import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
-import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick } from "../../lib/outreach.js";
+import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick, bdayTick, bdayCfg, saveBdayCfg, derHolders, BDAY_MODES, DER_SECTION } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
 import { ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS, isExecSection, cleanPhone, setPhoneOp } from "../../lib/auth.js";
 import { ensureActivity, logActivity, listActivity, itemActivity, SOURCES as ACT_SOURCES } from "../../lib/activity.js";
-import { ensureWaggle, isLead, isIntern, internList, beeCfg, saveCfg, getDay, savePlan, history as beeHistory, myDays, sendAssignments, listReports, saveReport, compiledHTML, deliver as beeDeliver, DAY_RE } from "../../lib/waggle.js";
+import { ensureWaggle, isLead, isIntern, internList, beeCfg, saveCfg, getDay, savePlan, history as beeHistory, myDays, sendAssignments, listReports, saveReport, compiledHTML, deliver as beeDeliver, DAY_RE, listRequests, saveRequest, requestsOpen, listSwaps, swapRequest, swapAct, assignmentsOf } from "../../lib/waggle.js";
 
 const DEPTS = new Set(["criminal", "civil", "pp", "appellate", "admin"]);
 const PRIORITIES = new Set(["high", "priority", "watching", "notrelevant"]);
@@ -489,7 +489,8 @@ export async function onRequest(context) {
         let fins = null; try { fins = await finsTick(env, db); } catch (e) { fins = { error: String(e.message || e) }; }
         const r = { ...(await hiveTick(env, db, url.origin)), fins };
         let outreach = 0; try { outreach = await outreachTick(env, db, url.origin); } catch (e) { outreach = String(e.message || e); }
-        return json({ ...r, outreach });
+        let birthdays = null; try { birthdays = await bdayTick(env, db, url.origin); } catch (e) { birthdays = { error: String(e.message || e) }; }
+        return json({ ...r, outreach, birthdays });
       }
       if (route === "cron/send" && method === "POST") {
         const emails = (Array.isArray(body.emails) ? body.emails : []).slice(0, 100);
@@ -847,6 +848,7 @@ export async function onRequest(context) {
       if ("guideSeen" in body) next.guideSeen = !!body.guideSeen; // the intern guide pop-up, shown once after an intern's account is approved
       if (Array.isArray(body.learnSeen)) next.learnSeen = [...new Set(body.learnSeen.filter((k) => typeof k === "string" && /^[a-z0-9:/._-]{1,120}$/i.test(k)))].slice(0, 60); // Learn tiles opened
       if ("fav" in body) next.fav = String(body.fav || "").slice(0, 40);
+      if ("billView" in body) { const v = String(body.billView || ""); if (/^[a-z]{2,12}$/.test(v)) next.billView = v; else delete next.billView; } // Bills page default view (gear menu)
       if ("session" in body) { const v = String(body.session || ""); if (/^\d{4}[A-Z0-9]{2,4}$/.test(v)) next.session = v; else delete next.session; }
       if (body.pred && typeof body.pred === "object" && KEY_RE.test(String(body.pred.key || ""))) {
         next.pred = { ...(next.pred || {}) };
@@ -877,7 +879,7 @@ export async function onRequest(context) {
       if (panels !== "all" && !panels.length) return bad("Your account can't open the Hive. Ask an admin.", 403);
       // Interns with some panels turned on can look, never change anything.
       const limited = panels !== "all";
-      if (limited && !((route === "hive/state" && method === "GET") || (route === "hive/log" && method === "GET" && panels.includes("log")))) return bad("Interns can look at the parts of the Hive an admin turned on, but can't change anything.", 403);
+      if (limited && !((route === "hive/state" && method === "GET") || (route === "hive/log" && method === "GET" && panels.includes("log")) || (route === "hive/responses" && method === "POST" && panels.includes("status")))) return bad("Interns can look at the parts of the Hive an admin turned on, but can't change anything.", 403);
       await ensureHive(db);
       const t = new Date().toISOString();
       const touch = () => db.prepare("INSERT INTO hive_activity (username, at) VALUES (?, ?) ON CONFLICT(username) DO UPDATE SET at=excluded.at").bind(user.name, t);
@@ -900,7 +902,7 @@ export async function onRequest(context) {
           cards: cards.map((c) => ({ ...c, ai: obj(c.ai), divisions: arr(c.divisions), meta: obj(c.meta) })),
           requests: reqs.map((r) => { let e; try { e = JSON.parse(r.emails || "[]"); } catch { e = []; } return { ...r, emails: Array.isArray(e) ? e : [...(e.to || []), ...(e.cc || [])], answer: obj(r.answer), token: undefined }; }),
           stats: allReqs, contacts: Object.fromEntries(crow.map((r) => [r.division, contactSet(r.emails)])),
-          sectionEmails: users.reduce((m, u) => { (m[u.section] = m[u.section] || []).push(u.email); return m; }, {}),
+          sectionEmails: users.reduce((m, u) => { (m[hiveUnit(u.section)] = m[hiveUnit(u.section)] || []).push(u.email); return m; }, {}),
           threshold: await threshold(db), mailReady: mailReady(env), mailVia: mailVia(env), me: user.name, customDivs: await customUnits(db),
           panels, maxAuto: MAX_AUTO_REMINDERS, rates: user.role === "admin" ? await getRates(db) : !!(await getRates(db)),
           ...(limited ? { contacts: {}, sectionEmails: {} } : {}),
@@ -910,7 +912,7 @@ export async function onRequest(context) {
       if (route === "hive/route" && method === "POST") {
         const id = String(body.id || "");
         if (!ID_RE.test(id)) return bad("Bad card");
-        const divs = [...new Set((Array.isArray(body.divisions) ? body.divisions : []).filter((d) => DIV_RE.test(d)))].slice(0, 8);
+        const divs = [...new Set((Array.isArray(body.divisions) ? body.divisions : []).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 8);
         if (!divs.length) return bad("Pick at least one division.");
         const ai = cleanAi(body.ai);
         const kept = ai.divs.length && ai.divs.length === divs.length && ai.divs.every((d) => divs.includes(d)) ? 1 : 0;
@@ -947,7 +949,7 @@ export async function onRequest(context) {
       }
       if (route === "hive/flush" && method === "POST") return json(await flushQueue(env, db, url.origin, user.name));
       if (route === "hive/reroute" && method === "POST") {
-        const id = String(body.id || ""), div = String(body.division || "");
+        const id = String(body.id || ""), div = hiveUnit(String(body.division || ""));
         if (!ID_RE.test(id) || !DIV_RE.test(div)) return bad("Pick a division.");
         const wrongs = (await db.prepare("SELECT id FROM hive_requests WHERE card_id = ? AND status IN ('wrong','nocontact')").bind(id).all()).results || [];
         const from = String(body.from || "");
@@ -1027,6 +1029,37 @@ export async function onRequest(context) {
         const rows = (await db.prepare("SELECT at, by, what FROM hive_log WHERE card_id = ? ORDER BY id DESC LIMIT 100").bind(id).all()).results || [];
         return json({ log: rows });
       }
+      // Answered fiscal notes → Download .csv: every division response in a time range (or the whole session), one row
+      // each. Only accounts that can see who has answered (full Hive, or an intern with the status panel). Each
+      // download goes in the Hive audit log (hive_log, card "_export"). The browser adds the sponsor and writes the file.
+      if (route === "hive/responses" && method === "POST") {
+        if (panels !== "all" && !panels.includes("status")) return bad("Your account can't see the Hive's response status.", 403);
+        const session = String(body.session || "");
+        if (!/^\d{4}[A-Z0-9]{2,4}$/.test(session)) return bad("Pick a session.");
+        const range = ["24h", "7d", "session", "custom"].includes(body.range) ? body.range : "7d";
+        const day = /^\d{4}-\d{2}-\d{2}$/;
+        let from = "", to = "";
+        if (range === "24h") from = new Date(Date.now() - 864e5).toISOString();
+        else if (range === "7d") from = new Date(Date.now() - 7 * 864e5).toISOString();
+        else if (range === "custom") {
+          if (!day.test(String(body.from || "")) || !day.test(String(body.to || ""))) return bad("Pick a start and an end date.");
+          if (body.from > body.to) return bad("The start date is after the end date.");
+          // Whole Mountain-time days (UTC−7 or −6): pad by 7 hours, the browser trims the edges with the exact dates.
+          from = new Date(Date.parse(body.from + "T00:00:00Z") + 6 * 36e5).toISOString(); to = new Date(Date.parse(body.to + "T23:59:59Z") + 7 * 36e5).toISOString();
+        }
+        let q = "SELECT r.id, r.card_id, r.division, r.status, r.sent_at, r.answered_at, r.answer, r.reminders, c.num, c.version, c.title, c.session, c.fins_done, c.meta FROM hive_requests r JOIN hive_cards c ON c.id = r.card_id WHERE c.session = ? AND r.answered_at IS NOT NULL AND r.status IN ('impact', 'no_impact', 'wrong')";
+        const args = [session];
+        if (from) { q += " AND r.answered_at >= ?"; args.push(from); }
+        if (to) { q += " AND r.answered_at <= ?"; args.push(to); }
+        q += " ORDER BY r.answered_at, c.num LIMIT 5000";
+        const rows = (await db.prepare(q).bind(...args).all()).results || [];
+        const POSN = Object.fromEntries(FTE_POSITIONS), LOCN = { dedicated: "Dedicated office workspace", shared: "Shared office workspace", remote: "Fully remote" };
+        const out = rows.map((r) => { const m = obj(r.meta); const a = obj(r.answer); const fl = (a.fte && a.fte.list) || [];
+          a.fteText = fl.map((f, i) => `FTE ${i + 1}: ${f.pos === "other" ? "Other (" + (f.title || "no title") + ")" : POSN[f.pos] || f.pos || "?"}, ${LOCN[f.loc] || f.loc || "location not given"}`).join("; ");
+          return { id: r.id, num: r.num, version: r.version, title: r.title, sponsor: m.sponsor || "", division: r.division, status: r.status, sent_at: r.sent_at, answered_at: r.answered_at, reminders: r.reminders || 0, fins_done: r.fins_done || "", answer: a }; });
+        await logFn(db, "_export", user.name, `downloaded Hive responses (.csv): ${session}, ${range === "custom" ? body.from + " to " + body.to : range}, ${out.length} rows`).run();
+        return json({ rows: out });
+      }
       if (route === "hive/finsdone" && method === "POST") {
         const id = String(body.id || "");
         if (!ID_RE.test(id)) return bad("Bad card");
@@ -1056,7 +1089,8 @@ export async function onRequest(context) {
       if (route === "hive/fins") {
         if (user.role !== "admin") return bad("Admins only.", 403);
         if (method === "GET") {
-          const log = (await db.prepare("SELECT id, at, received, subject, session, num, card_id, status, note FROM fins_mail ORDER BY received DESC LIMIT 100").all()).results || [];
+          await finsKindColumn(db);
+          const log = (await db.prepare("SELECT id, at, received, subject, session, num, card_id, status, note, kind FROM fins_mail ORDER BY received DESC LIMIT 100").all()).results || [];
           return json({ cfg: await finsCfg(db), connected: finsReady(env), log: log.map((x) => ({ ...x, id: undefined })) });
         }
         if (body.action === "toggle") {
@@ -1099,7 +1133,8 @@ export async function onRequest(context) {
       if (route === "waggle" && method === "GET") {
         const cfg = await beeCfg(db);
         const week = new Date(Date.now() - 7 * 3600e3 - 7 * 864e5).toISOString().slice(0, 10);
-        const out = { lead, me: user.name, cfg: lead ? cfg : { floorTime: cfg.floorTime, rooms: cfg.rooms }, mine: await myDays(db, user.name, cfg, week), today };
+        const out = { lead, me: user.name, cfg: lead ? cfg : { floorTime: cfg.floorTime, rooms: cfg.rooms, reqCutoff: cfg.reqCutoff }, mine: await myDays(db, user.name, cfg, week), today };
+        out.interns = out.interns || (await internList(env, db)).map((i) => ({ username: i.username, name: i.name, phone: i.phone, lead: i.lead })); // for swaps and partners
         if (lead) {
           out.interns = await internList(env, db);
           if (DAY_RE.test(day)) out.day = await getDay(db, day);
@@ -1113,6 +1148,9 @@ export async function onRequest(context) {
       if (route === "waggle/plan" && method === "POST") {
         const no = leadOnly(); if (no) return no;
         if (!DAY_RE.test(day)) return bad("Pick a day.");
+        // An intern's swap or hand-off changed the saved plan after this copy was loaded: don't overwrite it.
+        const cur = await getDay(db, day);
+        if (body.base && cur && cur.at > String(body.base) && /\((via|reversed)/.test(cur.by || "")) return bad("An intern swap or hand-off changed this day after you opened it. Reloading the plan.", 409);
         return json({ day: await savePlan(db, day, body.plan, sender.name) });
       }
       if (route === "waggle/send" && method === "POST") {
@@ -1140,6 +1178,31 @@ export async function onRequest(context) {
         if (!DAY_RE.test(day)) return bad("Pick a day.");
         const m = compiledHTML(url.origin, day, await listReports(db, day), await nameMap(env, db), url.searchParams.get("note") || "");
         return json({ html: m.html, count: m.count, subject: m.subject });
+      }
+      // Committee requests for a day: the lead sees everyone's, an intern their own.
+      if (route === "waggle/requests" && method === "GET") {
+        if (!DAY_RE.test(day)) return bad("Pick a day.");
+        const cfg = await beeCfg(db);
+        return json({ requests: await listRequests(db, day, lead ? "" : user.name), open: requestsOpen(day, cfg), cutoff: cfg.reqCutoff });
+      }
+      if (route === "waggle/request" && method === "POST") {
+        try { return json({ request: await saveRequest(db, user, body, await beeCfg(db)) }); } catch (e) { return bad(e.message); }
+      }
+      // Swaps and hand-offs
+      if (route === "waggle/assignments" && method === "GET") {
+        if (!DAY_RE.test(day)) return bad("Pick a day.");
+        const d = await getDay(db, day);
+        if (!d || (!lead && !Object.keys(d.sent || {}).length)) return json({ list: [] }); // interns see a day once it's been sent
+        return json({ list: assignmentsOf(d.plan) });
+      }
+      if (route === "waggle/swaps" && method === "GET") {
+        return json({ swaps: await listSwaps(db, DAY_RE.test(day) ? { day } : { since: new Date(Date.now() - 7 * 3600e3 - 7 * 864e5).toISOString().slice(0, 10) }) });
+      }
+      if (route === "waggle/swap" && method === "POST") {
+        try { return json({ swap: await swapRequest(env, db, url.origin, user, body) }); } catch (e) { return bad(e.message); }
+      }
+      if (route === "waggle/swap/act" && method === "POST") {
+        try { return json({ swap: await swapAct(env, db, url.origin, user, body, lead) }); } catch (e) { return bad(e.message); }
       }
       if (route === "waggle/deliver" && method === "POST") {
         const no = leadOnly(); if (no) return no;
@@ -1242,6 +1305,21 @@ export async function onRequest(context) {
     // Stored by chamber, district and last name, so a birthday found for an incoming legislator attaches to them
     // as soon as the Legislature's data lists them. { "H-3-belmont": { name, house, district, md: "04-21", src, by, at } }
     // Month and day only: no birth year is collected or shown (any year saved earlier is dropped on read).
+    // Outreach → Birthdays: how the Director of External Relations gets birthday reminders, and who holds that title now.
+    // Anyone with Outreach (or an admin) can look; the Director (or an admin) changes it.
+    if (route === "bdays/reminders") {
+      const isDer = user.section === DER_SECTION;
+      if (!(user.role === "admin" || isDer || (user.perms && user.perms.outreach))) return bad("Ask an admin to turn on Outreach for your account.", 403);
+      const cfg = await bdayCfg(db);
+      if (method === "POST") {
+        if (!(isDer || user.role === "admin")) return bad("Only the Director of External Relations (or an admin) can change the birthday reminders.", 403);
+        if (!BDAY_MODES.includes(body.mode)) return bad("Pick how the reminders work.");
+        cfg.mode = body.mode;
+        await saveBdayCfg(db, cfg, user.name);
+      }
+      const holders = await derHolders(db);
+      return json({ mode: cfg.mode, last: cfg.last, by: cfg.by, at: cfg.at, holders: holders.map((h) => ({ name: h.name, hasEmail: !!h.email })), canEdit: isDer || user.role === "admin" });
+    }
     if (route === "bdays") {
       const f = await db.prepare("SELECT v FROM settings WHERE k = 'bdays'").first();
       const all = f ? obj(f.v) : {};

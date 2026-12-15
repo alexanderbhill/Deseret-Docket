@@ -18,7 +18,10 @@ function mapPane(g,ch,vb,label,opts){
   const lead=opts.dots?leaders():null;
   const paths=g[ch].map(d=>`<path d="${d.d}" class="dist ${(opts.hl||{})[d.n]||''}" data-dist="${d.n}" ${opts.click?`tabindex="-1"`:''}><title>${ch==='H'?'House':'Senate'} District ${d.n}</title></path>`).join('');
   const dots=opts.dots?g[ch].map(d=>{const l=legForDist(ch,d.n);if(!l)return '';const pc=l.party==='D'?'d':l.party==='R'?'r':'o';
-    return `<circle cx="${d.c[0]}" cy="${d.c[1]}" r="${r.toFixed(2)}" class="dot ${pc} ${newMember(l)?'ring':''} ${lead.has(l.id)?'lead':''}" style="stroke-width:${(r*(lead.has(l.id)?0.5:0.36)).toFixed(2)}" data-info="leg:${esc(l.id)}" tabindex="0"><title>${esc(legTitle(l))}</title></circle>`}).join(''):'';
+    // Executive Appropriations (leadership): a thick near-black ring around the dot with a white gap, so it reads by
+    // shape and lightness (not color) against every party color and the white districts.
+    const ring=lead.has(l.id)?`<circle cx="${d.c[0]}" cy="${d.c[1]}" r="${(r*1.62).toFixed(2)}" class="leadring" style="stroke-width:${(r*0.42).toFixed(2)}" aria-hidden="true"/>`:'';
+    return ring+`<circle cx="${d.c[0]}" cy="${d.c[1]}" r="${r.toFixed(2)}" class="dot ${pc} ${newMember(l)?'ring':''} ${lead.has(l.id)?'lead':''}" style="stroke-width:${(r*0.36).toFixed(2)}" data-info="leg:${esc(l.id)}" tabindex="0"><title>${esc(legTitle(l))}</title></circle>`}).join(''):'';
   return `<figure class="mappane"><figcaption>${esc(label)}</figcaption><svg viewBox="${vb.map(v=>v.toFixed(1)).join(' ')}" class="umap ${opts.click?'clickable':''}" style="--sw:${sw}px" role="img" aria-label="${esc(label)} map of Utah ${ch==='H'?'House':'Senate'} districts">${g.counties.map(c=>`<path d="${c.d}" class="cty"/>`).join('')}${paths}${dots}</svg></figure>`;
 }
 function mapPair(g,ch,opts){return `<div class="mappair">${mapPane(g,ch,g.vb,'Statewide',opts)}${mapPane(g,ch,wasatchVB(g),'Wasatch Front, zoomed in',opts)}</div>`}
@@ -54,7 +57,7 @@ function refMap(){
   const ch=mapCh();const ls=g[ch].map(d=>legForDist(ch,d.n)).filter(Boolean);
   const R=ls.filter(l=>l.party==='R').length,D=ls.filter(l=>l.party==='D').length;
   return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h2>Where every legislator is</h2><p class="desc">One dot per ${ch==='H'?'representative':'senator'}, placed in the middle of their district. Hover a dot to see who it is and which cities or counties they cover; click for their profile.</p></div>${chSeg()}</div>
-   <div class="maplegend"><span><i class="lgd r"></i>Republican (${R})</span><span><i class="lgd d"></i>Democrat (${D})</span>${ls.some(l=>l.party!=='R'&&l.party!=='D')?`<span><i class="lgd o"></i>Other (${ls.filter(l=>l.party!=='R'&&l.party!=='D').length})</span>`:''}<span><i class="lgd ring"></i>Took office in the last three years</span><span><i class="lgd lead"></i>On Executive Appropriations (leadership)</span></div>
+   <div class="maplegend"><span><i class="lgd r"></i>Republican (${R})</span><span><i class="lgd d"></i>Democrat (${D})</span>${ls.some(l=>l.party!=='R'&&l.party!=='D')?`<span><i class="lgd o"></i>Other (${ls.filter(l=>l.party!=='R'&&l.party!=='D').length})</span>`:''}<span><i class="lgd ring"></i>Took office in the last three years</span><span><i class="lgd lead"></i>On Executive Appropriations (leadership): dark outer ring</span></div>
    ${mapPair(g,ch,{dots:true})}
    <p class="small" style="text-align:center"><a class="btn" href="#learn-map">${typeof ic==='function'?ic('trophy'):''}Play the district map game</a></p>
    <p class="tiny muted">District lines: Utah Geospatial Resource Center (2022–2032 districts).</p></div>`;

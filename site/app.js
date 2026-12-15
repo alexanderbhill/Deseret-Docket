@@ -52,7 +52,8 @@ const deptName=id=>(CONFIG.departments.find(d=>d.id===id)||{}).name||id;
 const deptColor=id=>(CONFIG.departments.find(d=>d.id===id)||{}).color||'var(--muted)';
 // Executive (and any department with "designate": false) is used for accounts, Hive and the org chart, never as a bill designation.
 const billDepts=()=>CONFIG.departments.filter(d=>d.designate!==false);
-const billDivs=()=>{const ok=new Set(billDepts().map(d=>d.id));return CONFIG.divisions.filter(d=>ok.has(d.dept))};
+// A division with "designate": false (Administration → Finance) is for accounts and Hive routing only, like Executive.
+const billDivs=()=>{const ok=new Set(billDepts().map(d=>d.id));return CONFIG.divisions.filter(d=>ok.has(d.dept)&&d.designate!==false)};
 // Hive custom divisions (added under Hive → Settings) are looked up here too.
 let FH_CUSTOM=[];
 const divById=id=>CONFIG.divisions.find(d=>d.id===id)||FH_CUSTOM.find(d=>d.id===id);
@@ -504,10 +505,30 @@ const FLT=lsGet('docket-flt-v5',null)||{show:null,dept:[],desig:[],pri:[],div:[]
 FLT.pos=FLT.pos||'';
 let PAGE=1;
 const saveFLT=()=>lsSet('docket-flt-v5',FLT);
+// Bills page default view. Every bill and bill file unless the person picked their own default (gear menu on the Bills
+// page, saved to their account as the billView pref). Guests always get the default. Show starts there on every visit.
+FLT.show=null;
+const BILLVIEW_DEFAULT='all';
+const myBillDiv=()=>{const s=ME&&ME.section;return s&&billDivs().some(d=>d.id===s)?s:''};
+function billDefault(){const v=ME&&ME.prefs&&ME.prefs.billView;return v&&showOptions().some(o=>o[0]===v)?v:BILLVIEW_DEFAULT}
+function billViewDlg(){
+  if(!ME)return;let dlg=$('bvDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='bvDlg';document.body.appendChild(dlg)}
+  const cur=billDefault(),S=UI.session;
+  dlg.innerHTML=`<form method="dialog" style="min-width:min(440px,100%)"><h2 style="margin-top:0">${ic('gear')}Your Bills page settings</h2>
+   <p class="desc">Pick what the Bills page shows when you open it. Only you see this choice; you can still switch <b>Show</b> any time.</p>
+   <fieldset style="border:0;padding:0;margin:0"><legend class="flabel">Default view</legend>
+   ${showOptions().map(([k,l,f])=>`<label class="check"><input type="radio" name="bvOpt" value="${esc(k)}" ${k===cur?'checked':''}><span>${esc(l)} <span class="tiny muted">(${allRows(S).filter(f).length.toLocaleString()} now)</span>${k===BILLVIEW_DEFAULT?' <span class="tiny muted">· default</span>':''}</span></label>`).join('')}</fieldset>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button type="button" class="btn primary" id="bvSave">Save</button><button type="button" class="btn" id="bvReset">Reset to default</button><span style="flex:1"></span><button type="button" class="btn" id="bvCancel">Cancel</button></div></form>`;
+  const save=async v=>{try{await api('prefs',{billView:v||''});ME.prefs=ME.prefs||{};if(v)ME.prefs.billView=v;else delete ME.prefs.billView;FLT.show=billDefault();PAGE=1;saveFLT();dlg.close();toast(v?'Saved. The Bills page opens to this view.':'Reset. The Bills page opens to every bill and bill file.');route(true)}catch(e){toast(e.message)}};
+  $('bvSave').onclick=()=>{const r=dlg.querySelector('input[name=bvOpt]:checked');save(r&&r.value!==BILLVIEW_DEFAULT?r.value:'')};
+  $('bvReset').onclick=()=>save('');$('bvCancel').onclick=()=>dlg.close();
+  dlg.showModal();
+}
 function showOptions(){
   const o=[];
   if(ME) o.push(['office','Office list',onOffice]);
   if(ME) o.push(['mine','Assigned to me',mineAssigned]);
+  if(myBillDiv()) o.push(['mydiv',`My division’s bills (${divName(myBillDiv())})`,b=>divWork(b,myBillDiv())]);
   o.push(['all','Every bill and bill file',()=>true],['numbered','Numbered bills',b=>!b.file],['files','Bill files (not numbered)',b=>b.file],
     ['changed','Changed today',changedToday],['week','Hearing in the next 7 days',b=>{const h=nextHearing(b);return h&&(h.d-TODAY)/864e5<7}],
     ['newver','New version in the last 7 days',b=>b.vd&&b.vd.at&&b.vd.at.slice(0,10)>=ymd(new Date(Date.now()-7*864e5))],
@@ -520,7 +541,7 @@ function showOptions(){
 const divWork=(b,id)=>divsOf(b).includes(id)||(b.sug||[]).includes(id);
 function filteredBills(){
   const S=UI.session; const opts=showOptions();
-  if(!FLT.show||!opts.find(o=>o[0]===FLT.show)) FLT.show=ME?'office':'all';
+  if(!FLT.show||!opts.find(o=>o[0]===FLT.show)) FLT.show=billDefault();
   const f=opts.find(o=>o[0]===FLT.show)[2];
   const q=FLT.find.toLowerCase().trim().replace(/^(hb|sb|hcr|scr|hjr|sjr|hr|sr)\.?\s*(\d+)$/,(m,a,n)=>a+n.padStart(4,'0'));
   let rows=allRows(S).filter(f);
@@ -570,7 +591,7 @@ function pageBills(){
   const opts=showOptions();
   const sp=FLT.sponsor&&legById(FLT.sponsor);
   return shell('bills',`${billsNav('bills')}${WATCHOPEN&&ME?watchCard():''}<div class="card">
-   <h2>Bills</h2><p class="desc">${ME?`Set a bill’s department, division, and designations right in the table${canEdit('priority')?', along with its office priority':''}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder; your layout is saved to your account.`:`Every numbered bill and bill file in the ${esc(sessName(S))}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder.`} Bold sponsors are the chief sponsor; the other house’s name is the floor sponsor.</p>
+   <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><h2>Bills</h2>${ME?`<button type="button" class="btn sm" id="bvGear" title="Your Bills page settings: choose what the page shows when you open it" aria-label="Your Bills page settings">${ic('gear')}View settings</button>`:''}</div><p class="desc">${ME?`Set a bill’s department, division, and designations right in the table${canEdit('priority')?', along with its office priority':''}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder; your layout is saved to your account.`:`Every numbered bill and bill file in the ${esc(sessName(S))}. Drag a column heading to move it, or use <b>Columns</b> to hide and reorder.`} Bold sponsors are the chief sponsor; the other house’s name is the floor sponsor.</p>
    <form class="filters" id="billForm" onsubmit="return false">
     <div class="field"><label for="fShow">${ic('list')}Show</label><select id="fShow">${opts.map(([k,l,f])=>`<option value="${k}" ${k===FLT.show?'selected':''}>${esc(l)} (${allRows(S).filter(f).length.toLocaleString()})</option>`).join('')}</select></div>
     ${ME?`<div class="field"><label for="fPos">${ic('flag')}Position</label><select id="fPos"><option value="">Any</option>${(CONFIG.positions||[]).map(p=>`<option value="${p.id}" ${FLT.pos===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}<option value="none" ${FLT.pos==='none'?'selected':''}>No position</option></select></div>`:''}
@@ -925,6 +946,7 @@ function pageAccount(){
    <dt>Office priority</dt><dd>${p.seePriority?'Visible':'Hidden'}</dd><dt>Bills</dt><dd>${p.scope==='all'?'All bills':p.scope==='departments'?'Bills in '+esc(p.departments.map(deptName).join(', ')):p.scope==='assigned'?'Bills assigned to you':`${p.bills.length} chosen bills`}</dd>`}</dl>
    <p style="margin-top:18px"><a class="btn" href="/logout">Sign out</a></p></div>
    ${sessionCard()}
+   ${typeof bdayRemAccountCard==='function'?bdayRemAccountCard():''}
    <div class="card" id="profileCard"><h2>Your profile</h2><p class="desc">${ME.display?'':'<b>Add your name.</b> '}Emails you send from Deseret Docket (draft reviews, language requests, reminders) go out under this name and title, and replies come straight to this email address. Testimony drafts use them too.</p>
     <form id="pfForm" class="grid2" style="gap:12px">
      <div class="field"><label for="pfFirst">First name</label><input id="pfFirst" value="${esc(ME.first||(ME.display||'').split(' ')[0]||'')}" autocomplete="given-name" required style="width:100%"></div>
@@ -973,7 +995,7 @@ function pageAdmin(){
   if(ADMIN.error) return shell('admin',`<div class="card"><h2>Accounts</h2><p class="desc">${esc(ADMIN.error)}</p></div>`);
   const scopeTxt=p=>p.scope==='all'?'All bills':p.scope==='departments'?esc(p.departments.map(deptName).join(', ')||'No departments'):p.scope==='assigned'?'Assigned to them':`${p.bills.length} chosen bills`;
   const reqs=ADMIN.requests||[];
-  return shell('admin',`${reqs.length?`<div class="card" id="reqCard"><h2>Account requests (${reqs.length})</h2><p class="desc">People who asked for an account on the sign-in page. Approve to choose what they can see and change; they can sign in right away with the password they picked.</p>
+  return shell('admin',`${typeof bdayAdminNotice==='function'?bdayAdminNotice():''}${reqs.length?`<div class="card" id="reqCard"><h2>Account requests (${reqs.length})</h2><p class="desc">People who asked for an account on the sign-in page. Approve to choose what they can see and change; they can sign in right away with the password they picked.</p>
    <div class="tablewrap" style="border:0"><table class="users"><thead><tr><th>Name</th><th>Email</th><th>Section</th><th>Username</th><th>Asked</th><th></th></tr></thead><tbody>
    ${reqs.map(r=>`<tr><td><b>${esc(r.first)} ${esc(r.last)}</b></td><td>${esc(r.email)}</td><td>${esc(sectionName(r.section))}</td><td>${esc(r.username)}</td><td class="small">${fmtLong(new Date(r.created_at))}</td>
     <td style="white-space:nowrap"><button class="btn sm primary" data-approve="${esc(r.id)}">Approve…</button> <button class="btn sm danger" data-deny="${esc(r.id)}">Deny</button></td></tr>`).join('')}</tbody></table></div></div>`:''}
@@ -1245,6 +1267,7 @@ function bind(){
   if(location.hash==='#account-session'){const el=$('session');if(el)el.scrollIntoView({block:'start'})}
   // bills
   on('fShow','onchange',e=>{FLT.show=e.target.value;PAGE=1;saveFLT();route()});
+  on('bvGear','onclick',billViewDlg);
   on('fLeg','onchange',e=>{FLT.sponsor=e.target.value;PAGE=1;saveFLT();route()});
   on('fSort','onchange',e=>{FLT.sort={col:e.target.value,dir:1};PAGE=1;saveFLT();route()});
   on('fPri','onchange',e=>{FLT.pri=e.target.value?[e.target.value]:[];PAGE=1;saveFLT();route()});
@@ -1365,7 +1388,7 @@ window.addEventListener('hashchange',()=>{route();scrollTo(0,0);if(ME&&Date.now(
     const me=await meP;
     if(me&&me.user){ME={user:me.user,display:me.display,email:me.email||'',first:me.first||'',last:me.last||'',title:me.title||'',phone:me.phone||'',role:me.role,perms:me.perms,hivePanels:me.hivePanels||[],source:me.source,people:me.people,section:me.section||'',prefs:me.prefs||{},flags:me.flags||{},tracker:me.tracker||null,staff:me.staff||[]};PEOPLE=me.people||[];NAMES=me.names||{}}
     loadCols();
-    Promise.all([getJSON('data/legislators.json'),getJSON('geo/where.json').catch(()=>null)]).then(([l,w])=>{WHERE=w;LEGS=l;if(booted&&/^#(legislators|learn)/.test(location.hash))route(true)}).catch(()=>{LEGS=[]});
+    Promise.all([getJSON('data/legislators.json'),getJSON('geo/where.json').catch(()=>null)]).then(([l,w])=>{WHERE=w;LEGS=l;if(booted&&/^#(legislators|learn|outreach-birthdays)/.test(location.hash))route(true)}).catch(()=>{LEGS=[]});
     const ids=INDEX.sessions.map(s=>s.id);
     // A session someone picked themselves (saved to their account, or this browser for guests) wins;
     // otherwise this calendar year's general session: 2026 through Dec. 31, 2027 from Jan. 1.

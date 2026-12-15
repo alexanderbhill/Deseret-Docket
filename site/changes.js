@@ -3,6 +3,11 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-15','Bills view settings, Hive sorting and downloads, a fuller Waggle day, and birthdays in Outreach',[
+   'The Bills page opens to every bill and bill file. The gear button (<b>View settings</b>) lets each person pick their own default view; <b>Reset to default</b> goes back. “My division’s bills” is a new view. The Sort by and Show menus fit on phones.',
+   'Hive: a <b>From Legislature</b> button, a Sort menu (oldest first by default), one <b>Executive</b> entry under Who gets requests, and <b>Download .csv</b> on Answered, with every division response and FiNS answer for the time range you pick. The FiNS email intake also reads “Input for Fiscal Note” emails and keeps one card per bill.',
+   'Waggle: a suggested kind of day from the committee calendar, lunch with the House and Senate media availabilities under it, specialty meetings and your own events (Settings → Day plan events), Day on the Hill, Top Dog for the Day, committee requests, swaps and hand-offs, and a fuller fairness view.',
+   'Outreach → Birthdays lists upcoming birthdays, with reminder emails to the Director of External Relations. Legislature in the news keeps only Utah Legislature stories. Finance is now under Administration. Leadership on the district map has a dark outer ring. The intern guide frames interns as analysts, has no signature lines, and drops the Deseret Docket steps.']],
  ['2026-12-04','The Hive, a clearer Waggle logo, and tidier settings',[
    'The Fiscal Hive is now the <b>Hive</b>, and answers are <b>Probable impact</b> instead of “probable fiscal impact,” because divisions should weigh a bill’s whole impact: money, staff time, new duties and caseload.',
    'Waggle has a simpler logo: a dotted figure eight, the path of a honeybee’s waggle dance.',

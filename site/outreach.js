@@ -145,7 +145,7 @@ function outDialog(kind,it,pre){
 }
 
 // ---------- page
-const OUT_TABS=[['','Overview'],['drafts','Draft review'],['people','Legislators'],['meetings','Meetings'],['asks','Asks'],['testimony','Testimony'],['amendments','Amendments'],['activity','Activity log']];
+const OUT_TABS=[['','Overview'],['drafts','Draft review'],['people','Legislators'],['meetings','Meetings'],['asks','Asks'],['testimony','Testimony'],['amendments','Amendments'],['birthdays','Birthdays'],['activity','Activity log']];
 function pageOutreach(sub){
   if(!canOutreach())return shell('',`<div class="card"><h2>Outreach</h2><p class="desc">Ask an admin to turn on Outreach for your account.${canInterim()?' The wish list, rumor bills, and interim study items are on the <a href="#interim">Interim</a> tab.':''}</p></div>`);
   const L=outLoad();
@@ -155,7 +155,7 @@ function pageOutreach(sub){
    <nav class="out-nav" aria-label="Outreach">${OUT_TABS.map(([k,l])=>`<a href="#outreach${k?'-'+k:''}" class="${view===k?'on':''}" ${view===k?'aria-current="page"':''}>${l}</a>`).join('')}</nav>
    ${['meetings','asks','amendments'].includes(view)?`<div class="out-filt"><label class="check"><input type="checkbox" id="outMine" ${OUTMINE?'checked':''}><span>Only mine</span></label><label class="check"><input type="checkbox" id="outOpen" ${OUTOPEN?'checked':''}><span>Hide finished</span></label></div>`:''}</div>`;
   if(!L)return shell('outreach',head+`<div class="card"><p>${OUT&&OUT.error?esc(OUT.error):'Loading…'}</p></div>`);
-  const body=view==='drafts'?revPage():view==='people'?outPeoplePage():view==='activity'?actPage('outreach'):view==='meetings'?outMeetings():view==='asks'?outAsks():view==='testimony'?outTestimony(arg):view==='amendments'?outAmends():outOverview();
+  const body=view==='drafts'?revPage():view==='people'?outPeoplePage():view==='activity'?actPage('outreach'):view==='meetings'?outMeetings():view==='asks'?outAsks():view==='testimony'?outTestimony(arg):view==='amendments'?outAmends():view==='birthdays'?outBirthdays():outOverview();
   return shell('outreach',head+body);
 }
 const outFilt=l=>l.filter(it=>(!OUTMINE||outMine(it))&&(!OUTOPEN||outIsOpen(it)||(it.kind==='meet')));
@@ -364,3 +364,38 @@ function outBind(){
     if(OUTTIMER.run){OUTTIMER.acc+=(Date.now()-OUTTIMER.t0)/1000;OUTTIMER.run=false}else{OUTTIMER.t0=Date.now();OUTTIMER.run=true}$('tGo').textContent=OUTTIMER.run?'Pause':'Start';paint()});
   on('tReset','onclick',()=>{outStopTimer();$('tClock').textContent='0:00';$('tClock').classList.remove('over');$('tBar').style.width='0';$('tGo').textContent='Start'});
 }
+
+// ---------- Outreach → Birthdays
+// The list the interns build (Learn → Birthday hunt) plus any loaded from the Elected Officials Contacts workbook, both in
+// the `bdays` setting. Upcoming first. Reminder emails go to whoever holds Executive → Director of External Relations
+// (looked up each time one is sent); the Director picks how they work here or in Your account.
+let BDREM=null;
+function loadBDRem(){if(BDREM===null&&ME){BDREM=undefined;api('bdays/reminders').then(j=>{BDREM=j;route(true)}).catch(e=>{BDREM={error:e.message}})}return BDREM||null}
+const BDREM_MODES=[['off','Off'],['daily','Each day with a birthday: an email that morning'],['daybefore','The day before each birthday'],['weekly-mon','Weekly, Monday morning: that week’s birthdays'],['weekly-fri','Weekly, Friday: next week’s birthdays'],['monthly-start','Monthly, the 1st: that month’s birthdays'],['monthly-end','Monthly, the last day: next month’s birthdays']];
+function bdNext(md){const y=TODAY.getFullYear();const t=ymd(TODAY);let d=`${y}-${md}`;if(d<t)d=`${y+1}-${md}`;return d}
+function bdayAdminNotice(){
+  const R=loadBDRem();if(!R||R.error||(R.holders||[]).length)return '';
+  return `<div class="card rev-banner" role="status" style="border-left:4px solid var(--maroon)"><b>Nobody holds Executive → Director of External Relations.</b> Birthday reminder emails aren’t being sent${R.mode&&R.mode!=='off'?` (they’re set to “${esc((BDREM_MODES.find(m=>m[0]===R.mode)||[])[1]||R.mode)}”)`:''}. Give that section to the right account on the Admin tab.</div>`;
+}
+function bdayRemCard(){
+  const R=loadBDRem();if(!R)return '<div class="card"><p>Loading…</p></div>';if(R.error)return `<div class="card"><p class="desc">${esc(R.error)}</p></div>`;
+  const hs=R.holders||[];
+  const who=hs.length?hs.map(h=>`<b>${esc(h.name)}</b>${h.hasEmail?'':' <span class="tiny" style="color:var(--maroon)">(no email on the account)</span>'}`).join(', '):'<b style="color:var(--maroon)">nobody right now</b>';
+  const last=R.last&&R.last.at?`<p class="tiny muted">Last check ${esc(fmtLong(new Date(R.last.at)))}: ${R.last.noHolder?'not sent, nobody holds the title':R.last.n?`${plural(R.last.n,'birthday')}, sent to ${esc((R.last.to||[]).join(', '))}`:'no birthdays, so no email'}.</p>`:'';
+  return `<div class="card" id="bdRemCard"><h2>${ic('mail')}Birthday reminders</h2><p class="desc">Emails go to the Director of External Relations: ${who}. That’s whoever has the section Executive → Director of External Relations when each email is sent. No email goes out when there are no birthdays in the period.</p>
+   ${R.canEdit?`<fieldset style="border:0;padding:0;margin:0"><legend class="flabel">How reminders work</legend>${BDREM_MODES.map(([k,l])=>`<label class="check"><input type="radio" name="bdRem" value="${k}" ${R.mode===k?'checked':''}><span>${esc(l)}</span></label>`).join('')}</fieldset><p class="tiny muted">Emails go out from 7 a.m. Mountain. Until email is connected they wait in Hive → Settings → Outbox.</p>`
+    :`<p class="small">Set to: <b>${esc((BDREM_MODES.find(m=>m[0]===R.mode)||[])[1]||'Off')}</b>. Only the Director of External Relations (or an admin) can change this.</p>`}${last}</div>`;
+}
+// Your account: the same choice, for the Director of External Relations.
+function bdayRemAccountCard(){return ME&&(ME.section===DER_SECTION)?bdayRemCard():''}
+function outBirthdays(){
+  const B=typeof loadBD==='function'?loadBD():{};if(!B)return '<div class="card"><p>Loading birthdays…</p></div>';
+  const legs=(LEGS||[]).filter(l=>l.id);const byK=new Map(legs.map(l=>[legBK(l),l]));
+  const rows=Object.entries(B).filter(([,v])=>v&&/^\d{2}-\d{2}$/.test(v.md||'')).map(([k,v])=>{const l=byK.get(k);const n=bdNext(v.md);return {k,v,l,next:n,days:Math.round((pd(n)-pd(ymd(TODAY)))/864e5)}}).sort((a,b)=>a.next.localeCompare(b.next)||String((a.l||a.v).name).localeCompare(String((b.l||b.v).name)));
+  const dateTxt=md=>{const [m,d]=md.split('-').map(Number);return `${MONTHS_AP[m-1]} ${d}`};
+  const when=r=>r.days===0?'<span class="pill pass">Today</span>':r.days===1?'<span class="pill warn">Tomorrow</span>':r.days<=7?`<span class="pill muted">In ${r.days} days</span>`:'';
+  return bdayAdminNotice()+`<div class="grid2" style="align-items:start"><div class="card"><h2>🎂 Birthdays <span class="tiny muted">${rows.length}</span></h2><p class="desc">Legislators’ birthdays from the <a href="#learn-bdays">Birthday hunt</a> and the office’s Elected Officials Contacts workbook, soonest first.</p>
+   ${rows.length?`<div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Legislator</th><th>Chamber and district</th><th>Birthday</th><th>Source</th></tr></thead><tbody>${rows.map(r=>{const v=r.v,l=r.l;return `<tr><td>${l?`<a href="#legislators-${esc(l.id)}">${esc(legTitle(l))}</a>`:`${esc((v.house==='S'?'Sen. ':'Rep. ')+(v.name||''))} <span class="tiny muted">(not in the Legislature’s list yet)</span>`}</td><td>${v.house==='S'?'Senate':'House'} ${esc(v.district)}</td><td style="white-space:nowrap">${dateTxt(v.md)} ${when(r)}</td><td class="small">${/^https?:\/\//.test(v.src||'')?`<a href="${esc(v.src)}" target="_blank" rel="noopener">${esc(v.src.replace(/^https?:\/\/(www\.)?/,'').slice(0,40))}</a>`:esc(v.src||'')}${v.by?` <span class="tiny muted">· ${esc(v.by)}</span>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">No birthdays yet. Interns add them on Learn → Birthday hunt, and an admin can load the office’s workbook there.</p>'}</div>
+   ${bdayRemCard()}</div>`;
+}
+document.addEventListener('change',async e=>{const r=e.target;if(!r||r.name!=='bdRem')return;try{BDREM=await api('bdays/reminders',{mode:r.value});toast(r.value==='off'?'Birthday reminders are off.':'Saved.');route(true)}catch(err){toast(err.message)}});

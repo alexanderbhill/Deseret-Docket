@@ -36,6 +36,8 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 
 - **Admin:** account requests, accounts and permissions (including which parts of the Hive an intern can see, and who
   can download the bill list), invitations, extra names for "Assigned to".
+- **Bills → View settings (everyone signed in):** the gear button picks which view the Bills page opens to (saved as the
+  `billView` pref; every bill and bill file by default, which guests always get).
 - **Bills → Settings (admins):** the shared bill tracker workbook, importing the office's Excel tracker, association
   positions, and the Session wrap-up switch.
 - **Budget → Settings (admins):** the office budget request.
@@ -102,6 +104,7 @@ scheduled jobs, backups) is in **`docs/IT-HANDOFF.md`** (also `docs/IT-HANDOFF.d
 - `sessions`: start and sine die (11:59 p.m. on the last night) for the countdown bar, plus key deadlines.
 - `pronouns`: she/he for legislator cards, by legislator id. Anyone not listed is guessed from their first name.
 - `newsFeeds`: the newspaper RSS feeds used for each bill's News tab.
+- `legNews`: the Utah signals and exclusions for Updates → Legislature in the news.
 
 The Session wrap-up tab turns on by itself in the last week of a session; an admin can switch it on early
 on the Admin page.
@@ -133,12 +136,19 @@ on the Admin page.
    hover or tap it for the whole story. `GET /api/hive/summary`.
 8. Until Outlook (`MAIL_MAILBOX` + `MS_*`) or Resend is set up, emails are saved to the **Outbox** instead of sent.
 
+Hive's Inbox and status lists have a **Sort** menu (oldest first by default) and the Inbox has **From Legislature** (only
+cards from the le.utah.gov data update). **Who gets requests** has one **Executive** entry: a request for any Executive section
+goes to it (`hiveUnit` in `lib/hive.js`); people keep their Executive titles on their accounts. **Answered → Download .csv**
+(full Hive or the intern "status" panel) exports every division response for the last 24 hours, 7 days, the session or
+custom dates (`POST /api/hive/responses`), logged in `hive_log` under `_export`.
+
 ### FiNS email intake (experiment)
 
 Hive → Settings → **FiNS email intake** (admins). When the office's FiNS notifications go to the `FINS_MAILBOX` shared mailbox, the
 15-minute email job reads new mail there (`lib/fins.js`). Each "FiNS | FN: … Unnumbered Fiscal Note is Now Public"
-email becomes a Hive card right away (marked **From FiNS email**), before the next Legislature data update;
-every other email is logged and skipped. Turn it on, check now, or paste an email to test on the Admin tab.
+email, and each "Input for Fiscal Note" email (body: "… has been assigned for a Fiscal Note"), becomes a Hive card right away
+(marked **From FiNS email**), before the next Legislature data update. Both kinds for the same bill make one card with both
+emails in `meta.emails`; the intake log shows which kind each was (`fins_mail.kind`). Every other email is logged and skipped. Turn it on, check now, or paste an email to test on the Admin tab.
 
 ## Session data
 
@@ -169,8 +179,8 @@ Deployments → pick an earlier deployment → **Rollback to this deployment**.
 
 ## Departments that aren't bill designations
 
-A department with `"designate": false` in `site/config.json` (today: **Executive**, with a single
-Executive division) is used for accounts, Hive routing, the implementation tracker and the org
+A department or division with `"designate": false` in `site/config.json` (today: the **Executive** department, and
+**Administration → Finance**) is used for accounts, Hive routing, the implementation tracker and the org
 chart, but is never offered as a bill's department or division. Hive → Settings → **Custom divisions** adds routing-only
 units (a name and Send/CC emails) stored in the `hive_customdivs` setting.
 
@@ -203,7 +213,16 @@ The lead intern's desk, and each intern's assignments and reports. Server code i
   and as a pop-up the first time they sign in (the `guideSeen` pref). Names come from accounts by section; `site/staff.js` makes the hover cards (phone and
   email from Your account → Your profile, photo and bio from the org chart) and holds the office contacts who may not have accounts.
 - **See how Waggle works** (top of the tab) walks through the whole day as a demo, built from a real agenda; nothing is saved or sent.
-- **Media availabilities** live only in Waggle (no longer on Updates). A bill named in a media availability
+- **Day plan:** the fixed parts (morning committees, floor time, afternoon committees) stay; **Settings → Day plan events**
+  holds the extra events each new plan starts with (Lunch, specialty meetings such as SWAP and ULELC, anything else), each
+  renamed, retimed, assigned or dropped per day. A **suggested kind of day** comes from that day's committee calendar (floor
+  times aren't in the downloaded data, so "Multiple floor times" is picked by hand); later calendar changes are flagged, never
+  applied on their own. **Day on the Hill** shows Rotunda events from `site/config.json` → `sessions` → `dayOnTheHill`.
+- **Top Dog for the Day** comes off every other assignment that day (the lead can add them back). **Committee requests**
+  (`waggle_requests`) close at the cutoff in Settings (default 5 p.m. the day before). **Swaps and hand-offs**
+  (`waggle_swaps`, every step logged) change the saved plan when accepted; the lead can cancel or reverse them.
+  **Fairness** counts what each intern covered on saved days, so hand changes and swaps rebalance the next Auto-rotate.
+- **Media availabilities** live only in Waggle (no longer on Updates), scheduled under Lunch for the House and the Senate. A bill named in a media availability
   gets a **Media avail.** tag and a "Said at media availabilities" section on its page with the line and a link to the video.
 - Until email is connected, assignment and report emails wait in Hive → Settings → Outbox.
 
@@ -236,6 +255,10 @@ The relationship side of the session, for admins and anyone with Admin → Edit 
 - **Overview:** the walk-through, the wish list, what's due this week, committee meetings in the next two weeks that need testimony, recent meetings, and sponsors of
   bills the office has a position on that nobody has met with yet.
 - Every bill page (Hearings and debate tab) and legislator profile shows the office's outreach with them.
+- **Birthdays:** the Birthday hunt list (plus the workbook import), soonest first. Reminder emails go to whoever holds
+  Executive → Director of External Relations when each is sent (none: nothing sent, and Outreach and Admin show a notice).
+  The Director (or an admin) picks off, daily, the day before, weekly (Monday or Friday) or monthly (first or last day) here
+  or in Your account; setting `bday_rem`, sent by the 15-minute email job (`bdayTick` in `lib/outreach.js`).
 - Follow-up dates you own show as a badge on the tab; the 15-minute email job emails the owner once a follow-up comes due
   (owners need an account with an email address). Stored in the `outreach` table.
 

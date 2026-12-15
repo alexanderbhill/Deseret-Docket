@@ -88,28 +88,72 @@ def bill_matchers(bills):
     return out
 
 
-# Stories about the Legislature or what it's doing, for the "Legislature in the news" feed.
-LEG_STRONG = re.compile(r"\b(legislat\w*|lawmakers?|state (?:house|senate)|utah (?:house|senate)|interim committee|special session|general session|sine die|senate president|house speaker|speaker (?:mike )?schultz|president (?:stuart )?adams|state capitol|veto(?:ed|es)?|override)\b", re.I)
-LEG_WEAK = re.compile(r"\b(bill|h\.?\s?b\.?\s?\d+|s\.?\s?b\.?\s?\d+|sponsor(?:ed|s)?|rep\.|sen\.|state law|new law|governor cox|cox signs?)\b", re.I)
-NOT_LEG = re.compile(r"\b(congress(?:ional)?|u\.s\. (?:house|senate)|washington|white house|supreme court of the united states)\b", re.I)
-# Utah's members of Congress, so their federal bills don't land in the state feed.
-FEDERAL = re.compile(r"\b(john curtis|curtis,|sen\.? curtis|mike lee|sen\.? lee|celeste maloy|maloy|burgess owens|blake moore|mike kennedy|cortez masto|rosen)\b", re.I)
+# Stories about the Utah Legislature, for the "Legislature in the news" feed. Every story needs a Utah signal (a phrase
+# from site/config.json → legNews.utahSignals, a Utah legislator by title or full name, a bill number from this session,
+# or "Capitol Hill" with Utah or Salt Lake). Stories that only mention Congress, the U.S. House or Senate, "federal", or a
+# member of Utah's congressional delegation are dropped unless they also have a Utah signal. The lists live in
+# site/config.json → legNews so they can be changed without touching code.
+LEGNEWS = CONFIG.get("legNews", {})
+def _rx(words):
+    words = [w for w in (words or []) if w]
+    return re.compile(r"\b(?:" + "|".join(words) + r")\b", re.I) if words else None
+UTAH_SIGNAL = _rx(LEGNEWS.get("utahSignals"))
+CAPITOL = _rx(LEGNEWS.get("capitolHill") or ["capitol hill"])
+CAPITOL_WITH = _rx(LEGNEWS.get("capitolHillWith") or ["utah", "salt lake"])
+EXCLUDE = _rx(LEGNEWS.get("exclude"))
+DELEGATION = _rx(LEGNEWS.get("delegation"))
 
 
-def legislature_news(items, old, now):
+def legislator_rx(legs):
+    """Utah legislators by title and last name ("Rep. Peterson", "Sen. Harper") or by full name ("Thomas Peterson")."""
+    pats = []
+    for l in legs or []:
+        last = (l.get("full") or "").split(",")[0].strip()
+        if not last:
+            continue
+        first = (l.get("name") or "").split(" ")[0]
+        t = r"(?:rep\.?|representative)" if l.get("house") == "H" else r"(?:sen\.?|senator)"
+        pats.append(t + r"\s+(?:[A-Z][\w.'-]*\s+){0,2}" + re.escape(last))
+        if first:
+            pats.append(re.escape(first) + r"\s+(?:[A-Z]\.\s+)?" + re.escape(last))
+    return re.compile(r"\b(?:" + "|".join(pats) + r")\b", re.I) if pats else None
+
+
+def bill_number_rx(bills):
+    """This session's bill numbers: H.B. 12, SB 80, H.J.R. 3, S.J.R. 4 (and the other kinds the session has)."""
+    pats = []
+    for b in bills or []:
+        m = re.match(r"([HS])(B|JR|CR|R)0*(\d+)$", b.get("n", ""))
+        if m:
+            letters = list(m.group(1) + m.group(2))
+            pats.append(r"\.?\s?".join(letters) + rf"\.?\s*0*{m.group(3)}")
+    return re.compile(r"\b(?:" + "|".join(pats) + r")\b", re.I) if pats else None
+
+
+def utah_signal(text, leg_rx, bill_rx):
+    if UTAH_SIGNAL and UTAH_SIGNAL.search(text):
+        return True
+    if leg_rx and leg_rx.search(text):
+        return True
+    if bill_rx and bill_rx.search(text):
+        return True
+    return bool(CAPITOL and CAPITOL.search(text) and CAPITOL_WITH and CAPITOL_WITH.search(text))
+
+
+def legislature_news(items, old, now, legs=None, bills=None):
     cutoff = (now - timedelta(days=10)).isoformat()[:16]
+    leg_rx, bill_rx = legislator_rx(legs), bill_number_rx(bills)
     seen, out = set(), []
     for it in sorted(items + old, key=lambda x: x.get("date") or "", reverse=True):
         t, d = it.get("t", ""), it.get("d", "")
         key = re.sub(r"[^a-z0-9]+", "", t.lower())[:60]
         if not t or not it.get("u") or (it.get("date") or "") < cutoff or it["u"] in seen or key in seen:
             continue
-        score = 3 * bool(LEG_STRONG.search(t)) + bool(LEG_STRONG.search(d)) + bool(LEG_WEAK.search(t)) + 0.5 * bool(LEG_WEAK.search(d))
-        if NOT_LEG.search(t) and not re.search(r"\butah\b", t, re.I):
-            score -= 2
-        if FEDERAL.search(t):
-            score -= 4
-        if score < 2:
+        text = f"{t} {d}"
+        if not utah_signal(text, leg_rx, bill_rx):
+            continue  # national stories (Congress, other states' legislatures, federal bills) never have one
+        # A Utah member of Congress in the headline with no Utah legislative signal there is a federal story.
+        if (EXCLUDE and EXCLUDE.search(t) or DELEGATION and DELEGATION.search(t)) and not utah_signal(t, leg_rx, bill_rx):
             continue
         seen.update([it["u"], key])
         out.append({k: it[k] for k in ("t", "d", "u", "date", "src", "img") if it.get(k)} | {"d": d[:240]})
@@ -207,7 +251,7 @@ def build_media(out, prev):
         day[num] = sum((x.get("date") or "") >= (now - timedelta(days=1)).isoformat()[:16] for x in lst)
         week[num] = sum((x.get("date") or "") >= (now - timedelta(days=7)).isoformat()[:16] for x in lst)
     top = lambda m: [[k, v] for k, v in sorted(m.items(), key=lambda kv: -kv[1]) if v][:15]
-    leg = legislature_news(items, old.get("leg") or [], now)
+    leg = legislature_news(items, old.get("leg") or [], now, load(os.path.join(out, "legislators.json"), []), bills)
     try:
         build_ag(out, prev, items)
     except Exception as e:

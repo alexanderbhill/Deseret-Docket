@@ -6,7 +6,7 @@
 const isInternMe=()=>!!ME&&isInternSection(ME.section||'');
 // The pop-up is waiting: an intern who hasn't closed it yet.
 const igPending=()=>isInternMe()&&!(ME.prefs&&ME.prefs.guideSeen);
-const IG_SECS=[['role','Your role'],['day','A day at the Capitol'],['lunch','Lunch'],['docket','Deseret Docket'],['reports','Reports'],['protocol','Protocol'],['conduct','Code of conduct'],['tips','Advice'],['contacts','Contacts']];
+const IG_SECS=[['role','Your role'],['day','A day at the Capitol'],['lunch','Lunch'],['reports','Reports'],['protocol','Protocol'],['conduct','Code of conduct'],['tips','Advice'],['contacts','Contacts']];
 const IG_BP=`<div class="nm">Business professional</div><p class="small" style="margin:4px 0 8px">You represent the office, so dress this way every day. You’ll walk a lot, so choose comfortable shoes.</p>
  <div class="ig-bp"><div><b>Women</b><ul><li>A suit (pants or skirt), or a dress with a blazer</li><li>A blouse or fine-knit top under the jacket</li><li>Skirts and dresses at or below the knee</li><li>Comfortable closed-toe flats or low heels</li><li>Simple jewelry</li></ul></div>
  <div><b>Men</b><ul><li>A suit, or a blazer with dress slacks</li><li>A collared dress shirt and a tie</li><li>Comfortable dress shoes, a matching belt, and dark socks</li><li>Clean-shaven or a neatly kept beard</li></ul></div></div>
@@ -44,31 +44,33 @@ function internGuideHTML(opts={}){
   <nav class="ig-nav" aria-label="Guide sections">${IG_SECS.map(([k,l])=>`<button type="button" data-igjump="${k}">${l}</button>`).join('')}${opts.print===false?'':`<button type="button" class="ig-print" data-igprint>${ic('file')}Print or save as PDF</button>`}</nav></header>
 
 <section class="ig-card" id="ig-role">
- <h2>You are the office’s eyes and ears</h2>
- <p class="ig-desc">The Legislature moves fast. Bills are substituted, amended, circled, and voted on in minutes, sometimes in two rooms at once. Your job is to keep up with every change without drawing attention to yourself or the office.</p>
+ <h2>Your role: intelligence for the state’s legal team</h2>
+ <p class="ig-desc">You are an analyst. The Attorney General’s Office is the state’s legal team, and during the session its attorneys decide what to support, what to warn about, and what to prepare for based on what you report. The Legislature moves fast: bills are substituted, amended, circled, and voted on in minutes, sometimes in two rooms at once. Your job is to gather that intelligence as it happens, make sense of it, and get it to the office without drawing attention to yourself or the office.</p>
+ <p class="ig-desc">Suggestions, ideas, and feedback are always welcome, about this guide, Waggle, or how the office works. And as you do this work, you have the chance to dig deeper into the topics you’re interested in and explore the areas of law and policy you care about.</p>
  <div class="ig-g2">
-  <div class="ig-box"><h3>Eyes: what isn’t said into the microphone</h3><p class="small">Much of what matters happens off the record. Note:</p><ul class="small">
+  <div class="ig-box"><h3>Observe: what isn’t said into the microphone</h3><p class="small">Much of what matters happens off the record. Note:</p><ul class="small">
    <li>Two legislators talking off to the side</li><li>A legislator leaving their seat to talk to another</li><li>Legislators leaving suddenly</li><li>Body language, reactions, and who huddles with whom</li><li>Anything else noteworthy that isn’t spoken into the mic</li></ul></div>
-  <div class="ig-box"><h3>Ears: what’s said about each bill</h3><ul class="small">
+  <div class="ig-box"><h3>Record: what’s said about each bill</h3><ul class="small">
    <li><b>Discussion:</b> who said what, by name. Was it a legislator, a member of the public, an organization, or a lobbyist?</li>
    <li><b>Action taken:</b> passed, failed, held, circled, returned to Rules, amended, or substituted</li>
    <li><b>Votes:</b> the count, and any surprising yes or no</li>
    <li><b>Hallway intel:</b> what other legislators’ interns say is coming up or worrying their bosses</li></ul></div>
  </div>
- <div class="ig-alert"><b>If the Attorney General’s office is mentioned at all,</b> text ${text3} immediately: who brought us up, on which bill, and why.</div>
+ <div class="ig-alert"><b>If the Attorney General’s office is mentioned at all,</b> text ${text3} immediately: who brought us up, on which bill, and why. That’s the most time-sensitive intelligence you’ll gather.</div>
+ ${igLearnTiles()}
 </section>
 
 <section class="ig-card" id="ig-day">
  <h2>A day at the Capitol</h2>
- <p class="ig-desc">A typical session day. Your own times, rooms, and agenda links come from Waggle the evening before.</p>
+ <p class="ig-desc">A typical session day. Your own times, rooms, and agenda links come from Waggle the evening before. Check them every evening, and read each bill on your agenda, with the office’s position and notes, before you walk in.</p>
  <ol class="ig-sched">
-  <li><span class="t">7:30 a.m.</span><div><b>Morning meeting</b><span>Team huddle: the day’s schedule, a refresher on bills coming up, and your committee and floor assignments.</span></div></li>
-  <li><span class="t">8:00–10:50</span><div><b>Morning committees</b><span>Get to committee early for a good seat, especially for a high-profile bill. Find the outlets in each committee room; your laptop will run low more often than you expect, so charge whenever you can.</span></div></li>
-  <li><span class="t">11:00–12:00</span><div><b>Morning floor time</b><span>House or Senate, as assigned.</span></div></li>
+  <li><span class="t">7:30 a.m.</span><div><b>Morning meeting</b><span>Team briefing: the day’s schedule, the bills the office is watching, and your committee and floor assignments.</span></div></li>
+  <li><span class="t">8:00–10:50</span><div><b>Morning committees</b><span>Cover your assigned hearing for the office. Get there early for a good seat, especially for a high-profile bill. Find the outlets in each committee room; your laptop will run low more often than you expect, so charge whenever you can.</span></div></li>
+  <li><span class="t">11:00–12:00</span><div><b>Morning floor time</b><span>House or Senate, as assigned. Track the bills that move and how members vote.</span></div></li>
   <li><span class="t">After floor</span><div><b>Media availabilities and caucuses</b><span>One intern covers each media availability when assigned.</span></div></li>
   <li><span class="t">2:00–3:50</span><div><b>Afternoon floor time or committees</b><span>Switch chambers from the morning when Waggle rotates you.</span></div></li>
   <li><span class="t">4:00–6:00</span><div><b>Evening floor time or committees</b><span>Late in the session, floor time often runs well into the evening.</span></div></li>
-  <li><span class="t">End of day</span><div><b>Submit your reports</b><span>Submit each report in Waggle, then check tomorrow’s assignments.</span></div></li>
+  <li><span class="t">End of day</span><div><b>File your reports</b><span>Submit each report in Waggle so the office has it that evening, then check tomorrow’s assignments.</span></div></li>
  </ol>
 </section>
 
@@ -81,29 +83,14 @@ function internGuideHTML(opts={}){
  </div>
  <p class="small" style="margin-top:14px">The office will have snacks, but don’t rely on them for a meal.</p>
 </section>
-
-<section class="ig-card" id="ig-docket">
- <h2>Deseret Docket in five steps</h2>
- <p class="ig-desc">Deseret Docket is the office’s bill tracker and the one place you’ll work from all session. It updates with Legislature data four times every weekday.</p>
- <ol class="ig-steps">
-  <li><b class="h">Sign in</b>Use the one-time link in your invitation email to choose a username and password. Never share your login.</li>
-  <li><b class="h">Check Waggle every evening</b><span class="ig-ui">Waggle</span> → <span class="ig-ui">My assignments</span> shows tomorrow’s times, rooms, and agendas. Items marked <span class="ig-flag">⚑</span> are the ones most likely to matter to the office.</li>
-  <li><b class="h">Read the bill before you walk in</b>Open each bill from the agenda and read the office’s position and notes. They are confidential.</li>
-  <li><b class="h">Watch, listen, and take notes</b>If the office comes up, text ${text3} right away, then keep taking notes.</li>
-  <li><b class="h">Submit your report</b>Open the assignment in Waggle. The report fills itself in from the agenda, votes, and transcript. Fix anything wrong, check off each part, add what only you saw, and press <span class="ig-ui">Submit report</span>.</li>
- </ol>
- ${igLearnTiles()}
- <div class="ig-alert"><b>Keep everything confidential.</b> Deseret Docket itself is confidential: office positions, priorities, notes, assignments, reports, the org chart, the contact lists, and anything else you see once you sign in. So is everything said in the office and everything in internal emails and attorney comments. Don’t share your login, show your screen, send screenshots or exports, or tell anyone outside the office what the site says or which bills the office is watching. This holds during and after your internship.</div>
-</section>
-
 <section class="ig-card" id="ig-reports">
- <h2>Writing a good report</h2>
- <p class="ig-desc">Waggle does the busywork. Your value is in what the transcript can’t catch.</p>
+ <h2>Writing your report</h2>
+ <p class="ig-desc">Your report is the office’s record of what happened and your read on what it means. Waggle fills in the agenda, actions, votes, and transcript; your value is the analysis and what the transcript can’t catch. Open the assignment in Waggle, fix anything wrong, check off each part, add what only you saw, and press <span class="ig-ui">Submit report</span>.</p>
  <div class="ig-g2">
   <div class="ig-box"><h3>Every report should have</h3><ul class="small"><li>Each bill heard, the action taken, and the vote</li><li>Who spoke for and against, by name and affiliation</li><li>Any mention of the AG’s office, word for word if you can</li><li>Questions or concerns from committee members</li><li>Amendments or substitutes adopted</li></ul></div>
-  <div class="ig-box"><h3>Add your own notes on</h3><ul class="small"><li>Side conversations and reactions</li><li>Signals of where a bill is headed next</li><li>Anything you’re unsure about. When in doubt, write it down.</li></ul></div>
+  <div class="ig-box"><h3>Add your own analysis of</h3><ul class="small"><li>Side conversations and reactions</li><li>Signals of where a bill is headed next, and what that could mean for the office</li><li>Anything you’re unsure about. When in doubt, write it down.</li></ul></div>
  </div>
- <p class="small" style="margin-top:14px">${Lc} sees each report as it comes in, along with anything missing, then compiles them and sends one daily summary to ${C} and ${D}.</p>
+ <p class="small" style="margin-top:14px">${Lc} sees each report as it comes in, along with anything missing, then compiles them into one daily briefing for ${C} and ${D}, who use it to inform the office’s decisions.</p>
 </section>
 
 <section class="ig-card" id="ig-protocol">
@@ -114,11 +101,12 @@ function internGuideHTML(opts={}){
   <div class="ig-box"><h3>Don’t talk to reporters for the office</h3><p class="small">Be polite and refer every reporter to ${C}. Don’t post about office positions, strategy, or what you hear in the office.</p></div>
   <div class="ig-box"><h3>Don’t vent in public</h3><p class="small">Capitol hallways carry sound. Need to vent? Do it in our office. What’s said in the office stays there.</p></div>
  </div>
+ <div class="ig-alert"><b>Keep everything confidential.</b> Deseret Docket itself is confidential: office positions, priorities, notes, assignments, reports, the org chart, the contact lists, and anything else you see once you sign in. So is everything said in the office and everything in internal emails and attorney comments. Don’t share your login, show your screen, send screenshots or exports, or tell anyone outside the office what the site says or which bills the office is watching. This holds during and after your internship.</div>
 </section>
 
 <section class="ig-card" id="ig-conduct">
  <h2>Intern code of conduct</h2>
- <p class="ig-desc">As a legislative intern you represent the Office of the Utah Attorney General at all times, on and off the clock. Read each item, then sign the acknowledgment at the end. A violation of this code may end your internship.</p>
+ <p class="ig-desc">As a legislative intern you represent the Office of the Utah Attorney General at all times, on and off the clock. Read each item. A violation of this code may end your internship.</p>
  <ol class="ig-code">
   <li><b>Principles and professionalism</b>Act with honesty, integrity, and courtesy toward everyone, including people who disagree with the office. Be on time, finish your assignments, take initiative, and keep a professional tone in speech, email, and text. How you act decides whether future interns get the same chance.</li>
   <li><b>Respect for everyone</b>No harassment, abuse, threats, or discrimination of any kind. Our job is to build trust, so respect different backgrounds, cultures, beliefs, and parties, and respect others’ privacy and work. Bring concerns to ${L}, ${C}, or HR (${HR}).</li>
@@ -131,8 +119,6 @@ function internGuideHTML(opts={}){
   <li><b>Dress and grooming</b>You represent the office, so dress <span class="infox" tabindex="0" data-info="html:bp" data-infohtml="${esc(IG_BP)}">business professional</span> every day. Be neat and well groomed. You’ll walk a ton between committee rooms and floors, so wear comfortable shoes.</li>
   <li><b>Schedule and attendance</b>Work the schedule you agree on with ${L}. If you’ll be late or out, tell ${L} as early as you can, or ${C} directly.</li>
  </ol>
- <div class="ig-sign"><b>Acknowledgment</b><p class="small" style="margin-top:6px">I have read the Intern Code of Conduct and agree to follow it. I understand that a violation may be grounds for ending my internship with the Office of the Utah Attorney General.</p>
-  <div class="ig-lines"><div>Intern name (printed)</div><div>Signature</div><div>Date</div></div></div>
 </section>
 
 <section class="ig-card" id="ig-tips">
@@ -161,7 +147,7 @@ function internGuideHTML(opts={}){
 // Waggle → Intern guide
 function beeGuidePage(){return `<div class="card ig-wrap">${internGuideHTML()}</div>`}
 // The prominent link at the top of Waggle for interns.
-function igBanner(){return isInternMe()?`<a class="ig-banner" href="#waggle-guide"><span class="ig-bi" aria-hidden="true">📘</span><span><b>Your intern guide</b><span class="small">Your role, a day at the Capitol, Deseret Docket, the code of conduct, and who to call.</span></span><span class="btn primary sm">Open the guide</span></a>`:''}
+function igBanner(){return isInternMe()?`<a class="ig-banner" href="#waggle-guide"><span class="ig-bi" aria-hidden="true">📘</span><span><b>Your intern guide</b><span class="small">Your role, a day at the Capitol, reports, the code of conduct, and who to call.</span></span><span class="btn primary sm">Open the guide</span></a>`:''}
 
 // The pop-up the first time an intern signs in after approval.
 function showGuidePopup(){

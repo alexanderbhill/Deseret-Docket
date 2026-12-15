@@ -66,12 +66,22 @@ function beeDefaultDay(){
 }
 
 // ---------- the working plan
-function beeBlank(day){return {session:UI.session,mtgs:[],floor:{on:true,time:(BL&&BL.cfg&&BL.cfg.floorTime)||'',when:(BL&&BL.cfg&&BL.cfg.floorWhen)||'between',who:{}},media:{who:[],time:'',note:''},off:[],note:''}}
+function beeBlank(day){return {session:UI.session,mtgs:[],floor:{on:true,time:(BL&&BL.cfg&&BL.cfg.floorTime)||'',when:(BL&&BL.cfg&&BL.cfg.floorWhen)||'between',who:{}},media:{who:[],time:'',note:'',house:{who:[],time:''},senate:{who:[],time:''}},events:beeCfgEvents(),topDog:'',dayType:null,off:[],note:''}}
+// The events every new day plan starts with (Waggle → Settings → Day plan events): lunch, specialty meetings, anything else.
+const BEE_EV_DEFAULT=[{id:'lunch',name:'Lunch',time:'12:00 p.m.',kind:'lunch'},{id:'swap',name:'SWAP',time:'',kind:'specialty'},{id:'ulelc',name:'ULELC',time:'',kind:'specialty'}];
+const beeCfgEvents=()=>((BL&&BL.cfg&&BL.cfg.events)||BEE_EV_DEFAULT).map(e=>({...e,who:[],note:''}));
+const beeMedia=p=>{const m=p.media=p.media||{who:[],time:'',note:''};m.house=m.house||{who:[],time:''};m.senate=m.senate||{who:[],time:''};
+  // Older plans only had who: count them on the House unless they're already somewhere.
+  return m};
+const beeMediaSync=p=>{const m=beeMedia(p);m.who=[...new Set([...m.who.filter(u=>m.legacy&&m.legacy.includes(u)),...m.house.who,...m.senate.who])];m.on=m.who.length>0||m.on};
+// Everything an intern is on that day, for Top Dog and "already assigned" checks.
+function beeStrip(p,u){p.mtgs.forEach(m=>m.who=m.who.filter(v=>v!==u));delete p.floor.who[u];const m=beeMedia(p);m.house.who=m.house.who.filter(v=>v!==u);m.senate.who=m.senate.who.filter(v=>v!==u);m.who=m.who.filter(v=>v!==u);(p.events||[]).forEach(e=>e.who=e.who.filter(v=>v!==u))}
 // Meetings in the plan follow the day's agendas: new meetings appear, saved choices are kept.
 function beePlanFor(day){
   const saved=BL&&BL.day&&BL.day.day===day?BL.day.plan:null;
   const p=saved?JSON.parse(JSON.stringify(saved)):beeBlank(day);
-  p.media=p.media||{who:[],time:'',note:''};
+  beeMedia(p);p.media.legacy=p.media.who.filter(u=>!p.media.house.who.includes(u)&&!p.media.senate.who.includes(u)); // older plans: who, with no chamber
+  if(!Array.isArray(p.events))p.events=beeCfgEvents();p.topDog=p.topDog||'';
   const byId=new Map(p.mtgs.map(m=>[m.id,m]));const out=[];
   for(const m of beeMeetings(day)){const id=String(m.id||ymd(m.d)+m.committee);const cur=byId.get(id);
     const base={id,committee:m.committee,chamber:m.chamber,slot:m.slot,date:m.date,time:m.time,place:m.place||'',url:m.url||'',items:m.bills.length};
@@ -87,22 +97,24 @@ function beeFx(pm){const m=beeSrc(pm.id);if(!m)return pm.fx||[];return beeItems(
 function beeForSave(){const p=JSON.parse(JSON.stringify(BEEPLAN));p.mtgs=p.mtgs.map(m=>({...m,fx:beeFx(m)}));return p}
 function beeDirty(){BEESTATE='Saving…';clearTimeout(BEESAVE);BEESAVE=setTimeout(beeSaveNow,900);const s=$('beeState');if(s)s.textContent=BEESTATE}
 async function beeSaveNow(){clearTimeout(BEESAVE);BEESAVE=null;if(!BEEPLAN||!BEEDAY)return;
-  try{const j=await api('waggle/plan',{day:BEEDAY,plan:beeForSave()});BL.day=j.day;BEESTATE='Saved '+fmtTime(new Date());}catch(e){BEESTATE='Couldn’t save: '+e.message}
+  try{const j=await api('waggle/plan',{day:BEEDAY,plan:beeForSave(),base:BL.day&&BL.day.at||''});BL.day=j.day;BEESTATE='Saved '+fmtTime(new Date());}catch(e){BEESTATE='Couldn’t save: '+e.message;if(/swap or hand-off/.test(e.message)){toast(e.message);BL.day=undefined;BEEPLAN=null;BEESWDAY={};route(true)}}
   const s=$('beeState');if(s)s.textContent=BEESTATE}
 
 // ---------- rotation
 // Tallies from earlier days: committees each intern has covered, House/Senate time, and the last few days' committees.
 function beeTally(hist,plan,upto){
-  const T={};const t=u=>T[u]||(T[u]={comm:{},recent:{},H:0,S:0,n:0,media:0,lastFloor:''});
+  const T={};const t=u=>T[u]||(T[u]={comm:{},recent:{},H:0,S:0,fH:0,fS:0,n:0,media:0,ev:{},lastFloor:''});
   (hist||[]).slice().reverse().forEach((d,i,all)=>{const recent=all.length-i<=3;
     for(const m of d.mtgs)for(const u of m.who){const x=t(u);x.comm[m.committee]=(x.comm[m.committee]||0)+1;if(recent)x.recent[m.committee]=1;if(m.chamber!=='J')x[m.chamber]++;x.n++}
-    for(const [u,c] of Object.entries(d.floor||{})){const x=t(u);x[c]++;x.lastFloor=c}
-    for(const u of d.media||[])t(u).media++});
+    for(const [u,c] of Object.entries(d.floor||{})){const x=t(u);x[c]++;x['f'+c]++;x.lastFloor=c}
+    for(const u of d.media||[])t(u).media++;
+    for(const e of d.events||[])for(const u of e.who){const x=t(u);x.ev[e.id]=(x.ev[e.id]||0)+1}});
   if(plan){for(const m of plan.mtgs)if(m.cover&&(!upto||upto(m)))for(const u of m.who){const x=t(u);x.comm[m.committee]=(x.comm[m.committee]||0)+1;if(m.chamber!=='J')x[m.chamber]++;x.n++}}
   return {T,t};
 }
 function beeRotate(){
-  const P=BEEPLAN, avail=beeInterns().map(i=>i.username).filter(u=>!P.off.includes(u));
+  const P=BEEPLAN, avail=beeInterns().map(i=>i.username).filter(u=>!P.off.includes(u)&&u!==P.topDog);
+  const REQ=beeReqMap(BEEDAY);
   if(!avail.length){toast('No interns are registered yet. An admin can add accounts in Executive → Intern.');return}
   for(const m of P.mtgs)if(!m.gone)m.who=[];
   const {T,t}=beeTally(BEEHIST);avail.forEach(t);
@@ -111,7 +123,11 @@ function beeRotate(){
   for(const slot of ['am','pm']){
     let ms=P.mtgs.filter(m=>m.cover&&!m.gone&&m.slot===slot).sort((a,c)=>flaggedN(c)-flaggedN(a));
     const free=new Set(avail);
+    // Requests count when they don't throw off the balance: the intern hasn't covered this committee more than the
+    // least-covered intern available, and isn't ahead on that chamber.
+    const minComm=m=>Math.min(...avail.map(u=>T[u].comm[m.committee]||0));
     const cost=(u,m)=>{const x=T[u];let c=6*(x.comm[m.committee]||0)+(x.recent[m.committee]?3:0)+0.4*x.n;
+      if((REQ[u]||[]).includes(m.id)&&(x.comm[m.committee]||0)<=minComm(m)&&(m.chamber==='J'||x[m.chamber]<=x[m.chamber==='H'?'S':'H']+1))c-=8;
       if(m.chamber==='H')c+=2*Math.max(0,x.H-x.S)-0.5*Math.max(0,x.S-x.H);
       if(m.chamber==='S')c+=2*Math.max(0,x.S-x.H)-0.5*Math.max(0,x.H-x.S);
       if(slot==='pm'&&amCh[u]&&m.chamber!=='J')c+=amCh[u]===m.chamber?3:-1;
@@ -129,12 +145,16 @@ function beeRotate(){
   }
   // Floor time: each intern to the chamber they've had less of; both chambers covered when there are two or more.
   if(P.floor.on){P.floor.who={};
-    for(const u of avail){const x=T[u];P.floor.who[u]=x.H<x.S?'H':x.S<x.H?'S':(x.lastFloor==='H'?'S':x.lastFloor==='S'?'H':(amCh[u]==='H'?'S':'H'));x[P.floor.who[u]]++}
+    for(const u of avail){const x=T[u];P.floor.who[u]=x.fH<x.fS?'H':x.fS<x.fH?'S':x.H<x.S?'H':x.S<x.H?'S':(x.lastFloor==='H'?'S':x.lastFloor==='S'?'H':(amCh[u]==='H'?'S':'H'));x[P.floor.who[u]]++;x['f'+P.floor.who[u]]++}
     const vals=Object.values(P.floor.who);
     if(avail.length>1&&new Set(vals).size===1){const c=vals[0],o=c==='H'?'S':'H';const u=avail.slice().sort((a,b)=>(T[b][c]-T[b][o])-(T[a][c]-T[a][o]))[0];P.floor.who[u]=o}
   }
   // Media availability: whoever has covered it least, if one is being covered.
-  if(P.media.on||P.media.who.length){const u=avail.slice().sort((a,b)=>T[a].media-T[b].media||T[a].n-T[b].n||beeName(a).localeCompare(beeName(b)))[0];if(u)P.media.who=[u]}
+  const M=beeMedia(P);
+  for(const [c,x] of [['H',M.house],['S',M.senate]])if(x.on||x.who.length){const pick=avail.filter(u=>!(c==='S'&&M.house.who.includes(u))).sort((a,b)=>T[a].media-T[b].media||T[a].n-T[b].n||beeName(a).localeCompare(beeName(b)))[0];if(pick){x.who=[pick];T[pick].media++}}
+  M.legacy=[];beeMediaSync(P);
+  // Specialty meetings and other events with someone on them: whoever has had that event least.
+  for(const e of P.events||[])if(e.kind!=='lunch'&&e.who.length){const n=e.who.length;e.who=avail.slice().sort((a,b)=>((T[a].ev||{})[e.id]||0)-((T[b].ev||{})[e.id]||0)||T[a].n-T[b].n).slice(0,n);e.who.forEach(u=>{const x=T[u];x.ev=x.ev||{};x.ev[e.id]=(x.ev[e.id]||0)+1})}
   beeDirty();route(true);toast('Rotated. Change any dropdown to adjust.');
 }
 
@@ -172,6 +192,7 @@ function beePlanPage(day){
   if(BL.day===undefined||BL.day==='loading'){if(BL.day===undefined){BL.day='loading';api('waggle?day='+day).then(j=>{BL={...BL,...j,day:j.day||null};BEEPLAN=null;route(true)}).catch(e=>{BL.day=null;toast(e.message);route(true)})}return '<div class="card"><p>Loading the day…</p></div>'}
   if(BEEHIST===null){BEEHIST=[];api('waggle/history?day='+day).then(j=>{BEEHIST=j.days||[];route(true)}).catch(()=>{})}
   if(!BEEPLAN)BEEPLAN=beePlanFor(day);
+  beeReqLoad(day);
   const P=BEEPLAN, ints=beeInterns(), avail=ints.filter(i=>!P.off.includes(i.username));
   const days=beeDays(), up=days.filter(d=>d>=todayStr).slice(0,8);
   const sent=(BL.day&&BL.day.sent)||{};const sentN=Object.keys(sent).length;
@@ -192,41 +213,59 @@ function beePlanPage(day){
     <div class="field"><label for="beeFloorT">Time</label><input id="beeFloorT" value="${esc(fl.time)}" placeholder="11:00 a.m." style="width:120px"></div>
     <div class="field"><label for="beeFloorW">When</label><select id="beeFloorW">${[['before','Before the committees'],['between','Between morning and afternoon'],['after','After the committees']].map(([v,l])=>`<option value="${v}" ${fl.when===v?'selected':''}>${l}</option>`).join('')}</select></div></div>
     ${fl.on?`<div class="bee-floor">${avail.map(i=>`<div class="bee-frow"><span>${esc(i.name)}</span><span class="seg">${['H','S',''].map(c=>`<label><input type="radio" name="bf-${esc(i.username)}" data-beefl="${esc(i.username)}" value="${c}" ${(fl.who[i.username]||'')===c?'checked':''}>${c?BEE_CH[c]:'None'}</label>`).join('')}</span></div>`).join('')||'<p class="small muted">No interns in today.</p>'}</div>`:''}</div>`;
-  const md=P.media;
-  const media=`<div class="card"><h2>🎤 Media availability</h2><p class="desc">The House and Senate leaders’ media availabilities stream on Facebook. Whoever covers one writes a report from its summary on the <a href="#waggle-media">Media availabilities</a> page, and the bills that come up get a line on their bill pages.</p>
-   <div class="bee-floorbar"><label class="check"><input type="checkbox" id="beeMediaOn" ${md.on||md.who.length?'checked':''}><span>Assign someone</span></label>
-    ${md.on||md.who.length?`<div class="field"><label for="beeMediaWho">Intern</label><select id="beeMediaWho"><option value="">— nobody —</option>${avail.map(i=>`<option value="${esc(i.username)}" ${md.who.includes(i.username)?'selected':''}>${esc(i.name)}</option>`).join('')}</select></div>
-    <div class="field"><label for="beeMediaT">Time</label><input id="beeMediaT" value="${esc(md.time)}" placeholder="e.g. 12:15 p.m." style="width:130px"></div>
-    <div class="field grow"><label for="beeMediaN">Note</label><input id="beeMediaN" value="${esc(md.note)}" placeholder="House, Senate, or both; anything to listen for"></div>`:''}</div></div>`;
   const note=`<div class="card"><h2>Note to the interns</h2><textarea id="beeNote" placeholder="Optional: shows at the top of everyone’s email (dress code, a hearing to watch closely, where to meet…)">${esc(P.note)}</textarea></div>`;
-  return picker+beeWhoTable(avail,sent)+slot('am')+floor+slot('pm')+media+note+beeFairness(ints);
+  return picker+beeDayTypeCard(day,mtgs)+beeDayOnHill(day)+beeTopDogCard(ints)+beeWhoTable(avail,sent)+slot('am')+floor+beeLunchCard(avail)+slot('pm')+beeEventsCard(avail)+note+beeSwapsLead(day)+beeFairness(ints,avail);
+}
+// Day on the Hill: that day's events in the Rotunda (from site/config.json → sessions → dayOnTheHill, updated each
+// year). Events listed in several rooms count when one is the Rotunda; weekly events are left out. Hidden on days with none.
+function beeHillEvents(day){
+  const l=(((CONFIG.sessions||{})[UI.session]||{}).dayOnTheHill)||[];
+  return l.filter(e=>e&&e.date===day&&!e.weekly&&/\brotunda\b/i.test(e.location||''));
+}
+function beeDayOnHill(day){
+  const l=beeHillEvents(day);if(!l.length)return '';
+  return `<div class="card bee-hill"><h2>🏛️ Day on the Hill</h2><p class="desc">${l.length===1?'An event':`${l.length} events`} in the Rotunda today. Expect crowds and noise on the way to committee rooms and the floor.</p>
+   <ul class="bee-hill-l">${l.map(e=>`<li><b>${esc(e.event)}</b><span class="small muted">${esc(e.time||'')}${e.location?` · ${esc(e.location)}`:''}</span></li>`).join('')}</ul></div>`;
 }
 function beeMtgCard(m,avail){
   const src=beeSrc(m.id);const items=src?beeItems(src,m):[];const nf=items.filter(x=>x.on).length;
   const sel=(u,i)=>`<select data-beewho="${esc(m.id)}" data-i="${i}" aria-label="Intern for ${esc(m.committee)}"><option value="">— nobody —</option>${avail.map(x=>`<option value="${esc(x.username)}" ${u===x.username?'selected':''}>${esc(x.name)}${beeBusy(x.username,m)?' (already assigned)':''}</option>`).join('')}${u&&!avail.some(x=>x.username===u)?`<option value="${esc(u)}" selected>${esc(beeName(u))}</option>`:''}</select>`;
   return `<div class="bee-mtg ${m.cover?'on':''}"><div class="bee-mh"><label class="check"><input type="checkbox" data-beecov="${esc(m.id)}" ${m.cover?'checked':''}><span>Send an intern</span></label>
      <div class="bee-mt"><b>${esc(m.time)} · ${esc(m.committee)}</b> ${beeChPill(m.chamber)} ${nf?`<span class="pill warn">⚑ ${nf}</span>`:''}${m.gone?' <span class="pill muted">No longer on the calendar</span>':''}
-      <div class="small muted">${m.place?'📍 '+esc(m.place)+' · ':''}${plural(m.items||items.length,'item')} on the agenda${m.url?` · <a href="${esc(m.url)}" target="_blank" rel="noopener">Agenda</a>`:''}</div></div>
+      <div class="small muted">${m.place?'📍 '+esc(m.place)+' · ':''}${plural(m.items||items.length,'item')} on the agenda${m.url?` · <a href="${esc(m.url)}" target="_blank" rel="noopener">Agenda</a>`:''}</div>
+      ${(()=>{const rq=beeReqFor(BEEDAY,m.id);return rq.length?`<div class="small bee-reqd">🙋 Requested by ${rq.map(r=>`<b>${esc(beeName(r.username))}</b>${r.note?` <span class="muted">(“${esc(r.note)}”)</span>`:''}`).join(', ')}</div>`:''})()}</div>
      ${m.cover?`<div class="bee-who">${(m.who.length?m.who:['']).map(sel).join('')}${m.who.length?`<button type="button" class="linkbtn tiny" data-beeadd="${esc(m.id)}">+ another</button>`:''}</div>`:''}</div>
     ${items.length?`<details class="bee-ag" ${m.cover?'open':''}><summary class="small">Agenda items${nf?` (${nf} flagged)`:''}</summary><div class="bee-items">${items.map(x=>`<div class="bee-it ${x.on?'flag':''}"><button type="button" class="bee-flag" data-beeflag="${esc(m.id)}|${esc(x.b.key)}" aria-pressed="${x.on}" title="${x.on?'Remove the flag':'Flag this for the office'}">⚑</button>
       <div><a class="billnum" href="${billHref(x.b)}">${esc(billLabel(x.b))}</a> <span class="serif">${esc(x.b.title)}</span> <span class="tiny muted">${esc((x.b.sponsor||'').replace(/^(Rep|Sen)\.\s*/,''))}</span>${x.why.length?`<div class="tiny bee-why">${esc(x.why.join(' · '))}${x.on?'':' (flag removed)'}</div>`:''}</div></div>`).join('')}</div></details>`:''}</div>`;
 }
-const beeBusy=(u,m)=>BEEPLAN.mtgs.some(o=>o!==m&&o.cover&&o.slot===m.slot&&o.who.includes(u));
+const beeBusy=(u,m)=>BEEPLAN.mtgs.some(o=>o!==m&&o.cover&&o.slot===m.slot&&o.who.includes(u))||BEEPLAN.topDog===u;
 function beeWhoTable(avail,sent){
   if(!avail.length)return '';
   const P=BEEPLAN;
   const cell=(u,s)=>P.mtgs.filter(m=>m.cover&&m.slot===s&&m.who.includes(u)).map(m=>`${esc(m.committee.replace(/ Committee$/,''))} ${beeChPill(m.chamber)}`).join('<br>')||'<span class="muted">—</span>';
-  return `<div class="card"><h2>Who goes where</h2><div class="tablewrap" style="border:0"><table class="compact bee-who-t"><thead><tr><th>Intern</th><th>Morning</th><th>Floor</th><th>Afternoon</th><th>Media</th><th>Email</th></tr></thead><tbody>
-   ${avail.map(i=>`<tr><td><b>${esc(i.name)}</b>${i.phone?`<div>${beeTel(i.username,'tiny')}</div>`:''}</td><td>${cell(i.username,'am')}</td><td>${P.floor.on&&P.floor.who[i.username]?beeChPill(P.floor.who[i.username]):'<span class="muted">—</span>'}</td><td>${cell(i.username,'pm')}</td><td>${P.media.who.includes(i.username)?ic('mic'):''}</td>
-    <td class="small">${sent[i.username]?`${ic('check')}Sent ${fmtAP(new Date(sent[i.username]))} <button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Resend</button>`:`<button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Send just this one</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
+  return `<div class="card"><h2>Who goes where</h2><div class="tablewrap" style="border:0"><table class="compact bee-who-t"><thead><tr><th>Intern</th><th>Morning</th><th>Floor</th><th>Afternoon</th><th>Media</th><th>Other</th><th>Email</th></tr></thead><tbody>
+   ${avail.map(i=>{const M=beeMedia(P);const mc=[M.house.who.includes(i.username)?'H':'',M.senate.who.includes(i.username)?'S':''].filter(Boolean);return `<tr><td><b>${esc(i.name)}</b>${beeDog(i.username)}${i.phone?`<div>${beeTel(i.username,'tiny')}</div>`:''}</td><td>${cell(i.username,'am')}</td><td>${P.floor.on&&P.floor.who[i.username]?beeChPill(P.floor.who[i.username]):'<span class="muted">—</span>'}</td><td>${cell(i.username,'pm')}</td><td>${mc.length?mc.map(c=>ic('mic')+beeChPill(c)).join(' '):M.who.includes(i.username)?ic('mic'):''}</td><td class="small">${(P.events||[]).filter(e=>e.kind!=='lunch'&&e.who.includes(i.username)).map(e=>esc(e.name)).join(', ')}</td>
+    <td class="small">${sent[i.username]?`${ic('check')}Sent ${fmtAP(new Date(sent[i.username]))} <button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Resend</button>`:`<button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Send just this one</button>`}</td></tr>`}).join('')}</tbody></table></div></div>`;
 }
-function beeFairness(ints){
+function beeFairness(ints,avail){
   if(!ints.length||!BEEHIST)return '';
-  const {T,t}=beeTally(BEEHIST,BEEPLAN);ints.forEach(i=>t(i.username));
-  for(const [u,c] of Object.entries(BEEPLAN.floor.on?BEEPLAN.floor.who:{}))if(T[u])T[u][c]++;
-  return `<div class="card"><details><summary><b>Rotation so far</b> <span class="small muted">· earlier saved days plus this one</span></summary><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Intern</th><th>House</th><th>Senate</th><th>Committee meetings</th><th>Different committees</th><th>Media</th></tr></thead><tbody>
-   ${ints.map(i=>{const x=T[i.username];const d=Math.abs(x.H-x.S);return `<tr><td>${esc(i.name)}</td><td>${x.H}</td><td>${x.S}${d>1?` <span class="pill warn" title="House and Senate time are ${d} apart">±${d}</span>`:''}</td><td>${x.n}</td><td>${Object.keys(x.comm).length}</td><td>${x.media}</td></tr>`}).join('')}</tbody></table></div>
-   <p class="tiny muted">House and Senate count committee meetings and floor time. Auto-rotate favors committees an intern hasn’t covered and the chamber they’ve had less of.</p></details></div>`;
+  const P=BEEPLAN;const {T,t}=beeTally(BEEHIST,P);ints.forEach(i=>t(i.username));
+  for(const [u,c] of Object.entries(P.floor.on?P.floor.who:{}))if(T[u]){T[u][c]++;T[u]['f'+c]++}
+  const M=beeMedia(P);for(const u of M.who)if(T[u])T[u].media++;
+  for(const e of P.events||[])for(const u of e.who)if(T[u])T[u].ev[e.id]=(T[u].ev[e.id]||0)+1;
+  // Who's due: for each committee on today's plan, whoever available has covered it least.
+  const due=P.mtgs.filter(m=>m.cover&&!m.gone).map(m=>{const l=(avail||[]).map(i=>i.username);if(!l.length)return null;const lo=Math.min(...l.map(u=>T[u].comm[m.committee]||0));
+    return `<li><b>${esc(m.committee.replace(/ Committee$/,''))}</b>: ${l.filter(u=>(T[u].comm[m.committee]||0)===lo).map(u=>esc(beeName(u))).join(', ')} <span class="tiny muted">(${lo===0?'never covered it':`covered it ${plural(lo,'time')}`})</span></li>`}).filter(Boolean);
+  const fl=ints.map(i=>T[i.username].fH+T[i.username].fS),floLo=Math.min(...fl);
+  const comms=[...new Set(ints.flatMap(i=>Object.keys(T[i.username].comm)))].sort();
+  const evs=[...new Set([...(P.events||[]).filter(e=>e.kind!=='lunch').map(e=>e.id),...ints.flatMap(i=>Object.keys(T[i.username].ev))])].filter(id=>id!=='lunch');
+  const evName=id=>((P.events||[]).find(e=>e.id===id)||((BL.cfg&&BL.cfg.events)||[]).find(e=>e.id===id)||{name:id}).name;
+  return `<div class="card"><details open><summary><b>Fairness: who’s had what</b> <span class="small muted">· what each intern actually covered on saved days (after hand changes, swaps and hand-offs), plus this plan</span></summary>
+   <div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Intern</th><th>House floor</th><th>Senate floor</th><th>House (all)</th><th>Senate (all)</th><th>Committee meetings</th><th>Different committees</th><th>Media</th>${evs.map(id=>`<th>${esc(evName(id))}</th>`).join('')}</tr></thead><tbody>
+   ${ints.map(i=>{const x=T[i.username];const d=Math.abs(x.H-x.S);const fd=x.fH+x.fS===floLo&&fl.some(v=>v>floLo);return `<tr><td>${esc(i.name)}${P.topDog===i.username?' <span class="pill solid" title="Top Dog for the Day">🐕 Top Dog</span>':''}</td><td>${x.fH}</td><td>${x.fS}${fd?' <span class="pill pass" title="Fewest floor times so far">due</span>':''}</td><td>${x.H}</td><td>${x.S}${d>1?` <span class="pill warn" title="House and Senate time are ${d} apart">±${d}</span>`:''}</td><td>${x.n}</td><td>${Object.keys(x.comm).length}</td><td>${x.media}</td>${evs.map(id=>`<td>${x.ev[id]||0}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>
+   ${due.length?`<h3 style="margin-top:14px">Who’s due for today’s committees</h3><ul class="small">${due.join('')}</ul>`:''}
+   ${comms.length?`<details><summary class="small">Each committee, intern by intern</summary><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Committee</th>${ints.map(i=>`<th>${esc(i.name.split(' ')[0])}</th>`).join('')}</tr></thead><tbody>${comms.map(c=>{const v=ints.map(i=>T[i.username].comm[c]||0),lo=Math.min(...v),hi=Math.max(...v);return `<tr><td>${esc(c.replace(/ Committee$/,''))}</td>${v.map(n=>`<td${hi>lo&&n===lo?' class="bee-due"':''}>${n}</td>`).join('')}</tr>`}).join('')}</tbody></table></div><p class="tiny muted">Shaded: fewest for that committee.</p></details>`:''}
+   <p class="tiny muted">Auto-rotate evens these out: it favors committees an intern hasn’t covered, the chamber and floor time they’ve had less of, and requests that don’t throw the balance off. Any hand change, swap or hand-off is counted once the plan is saved, so the next rotation balances it back.</p></details></div>`;
 }
 
 // ---------- Phone list: everyone with an account, with their phone numbers. Admins can add or fix any number here.
@@ -261,7 +300,7 @@ let BEEMINEAT=0;
 // Interns without a phone number on their account get asked for one at the top of My assignments.
 function beeAskPhone(){return ME&&!ME.phone&&isInternSection(ME.section||'')?`<div class="card bee-askph"><h2>${ic('phone')}Add your phone number</h2><p class="desc">The lead intern and office staff use the Phone list to reach you during the session.</p>
   <form id="beeMyPh" class="bee-phform"><label class="sr" for="beeMyPhIn">Your phone number</label><input id="beeMyPhIn" type="tel" autocomplete="tel" placeholder="(801) 555-0123" required><button class="btn primary">Save</button></form></div>`:''}
-function beeMinePage(){return beeAskPhone()+beeMineBody()}
+function beeMinePage(){return beeAskPhone()+beeReqCard()+beeSwapsMine()+beeMineBody()}
 function beeMineBody(){
   if(Date.now()-BEEMINEAT>60000){BEEMINEAT=Date.now();api('waggle').then(j=>{const ch=JSON.stringify(j.mine)!==JSON.stringify(BL.mine);BL.mine=j.mine;if(ch){BEEREP={};route(true)}}).catch(()=>{})}
   const mine=(BL.mine||[]).slice().sort((a,b)=>a.day<b.day?1:-1);
@@ -274,7 +313,7 @@ function beeMineBody(){
        return `<div class="bee-mtg on bee-${x.kind}"><div class="bee-mh"><div class="bee-mt"><b>${esc(x.time||'')}${x.time?' · ':''}${esc(x.committee)}</b> ${x.chamber?beeChPill(x.chamber):''}
          <div class="small muted">${x.place?'📍 '+esc(x.place):''}${x.url?` · <a href="${esc(x.url)}" target="_blank" rel="noopener">Agenda</a>`:''}${x.partners&&x.partners.length?` · with ${x.partners.map(u=>esc(beeName(u))+(beePhoneOf(u)?` (${beeTel(u,'')})`:'')).join(', ')}`:''}</div>
          ${x.note?`<div class="small">${esc(x.note)}</div>`:''}</div>
-         <a class="btn ${r&&r.status==='submitted'?'':'primary'}" href="#waggle-report-${d.day}-${x.slot}">${r?r.status==='submitted'?`${ic('check')}Report sent · edit`:'Finish report':'Write report'}</a></div>
+         <div class="bee-mbtns">${x.noReport?'':`<a class="btn ${r&&r.status==='submitted'?'':'primary'}" href="#waggle-report-${d.day}-${x.slot}">${r?r.status==='submitted'?`${ic('check')}Report sent · edit`:'Finish report':'Write report'}</a>`}${x.ref&&d.day>=todayStr?`<button type="button" class="btn sm" data-beeswap="${esc(d.day)}|${esc(JSON.stringify(x.ref))}|${esc(x.committee)}">${ic('repeat')}Swap or hand off</button>`:''}</div></div>
         ${(x.fx||[]).length?`<div class="bee-items">${x.fx.map(f=>{const b=BYKEY[f.key];return `<div class="bee-it flag"><span class="bee-flag" aria-hidden="true">⚑</span><div>${b?`<a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a>`:esc(shortNum(f.num))} <span class="serif">${esc(f.title)}</span>${f.why?`<div class="tiny bee-why">${esc(f.why)}</div>`:''}</div></div>`}).join('')}</div>`:''}</div>`}).join('')}</div>`};
   return (up.length?up.map(dayCard).join(''):'<div class="card"><p class="empty">No upcoming assignments.</p></div>')+(past.length?`<h3 class="learn-sec">Earlier</h3>${past.map(dayCard).join('')}`:'');
 }
@@ -416,6 +455,7 @@ function beeSettingsPage(){
    <details class="ms" id="beeTo"><summary><span id="beeToSum">${esc(accts.filter(on).map(a=>a.name).join(', ')||'Pick people…')}</span></summary>
     <div class="ms-list">${accts.length?accts.map(a=>`<label class="check"><input type="checkbox" data-beetou="${esc(a.username)}" data-lead="${isLead(a)?1:''}" ${on(a)?'checked':''}><span>${lbl(a)}${isLead(a)?' <span class="pill muted">Default</span>':''}</span></label>`).join(''):'<p class="small muted">No accounts with an email address yet.</p>'}</div></details>
    <p class="tiny muted">Only accounts with an email address are listed. People set their email under Your account → Your profile.</p></div>
+   ${beeEvSettings(c)}
    <div class="card"><h2>Floor time defaults</h2><div class="grid2" style="gap:12px"><div class="field"><label for="beeCfT">Usual floor time</label><input id="beeCfT" value="${esc(c.floorTime||'')}" placeholder="11:00 a.m."></div>
     <div class="field"><label for="beeCfW">Usually</label><select id="beeCfW">${[['before','Before the committees'],['between','Between morning and afternoon'],['after','After the committees']].map(([v,l])=>`<option value="${v}" ${c.floorWhen===v?'selected':''}>${l}</option>`).join('')}</select></div>
     <div class="field"><label for="beeCfH">Where interns watch the House</label><input id="beeCfH" value="${esc((c.rooms||{}).H||'')}"></div><div class="field"><label for="beeCfS">Where interns watch the Senate</label><input id="beeCfS" value="${esc((c.rooms||{}).S||'')}"></div></div>
@@ -431,7 +471,7 @@ function beeBind(){
   on('beeRotate','onclick',()=>{const n=BEEPLAN.mtgs.filter(m=>m.cover&&m.who.length&&!m.gone).length;if(n&&!confirm('Auto-rotate replaces the interns you’ve picked for this day. Go ahead?'))return;beeRotate()});
   on('beeSave','onclick',()=>beeSaveNow().then(()=>toast(BEESTATE)));
   const send=async only=>{await beeSaveNow();
-    const ints=beeInterns().filter(i=>!only||i.username===only);const p=BEEPLAN;const has=u=>p.mtgs.some(m=>m.cover&&m.who.includes(u))||(p.floor.on&&p.floor.who[u])||p.media.who.includes(u);
+    const ints=beeInterns().filter(i=>!only||i.username===only);const p=BEEPLAN;const has=u=>p.mtgs.some(m=>m.cover&&m.who.includes(u))||(p.floor.on&&p.floor.who[u])||beeMedia(p).who.includes(u)||(p.events||[]).some(e=>e.who.includes(u))||p.topDog===u;
     const go2=ints.filter(i=>has(i.username));if(!go2.length){toast('Nobody has an assignment yet.');return}
     const unc=p.mtgs.filter(m=>m.cover&&!m.who.length&&!m.gone);
     if(!confirm(`Email ${go2.map(i=>i.name).join(', ')} their assignments for ${beeDayLabel(BEEDAY)}?${unc.length?`\n\n${plural(unc.length,'covered meeting')} still ha${unc.length===1?'s':'ve'} nobody: ${unc.map(m=>m.committee).join(', ')}.`:''}`))return;
@@ -439,7 +479,7 @@ function beeBind(){
       toast(`Sent to ${plural(j.results.filter(r=>!r.error||/^Resend/.test(r.error)).length,'intern')}${bad.length?`. Not sent: ${bad.map(r=>r.name+' ('+r.error+')').join(', ')}`:''}`);route(true)}catch(e){toast(e.message)}};
   on('beeSend','onclick',()=>send(null));
   app.querySelectorAll('[data-beeone]').forEach(b=>b.onclick=()=>send(b.dataset.beeone));
-  app.querySelectorAll('[data-beein]').forEach(x=>x.onchange=()=>{const u=x.dataset.beein;BEEPLAN.off=x.checked?BEEPLAN.off.filter(v=>v!==u):[...BEEPLAN.off,u];if(!x.checked){BEEPLAN.mtgs.forEach(m=>m.who=m.who.filter(v=>v!==u));delete BEEPLAN.floor.who[u];BEEPLAN.media.who=BEEPLAN.media.who.filter(v=>v!==u)}beeDirty();x.blur();route(true)});
+  app.querySelectorAll('[data-beein]').forEach(x=>x.onchange=()=>{const u=x.dataset.beein;BEEPLAN.off=x.checked?BEEPLAN.off.filter(v=>v!==u):[...BEEPLAN.off,u];if(!x.checked){BEEPLAN.mtgs.forEach(m=>m.who=m.who.filter(v=>v!==u));delete BEEPLAN.floor.who[u];BEEPLAN.media.who=BEEPLAN.media.who.filter(v=>v!==u);beeStrip(BEEPLAN,u);if(BEEPLAN.topDog===u)BEEPLAN.topDog=''}beeDirty();x.blur();route(true)});
   app.querySelectorAll('[data-beecov]').forEach(x=>x.onchange=()=>{const m=beeMtg(x.dataset.beecov);m.cover=x.checked;if(!m.cover)m.who=[];beeDirty();x.blur();route(true)});
   app.querySelectorAll('[data-beewho]').forEach(x=>x.onchange=()=>{const m=beeMtg(x.dataset.beewho);const i=+x.dataset.i;const w=m.who.slice();if(x.value)w[i]=x.value;else w.splice(i,1);m.who=[...new Set(w.filter(Boolean))];
     if(x.value)for(const o of BEEPLAN.mtgs)if(o!==m&&o.slot===m.slot&&o.who.includes(x.value)){o.who=o.who.filter(v=>v!==x.value);toast(`${beeName(x.value)} moved from ${o.committee}`)}
@@ -451,10 +491,36 @@ function beeBind(){
   on('beeFloorT','onchange',e=>{BEEPLAN.floor.time=e.target.value.trim();beeDirty()});
   on('beeFloorW','onchange',e=>{BEEPLAN.floor.when=e.target.value;beeDirty()});
   app.querySelectorAll('[data-beefl]').forEach(x=>x.onchange=()=>{if(x.value)BEEPLAN.floor.who[x.dataset.beefl]=x.value;else delete BEEPLAN.floor.who[x.dataset.beefl];beeDirty();x.blur();route(true)});
-  on('beeMediaOn','onchange',e=>{BEEPLAN.media.on=e.target.checked;if(!e.target.checked)BEEPLAN.media.who=[];beeDirty();e.target.blur();route(true)});
-  on('beeMediaWho','onchange',e=>{BEEPLAN.media.who=e.target.value?[e.target.value]:[];beeDirty();e.target.blur();route(true)});
-  on('beeMediaT','onchange',e=>{BEEPLAN.media.time=e.target.value.trim();beeDirty()});
   on('beeMediaN','onchange',e=>{BEEPLAN.media.note=e.target.value.trim();beeDirty()});
+  // media availabilities under lunch
+  const mch=c=>c==='H'?beeMedia(BEEPLAN).house:beeMedia(BEEPLAN).senate;
+  app.querySelectorAll('[data-beemon]').forEach(x=>x.onchange=()=>{const m=mch(x.dataset.beemon);m.on=x.checked;if(!x.checked)m.who=[];beeMediaSync(BEEPLAN);beeDirty();route(true)});
+  app.querySelectorAll('[data-beemt]').forEach(x=>x.onchange=()=>{mch(x.dataset.beemt).time=x.value.trim();beeDirty()});
+  app.querySelectorAll('[data-beemw]').forEach(x=>x.onchange=()=>{const [c,u]=x.dataset.beemw.split('|');const m=mch(c);m.who=x.checked?[...new Set([...m.who,u])]:m.who.filter(v=>v!==u);beeMediaSync(BEEPLAN);beeDirty();route(true)});
+  on('beeMLegacy','onclick',()=>{BEEPLAN.media.legacy=[];beeMediaSync(BEEPLAN);beeDirty();route(true)});
+  // events (lunch, specialty meetings, the lead intern's own)
+  const ev=id=>(BEEPLAN.events||[]).find(e=>e.id===id);
+  app.querySelectorAll('[data-beeevt]').forEach(x=>x.onchange=()=>{const e=ev(x.dataset.beeevt);if(e){e.time=x.value.trim();beeDirty()}});
+  app.querySelectorAll('[data-beeevn]').forEach(x=>x.onchange=()=>{const e=ev(x.dataset.beeevn);if(e&&x.value.trim()){e.name=x.value.trim();beeDirty()}});
+  app.querySelectorAll('[data-beeevnote]').forEach(x=>x.onchange=()=>{const e=ev(x.dataset.beeevnote);if(e){e.note=x.value.trim();beeDirty()}});
+  app.querySelectorAll('[data-beeevw]').forEach(x=>x.onchange=()=>{const [id,u]=x.dataset.beeevw.split('|');const e=ev(id);if(!e)return;e.who=x.checked?[...new Set([...e.who,u])]:e.who.filter(v=>v!==u);beeDirty();route(true)});
+  app.querySelectorAll('[data-beeevx]').forEach(b=>b.onclick=()=>{const e=ev(b.dataset.beeevx);if(!e)return;if(e.who.length&&!confirm(`Remove ${e.name} from this day? ${e.who.map(beeName).join(', ')} will come off it.`))return;BEEPLAN.events=BEEPLAN.events.filter(x=>x!==e);beeDirty();route(true)});
+  on('beeEvAdd','onchange',e=>{const v=e.target.value;if(!v)return;let n;
+    if(v==='__new'){const name=(prompt('Name of the event for this day:')||'').trim();if(!name){e.target.value='';return}let id=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'event';while(ev(id))id+='-2';n={id,name,time:'',kind:'custom',who:[],note:''}}
+    else{const c=((BL.cfg&&BL.cfg.events)||BEE_EV_DEFAULT).find(x=>x.id===v);if(!c)return;n={...c,who:[],note:''}}
+    BEEPLAN.events=[...(BEEPLAN.events||[]),n];beeDirty();route(true)});
+  // Top Dog
+  on('beeTopDog','onchange',e=>{const u=e.target.value;BEEPLAN.topDog=u;if(u){beeStrip(BEEPLAN,u);toast(`${beeName(u)} is Top Dog and came off every other assignment today. Add them back anywhere by hand.`)}beeDirty();route(true)});
+  // day types
+  app.querySelectorAll('[data-beedt]').forEach(b=>b.onclick=()=>{const ms=beeMeetings(BEEDAY);const sg=beeSuggest(ms);beeApplyType(b.dataset.beedt,sg.why,ms)});
+  on('beeDtPick','onchange',e=>{if(!e.target.value)return;const ms=beeMeetings(BEEDAY);beeApplyType(e.target.value,e.target.value===beeSuggest(ms).type?beeSuggest(ms).why:'Picked by the lead intern',ms)});
+  on('beeDtScratch','onclick',()=>{if(!confirm('Start this day from scratch? Every assignment on it is cleared; the meetings stay listed.'))return;beeApplyType('',' ',beeMeetings(BEEDAY),true)});
+  on('beeDtAck','onclick',()=>{if(BEEPLAN.dayType){BEEPLAN.dayType.sig=beeSig(beeMeetings(BEEDAY));beeDirty();route(true)}});
+  // committee requests (interns) and swaps
+  app.querySelectorAll('[data-beereq]').forEach(x=>x.onchange=()=>x.closest('label').classList.toggle('on',x.checked));
+  on('beeReqSave','onclick',async e=>{const day=e.target.dataset.day;const mtgs=[...app.querySelectorAll('[data-beereq]')].filter(x=>x.checked).map(x=>x.dataset.beereq);
+    try{await api('waggle/request',{day,mtgs,note:($('beeReqNote')||{}).value||''});delete BEEREQ[day];toast(mtgs.length?'Request sent to the lead intern':'Request withdrawn');route(true)}catch(err){toast(err.message)}});
+  app.querySelectorAll('[data-beeswap]').forEach(b=>b.onclick=()=>{const v=b.dataset.beeswap;const i=v.indexOf('|'),j=v.lastIndexOf('|');beeSwapDlg(v.slice(0,i),JSON.parse(v.slice(i+1,j)),v.slice(j+1))});
   on('beeNote','onchange',e=>{BEEPLAN.note=e.target.value;beeDirty()});
   // report editor
   if(BEEREPORT&&BEEREPORT.data){const d=BEEREPORT.data;
@@ -564,3 +630,164 @@ function waggleDemo(){
      <p class="small muted">That’s it. The lead intern starts on <b>Plan a day</b>; interns start on <b>My assignments</b>.</p>`],
   ];
 }
+
+// ---------- Day types: what kind of day the calendar suggests, and the starting plan for each
+// Read from the committee meetings Deseret Docket already has for that day. Floor-time schedules aren't in the data
+// Deseret Docket downloads, so "Multiple floor times" is never suggested on its own: pick it by hand.
+const BEE_DAYTYPES=[['twoam','Two committees in the morning'],['one','One committee'],['noafternoon','No afternoon committee'],['multifloor','Multiple floor times'],['standard','Morning and afternoon committees'],['flooronly','No committee meetings']];
+const BEE_DT_PLAN={twoam:{when:'between',floor:'11:00 a.m.',lunch:'12:00 p.m.'},one:{when:'between',floor:'11:00 a.m.',lunch:'12:00 p.m.'},noafternoon:{when:'after',floor:'2:00 p.m.',lunch:'12:00 p.m.'},
+  multifloor:{when:'between',floor:'11:00 a.m. and 2:00 p.m.',lunch:'12:30 p.m.'},standard:{when:'between',floor:'11:00 a.m.',lunch:'12:00 p.m.'},flooronly:{when:'between',floor:'11:00 a.m. and 2:00 p.m.',lunch:'12:00 p.m.'}};
+const beeDTName=k=>(BEE_DAYTYPES.find(x=>x[0]===k)||[,k==='scratch'?'Started from scratch':k])[1];
+const beeSig=mtgs=>Object.fromEntries(mtgs.map(m=>[String(m.id||ymd(m.d)+m.committee),m.time]));
+function beeSuggest(mtgs){
+  const am=mtgs.filter(m=>m.slot==='am'),pm=mtgs.filter(m=>m.slot==='pm');
+  const amT=[...new Set(am.map(m=>m.time))],pmT=[...new Set(pm.map(m=>m.time))];
+  const parts=[am.length?`${plural(am.length,'committee meeting')} before noon${amT.length>1?` in ${amT.length} time slots (${amT.join(', ')})`:amT.length?` (${amT[0]})`:''}`:'no committees before noon',pm.length?`${plural(pm.length,'meeting')} in the afternoon`:'no afternoon committee'];
+  const why=parts.join(', ')+'. Floor times aren’t in the calendar data, so pick “Multiple floor times” by hand when there are several.';
+  const type=!mtgs.length?'flooronly':amT.length>=2?'twoam':!pm.length?'noafternoon':amT.length+pmT.length===1?'one':'standard';
+  return {type,why:why.charAt(0).toUpperCase()+why.slice(1)};
+}
+function beeApplyType(type,why,mtgs,scratch){
+  const P=BEEPLAN;
+  if(scratch){const keep=P.off;BEEPLAN=beeBlank(BEEDAY);BEEPLAN.off=keep;BEEPLAN.mtgs=P.mtgs.map(m=>({...m,cover:false,who:[]}));BEEPLAN.floor.on=false;BEEPLAN.dayType={type:'scratch',why:'',sig:beeSig(mtgs)};beeDirty();route(true);return}
+  const t=BEE_DT_PLAN[type]||BEE_DT_PLAN.standard;
+  P.floor.on=true;P.floor.when=t.when;P.floor.time=t.floor;
+  const l=(P.events||[]).find(e=>e.kind==='lunch');if(l)l.time=t.lunch;
+  P.dayType={type,why:why||'',sig:beeSig(mtgs)};beeDirty();route(true);toast(`${beeDTName(type)}: starting plan set. Change anything below.`);
+}
+function beeDayTypeCard(day,mtgs){
+  const P=BEEPLAN,sug=beeSuggest(mtgs),dt=P.dayType;
+  let changed='';
+  if(dt&&dt.sig){const now=beeSig(mtgs),was=dt.sig;const nm=id=>{const m=mtgs.find(x=>String(x.id||ymd(x.d)+x.committee)===id)||P.mtgs.find(x=>x.id===id);return m?m.committee:'A meeting'};
+    const add=Object.keys(now).filter(k=>!(k in was)),gone=Object.keys(was).filter(k=>!(k in now)),moved=Object.keys(now).filter(k=>k in was&&was[k]!==now[k]);
+    if(add.length||gone.length||moved.length)changed=`<div class="rev-banner" role="status" style="margin-top:10px"><b>The calendar changed since this plan was made.</b> Nothing was changed for you.<ul class="small" style="margin:6px 0 0">${add.map(k=>`<li>New: ${esc(nm(k))} at ${esc(now[k])}</li>`).join('')}${gone.map(k=>`<li>No longer on the calendar: ${esc(nm(k))}</li>`).join('')}${moved.map(k=>`<li>Moved: ${esc(nm(k))}, ${esc(was[k])} → ${esc(now[k])}</li>`).join('')}</ul>
+     <button type="button" class="btn sm" id="beeDtAck">Mark as seen</button></div>`}
+  return `<div class="card bee-dt"><h2>🗓️ What kind of day</h2>
+   ${dt?`<p>This plan is a <b>${esc(beeDTName(dt.type))}</b> day.${dt.type!==sug.type&&dt.type!=='scratch'?` The calendar now suggests <b>${esc(beeDTName(sug.type))}</b>.`:''}</p>`:`<p>Suggested: <b>${esc(beeDTName(sug.type))}</b>. <span class="small muted">${esc(sug.why)}</span></p>`}
+   <div class="bee-actions">${dt?'':`<button type="button" class="btn primary" data-beedt="${sug.type}">Use this</button>`}
+    <label class="small">${dt?'Change to':'Or pick'} <select id="beeDtPick"><option value="">—</option>${BEE_DAYTYPES.map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+    <button type="button" class="btn" id="beeDtScratch">Start from scratch</button></div>
+   <p class="tiny muted">A day type sets floor time and lunch to a starting point; everything stays editable. Your lunch and specialty meetings come from Waggle → Settings.</p>${changed}</div>`;
+}
+// ---------- Top Dog for the Day
+function beeTopDogCard(ints){
+  const P=BEEPLAN;if(!ints.length)return '';
+  return `<div class="card bee-topdog"><div class="bee-floorbar"><div class="field"><label for="beeTopDog">🐕 Top Dog for the Day</label><select id="beeTopDog"><option value="">— nobody —</option>${ints.filter(i=>!P.off.includes(i.username)).map(i=>`<option value="${esc(i.username)}" ${P.topDog===i.username?'selected':''}>${esc(i.name)}</option>`).join('')}</select></div>
+   <p class="small muted" style="margin:0;flex:1;min-width:220px">The Top Dog comes off every other assignment that day (committees, floor time, media availabilities, specialty meetings). You can add them back to any assignment by hand.</p></div></div>`;
+}
+const beeDog=u=>BEEPLAN&&BEEPLAN.topDog===u?' <span class="pill solid bee-dog" title="Top Dog for the Day">🐕</span>':'';
+// ---------- Lunch, with the House and Senate media availabilities under it
+function beeInternPick(attr,id,who,avail,label){
+  return `<div class="bee-pick" role="group" aria-label="${esc(label)}">${avail.map(i=>`<label class="chip ${who.includes(i.username)?'on':''}"><input type="checkbox" ${attr}="${esc(id)}|${esc(i.username)}" ${who.includes(i.username)?'checked':''}> ${esc(i.name)}${beeDog(i.username)}</label>`).join('')||'<span class="small muted">No interns in today.</span>'}</div>`;
+}
+function beeLunchCard(avail){
+  const P=BEEPLAN,M=beeMedia(P),L=(P.events||[]).find(e=>e.kind==='lunch');
+  const ch=(c,x,lbl)=>`<div class="bee-mav-ch"><label class="check"><input type="checkbox" data-beemon="${c}" ${x.on||x.who.length?'checked':''}><span><b>${lbl}</b> media availability</span></label>
+    ${x.on||x.who.length?`<div class="field"><label for="beeMT${c}">Time</label><input id="beeMT${c}" data-beemt="${c}" value="${esc(x.time||'')}" placeholder="e.g. 12:15 p.m." style="width:130px"></div>${beeInternPick('data-beemw',c,x.who,avail,lbl+' media availability')}`:''}</div>`;
+  const legacy=(M.legacy||[]).length?`<p class="small">Also on this plan from before: ${M.legacy.map(u=>esc(beeName(u))).join(', ')} (no chamber). <button type="button" class="linkbtn" id="beeMLegacy">Clear</button></p>`:'';
+  const media=`<h3 style="margin:14px 0 4px">🎤 Media availabilities</h3><p class="desc">The House and Senate leaders’ media availabilities stream on Facebook. Whoever covers one writes a report from its summary on the <a href="#waggle-media">Media availabilities</a> page. Only people with Waggle see them.</p>
+   ${ch('H',M.house,'House')}${ch('S',M.senate,'Senate')}${legacy}
+   <div class="field grow" style="margin-top:8px"><label for="beeMediaN">Note</label><input id="beeMediaN" value="${esc(M.note||'')}" placeholder="Anything to listen for"></div>`;
+  if(!L)return `<div class="card">${media}</div>`;
+  return `<div class="card bee-lunch"><div class="bee-evh"><h2>🥪 ${esc(L.name)}</h2><div class="field"><label for="beeEvT-${esc(L.id)}">Time</label><input id="beeEvT-${esc(L.id)}" data-beeevt="${esc(L.id)}" value="${esc(L.time||'')}" placeholder="12:00 p.m." style="width:120px"></div></div>${media}</div>`;
+}
+// ---------- Specialty meetings and the lead intern's own events
+function beeEventsCard(avail){
+  const P=BEEPLAN,list=(P.events||[]).filter(e=>e.kind!=='lunch');
+  const cfg=((BL.cfg&&BL.cfg.events)||BEE_EV_DEFAULT).filter(e=>!(P.events||[]).some(x=>x.id===e.id));
+  return `<div class="card"><h2>📌 Specialty meetings and other events</h2><p class="desc">Your standing list lives in <a href="#waggle-settings">Settings</a>. Rename, retime, assign or drop any of them for this day.</p>
+   ${list.map(e=>`<div class="bee-ev ${e.who.length?'on':''}"><div class="bee-evh"><div class="field"><label for="beeEvN-${esc(e.id)}">Name</label><input id="beeEvN-${esc(e.id)}" data-beeevn="${esc(e.id)}" value="${esc(e.name)}"></div>
+     <div class="field"><label for="beeEvT-${esc(e.id)}">Time</label><input id="beeEvT-${esc(e.id)}" data-beeevt="${esc(e.id)}" value="${esc(e.time||'')}" placeholder="e.g. 3:00 p.m." style="width:130px"></div>
+     <span class="pill muted">${e.kind==='specialty'?'Specialty meeting':'Event'}</span><button type="button" class="linkbtn small" data-beeevx="${esc(e.id)}">Remove from this day</button></div>
+     ${beeInternPick('data-beeevw',e.id,e.who,avail,e.name)}
+     <div class="field grow"><label for="beeEvNote-${esc(e.id)}" class="tiny">Note</label><input id="beeEvNote-${esc(e.id)}" data-beeevnote="${esc(e.id)}" value="${esc(e.note||'')}" placeholder="Room, what to bring…"></div></div>`).join('')||'<p class="empty">None today.</p>'}
+   <div class="bee-actions"><select id="beeEvAdd" aria-label="Add an event"><option value="">+ Add an event…</option>${cfg.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}<option value="__new">New one for this day…</option></select></div></div>`;
+}
+// ---------- Committee requests
+let BEEREQ={};
+function beeReqLoad(day){if(!day||BEEREQ[day])return BEEREQ[day]||null;BEEREQ[day]={loading:1,requests:[]};api('waggle/requests?day='+day).then(j=>{BEEREQ[day]=j;route(true)}).catch(()=>{BEEREQ[day]={requests:[]}});return null}
+function beeReqMap(day){const o={};for(const r of ((BEEREQ[day]||{}).requests||[]))o[r.username]=r.mtgs;return o}
+function beeReqFor(day,id){return ((BEEREQ[day]||{}).requests||[]).filter(r=>r.mtgs.includes(id))}
+// Interns: ask for the next day's committees before the cutoff.
+function beeReqCard(){
+  const day=beeDefaultDay(),ms=beeMeetings(day);if(!ms.length)return '';
+  const R=beeReqLoad(day)||BEEREQ[day];if(!R||R.loading)return '<div class="card"><p>Loading committee requests…</p></div>';
+  const mine=(R.requests||[]).find(r=>r.username===ME.user)||{mtgs:[],note:''};const open=R.open!==false;
+  return `<div class="card bee-req"><h2>🙋 Request committees for ${esc(beeDayLabel(day))}</h2><p class="desc">Pick the committee meetings you’d like to cover. The lead intern sees your request and tries to give it to you when it keeps everyone’s share even. ${open?`Requests close at ${esc(beeCut24(R.cutoff||'17:00'))} the day before.`:'<b>Requests for this day are closed.</b>'}</p>
+   <div class="bee-pick">${ms.map(m=>{const id=String(m.id||ymd(m.d)+m.committee);return `<label class="chip ${mine.mtgs.includes(id)?'on':''}"><input type="checkbox" data-beereq="${esc(id)}" ${mine.mtgs.includes(id)?'checked':''} ${open?'':'disabled'}> ${esc(m.time)} · ${esc(m.committee.replace(/ Committee$/,''))}</label>`}).join('')}</div>
+   <div class="field grow" style="margin-top:8px"><label for="beeReqNote">Note <span class="tiny muted">(optional)</span></label><input id="beeReqNote" value="${esc(mine.note||'')}" placeholder="Why, or anything the lead intern should know" ${open?'':'disabled'}></div>
+   ${open?`<p><button type="button" class="btn primary" id="beeReqSave" data-day="${day}">${mine.mtgs.length?'Update my request':'Send my request'}</button></p>`:''}</div>`;
+}
+const beeCut24=hm=>{const [h,m]=String(hm).split(':').map(Number);return `${(h%12)||12}:${String(m).padStart(2,'0')} ${h<12?'a.m.':'p.m.'}`};
+// ---------- Swaps and hand-offs
+let BEESW=null,BEESWDAY={};
+function beeSwLoad(){if(BEESW===null){BEESW=undefined;api('waggle/swaps').then(j=>{BEESW=j.swaps||[];route(true)}).catch(()=>{BEESW=[]})}return BEESW||null}
+function beeSwDayLoad(day){if(!BEESWDAY[day]){BEESWDAY[day]={loading:1};api('waggle/swaps?day='+day).then(j=>{BEESWDAY[day]={list:j.swaps||[]};route(true)}).catch(()=>{BEESWDAY[day]={list:[]}})}return BEESWDAY[day].list||null}
+const BEE_SW_ST={open:'Open',accepted:'Done',cancelled:'Cancelled',declined:'Declined',reversed:'Reversed',closed:'Closed'};
+const beeSwWhat=x=>x.log&&x.log[0]?x.log[0].what:'';
+function beeSwRow(x,acts){
+  return `<div class="bee-sw"><div><b>${esc(beeName(x.from))}</b> ${esc(beeSwWhat(x))} <span class="tiny muted">· ${esc(beeDayLabel(x.day))}</span>${x.note?`<div class="small">“${esc(x.note)}”</div>`:''}
+    <details class="tiny"><summary>${esc(BEE_SW_ST[x.status]||x.status)}${x.status==='accepted'&&x.done_by?` · ${esc(beeName(x.done_by))}`:''}</summary><ul>${x.log.map(l=>`<li>${esc(fmtLong(new Date(l.at)))}: ${esc(l.by==='Waggle'?'Waggle':beeName(l.by))} ${esc(l.what)}</li>`).join('')}</ul></details></div>
+    <div class="bee-swb">${acts}</div></div>`;
+}
+function beeSwapsLead(day){
+  const l=beeSwDayLoad(day);if(!l||!l.length)return '';
+  return `<div class="card"><h2>🔁 Swaps and hand-offs</h2>${l.map(x=>beeSwRow(x,x.status==='open'?`<button type="button" class="btn sm" data-beesw="${esc(x.id)}|cancel">Cancel</button>`:x.status==='accepted'?`<button type="button" class="btn sm" data-beesw="${esc(x.id)}|reverse">Reverse</button>`:'')).join('')}</div>`;
+}
+function beeSwapsMine(){
+  const l=beeSwLoad();if(!l)return '';const me=ME.user;
+  const forMe=l.filter(x=>x.status==='open'&&((x.kind==='handoff'&&x.from!==me)||(x.kind==='swap'&&x.to===me)));
+  const mine=l.filter(x=>x.from===me||x.to===me||x.done_by===me).filter(x=>!forMe.includes(x)).slice(0,8);
+  if(!forMe.length&&!mine.length)return '';
+  return `<div class="card"><h2>🔁 Swaps and hand-offs</h2>
+   ${forMe.length?`<h3>Waiting for an answer</h3>${forMe.map(x=>beeSwRow(x,`<button type="button" class="btn sm primary" data-beesw="${esc(x.id)}|accept">${x.kind==='swap'?'Accept the trade':'I’ll take it'}</button>${x.kind==='swap'?`<button type="button" class="btn sm" data-beesw="${esc(x.id)}|cancel">Decline</button>`:''}`)).join('')}`:''}
+   ${mine.length?`<h3>Yours</h3>${mine.map(x=>beeSwRow(x,x.status==='open'&&x.from===me?`<button type="button" class="btn sm" data-beesw="${esc(x.id)}|cancel">Cancel</button>`:'')).join('')}`:''}</div>`;
+}
+async function beeSwapDlg(day,ref,what){
+  let dlg=$('beeSwDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='beeSwDlg';document.body.appendChild(dlg)}
+  dlg.innerHTML='<p>Loading…</p>';dlg.showModal();
+  let list=[];try{list=(await api('waggle/assignments?day='+day)).list||[]}catch{}
+  const others=list.filter(x=>x.username!==ME.user&&x.items.length);
+  dlg.innerHTML=`<form method="dialog" style="min-width:min(440px,100%)"><h2 style="margin-top:0">Swap or hand off</h2><p class="desc"><b>${esc(what)}</b> on ${esc(beeDayLabel(day))}</p>
+   <label class="check"><input type="radio" name="beeSwK" value="handoff" checked><span><b>Hand it off.</b> Every intern gets a request by email and in Waggle; the first to accept takes it over.</span></label>
+   <label class="check"><input type="radio" name="beeSwK" value="swap" ${others.length?'':'disabled'}><span><b>Trade with one intern.</b> It changes only if they accept.${others.length?'':' <span class="tiny muted">(Nobody else has an assignment that day.)</span>'}</span></label>
+   <div id="beeSwTrade" hidden class="field" style="margin:6px 0 0 26px"><label for="beeSwTo">Their assignment</label><select id="beeSwTo">${others.map(o=>`<optgroup label="${esc(beeName(o.username))}">${o.items.map(it=>`<option value="${esc(o.username)}|${esc(JSON.stringify(it.ref))}">${esc(it.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+   <div class="field" style="margin-top:8px"><label for="beeSwNote">Note <span class="tiny muted">(optional)</span></label><input id="beeSwNote" style="width:100%" placeholder="Why, or anything they should know"></div>
+   <p class="tiny muted">The lead intern and both of you are told when it changes hands, and the lead intern can cancel or reverse it.</p>
+   <div style="display:flex;gap:8px"><button type="button" class="btn primary" id="beeSwGo">Send</button><button type="button" class="btn" id="beeSwX">Cancel</button></div></form>`;
+  dlg.querySelectorAll('[name=beeSwK]').forEach(r=>r.onchange=()=>{$('beeSwTrade').hidden=r.value!=='swap'||!r.checked});
+  $('beeSwX').onclick=()=>dlg.close();
+  $('beeSwGo').onclick=async()=>{const k=dlg.querySelector('[name=beeSwK]:checked').value;const body={day,ref,kind:k,note:$('beeSwNote').value};
+    if(k==='swap'){const v=$('beeSwTo').value;const i=v.indexOf('|');body.to=v.slice(0,i);body.ref2=JSON.parse(v.slice(i+1))}
+    try{await api('waggle/swap',body);dlg.close();BEESW=null;toast(k==='swap'?'Trade request sent':'Hand-off request sent to the intern group');route(true)}catch(e){toast(e.message)}};
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest&&e.target.closest('[data-beesw]');if(!b)return;
+  const [id,action]=b.dataset.beesw.split('|');
+  if(action==='reverse'&&!confirm('Reverse this? The assignment goes back to how it was, and both interns are told.'))return;
+  try{const j=await api('waggle/swap/act',{id,action});BEESW=null;BEESWDAY={};BEEMINEAT=0;if(BL)BL.day=undefined;BEEPLAN=null;toast(action==='accept'?'It’s yours. Your assignments are updated.':action==='reverse'?'Reversed':action==='cancel'?'Done':'Done');route(true)}catch(err){toast(err.message)}
+});
+
+// ---------- Settings → Day plan events and the committee request cutoff
+let BEEEVED=null;
+function beeEvSettings(c){
+  if(!BEEEVED)BEEEVED=(c.events||BEE_EV_DEFAULT).map(e=>({...e}));
+  const K=[['lunch','Lunch (holds the media availabilities)'],['specialty','Specialty meeting'],['custom','Other event']];
+  return `<div class="card" id="beeEvCfg"><h2>Day plan events</h2><p class="desc">The fixed parts of the day (morning committees, floor time, afternoon committees) stay as they are. These are the extra events every new day plan starts with. Add, rename, retime or remove them here; on any one day you can still change or drop them.</p>
+   ${BEEEVED.map((e,i)=>`<div class="bee-evcfg"><div class="field"><label for="beeEc-n${i}" class="tiny">Name</label><input id="beeEc-n${i}" data-beeec="${i}|name" value="${esc(e.name)}"></div>
+     <div class="field"><label for="beeEc-t${i}" class="tiny">Usual time</label><input id="beeEc-t${i}" data-beeec="${i}|time" value="${esc(e.time||'')}" placeholder="e.g. 12:00 p.m." style="width:130px"></div>
+     <div class="field"><label for="beeEc-k${i}" class="tiny">Kind</label><select id="beeEc-k${i}" data-beeec="${i}|kind">${K.map(([k,l])=>`<option value="${k}" ${e.kind===k?'selected':''}>${l}</option>`).join('')}</select></div>
+     <button type="button" class="linkbtn small" data-beeecx="${i}">Remove</button></div>`).join('')||'<p class="empty">No extra events.</p>'}
+   <div class="bee-actions"><button type="button" class="btn" id="beeEcAdd">+ Add an event</button><span style="flex:1"></span><button type="button" class="btn primary" id="beeEcSave">Save events</button></div>
+   <h3 style="margin-top:18px">Committee requests</h3><div class="field"><label for="beeReqCut">Interns can request the next day’s committees until</label><input type="time" id="beeReqCut" value="${esc(c.reqCutoff||'17:00')}"> <span class="small muted">the day before (Mountain time)</span></div>
+   <p><button type="button" class="btn" id="beeReqCutSave">Save the cutoff</button></p></div>`;
+}
+document.addEventListener('change',e=>{const x=e.target;if(!x||!x.dataset||!x.dataset.beeec||!BEEEVED)return;const [i,f]=x.dataset.beeec.split('|');if(BEEEVED[+i])BEEEVED[+i][f]=x.value});
+document.addEventListener('click',async e=>{
+  const t=e.target;if(!t||!t.closest)return;
+  const rm=t.closest('[data-beeecx]');if(rm&&BEEEVED){BEEEVED.splice(+rm.dataset.beeecx,1);route(true);return}
+  if(t.id==='beeEcAdd'&&BEEEVED){const name=(prompt('Name of the event (for example a specialty meeting):')||'').trim();if(!name)return;let id=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'event';while(BEEEVED.some(x=>x.id===id))id+='-2';BEEEVED.push({id,name,time:'',kind:'specialty'});route(true);return}
+  if(t.id==='beeEcSave'&&BEEEVED){const l=BEEEVED.filter(x=>x.name&&x.name.trim());if(l.filter(x=>x.kind==='lunch').length>1){toast('Only one event can be lunch.');return}
+    try{const j=await api('waggle/settings',{events:l});BL.cfg=j.cfg;BEEEVED=null;toast('Saved. New day plans start with these events.');route(true)}catch(err){toast(err.message)}return}
+  if(t.id==='beeReqCutSave'){try{const j=await api('waggle/settings',{reqCutoff:$('beeReqCut').value});BL.cfg=j.cfg;toast('Cutoff saved');route(true)}catch(err){toast(err.message)}}
+});
