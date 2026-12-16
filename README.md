@@ -41,14 +41,14 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 - **Bills → Settings (admins):** the shared bill tracker workbook, importing the office's Excel tracker, association
   positions, and the Session wrap-up switch.
 - **Budget → Settings (admins):** the office budget request.
-- **Hive → Settings:** who gets each division's requests (with directors), custom divisions, the Appropriations
-  threshold, the Outbox, and (admins) Finance's FTE rates and the FiNS email intake.
+- **Hive → Settings:** who gets each division's requests (directors on CC), custom divisions, Code-to-division routing,
+  the Outbox, and (admins) the FiNS email intake.
 - **Waggle → Settings:** who gets the interns' reports, floor time and rooms, and (admins) the Legislature's intern list.
 
 ## What's in this repository
 
 - `site/index.html`, `site/app.js`, `site/style.css` – the website. Each newer feature has its own file:
-  `hive.js` (Hive), `hiveadmin.js` (the Bills page's office fiscal note column and the Admin tab's Hive cards: intern access, Finance's rates, FiNS email intake, bill tracker import), `office.js` (association-position and budget uploads), `intel.js` (floor watch,
+  `hive.js` (Hive), `hiveadmin.js` (the Bills page's office fiscal note column and the Admin tab's Hive cards: intern access, FiNS email intake, bill tracker import), `office.js` (association-position and budget uploads), `intel.js` (floor watch,
   collisions, run-before, media, follow the money), `legis.js` (legislator profiles), `learn.js`
   (Learn the Legislature: games, Capitol quirks, the sponsor ranking under “Members and their bills”, a
   leaderboard stored in the `lgboard` setting, and “Who said it?” quotes people add, stored in `wsquotes`), `wrap.js` (session wrap-up and prep packets), `tour.js` (tour and Help menu), `map.js` (Learn → District map game and the reference map), `guides.js` (Learn → How a bill becomes law, including the budget), `agguide.js` (Learn → the AG's Office, explained, including the org chart's photo-and-bio cards, stored in the `agpeople` setting), `aggame.js` (Learn → AG Office Showdown, a timed quiz on the office), `tracker.js` (the shared Excel bill tracker card and its Admin settings), `hearshare.js` (the Share button on hearing tiles), `outreach.js` (the Outreach tab), `review.js` (Outreach → Draft review), `activity.js` (the activity log, Outreach → Legislators and Quick log), `interim.js` (the Interim tab and rumor bills), `meetgame.js` (Learn → Meet the Legislature and the Birthday hunt), `waggle.js` (Waggle: the lead intern's daily intern assignments and the interns' reports), `tables.js` (frozen columns and the top scroll bar on wide tables), `changes.js` (Help → About: what's new and usage stats), `staff.js` (staff hover cards and contact lists), `internguide.js` (the Legislative Intern Guide), `hover.js` (hover cards for committees, divisions and legislators, and pie-slice labels), `demo.js` (walk-through demos of Hive, the email alerts and Draft review with Outlook connected)
@@ -113,7 +113,7 @@ on the Admin page.
 
 1. An admin turns on **Can open the Hive** for the point of contact (Admin → Edit).
 2. Under Hive → **Settings**, add who gets requests for each division (Send and CC; directors go on CC), or let it fall
-   back to approved accounts in that section, and set the Appropriations threshold (default $20,000).
+   back to approved accounts in that section.
    **Code-to-division routing** (settings key `hive_coderoutes`) is the main way the Inbox suggests a division: upload a
    spreadsheet (every sheet is read; the Code reference column is found by its values, plus Description, a Division /
    Section / Routes to column and any email columns, "CC" in a heading meaning copied) or add rows by hand. A bill
@@ -131,7 +131,8 @@ on the Admin page.
    and Impact Explanation (up to 8,000 characters). **State fiscal impact**: yes or no. Yes opens **Personnel** (each new
    position, its time as a percent of an FTE or as hours in a fiscal year, 2,080 hours = 1 FTE, and an optional work
    location; as many as needed), **Other expenses** (description, amount, ongoing or one-time), Code sections and an
-   explanation, with a running total that prices positions from Finance's FY rates scaled by each position's share.
+   explanation, with a running total: the positions in FTEs and hours (Finance prices them; the site doesn't guess rates)
+   and the other expenses in dollars.
    Suggested answers come from the bill. A confirm page comes before anything is saved. A yes on State Fiscal Impact
    emails everyone whose account is in the **Finance** section (plus anyone under Who gets requests → Finance) and puts
    the answer on Hive → **Finance review**, where Finance marks it reviewed (`fin_review` on `hive_requests`,
@@ -147,6 +148,12 @@ on the Admin page.
 7. **Bills page:** the **Office fiscal note** column shows ✗ (not answered), ✓ (answered) or ○ (no request needed);
    hover or tap it for the whole story. `GET /api/hive/summary`.
 8. Until Outlook (`MAIL_MAILBOX` + `MS_*`) or Resend is set up, emails are saved to the **Outbox** instead of sent.
+
+In the Inbox, **⚑ Leave out** (key `L`) takes a bill out of the fiscal note process: the card is flagged (status
+`excluded`), nobody is emailed, and it's listed under **⚑ Left out** (⚑ in the Bills page column) until **Put back**.
+**Reset** (on Waiting, Needs attention, Answered and Left out rows, and on a new substitute's card) deletes every version's
+card, requests, answers and history for that bill and puts it back in the Inbox; the reset itself is logged under
+`_reset` (`POST /api/hive/reset`).
 
 **Answered** opens on the bills a division said would affect the state's finances (also: not in FiNS yet, no fiscal
 impact, all), so whoever enters answers in FiNS can check **Entered in FiNS** from that list. Everyone who can see

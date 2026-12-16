@@ -3,6 +3,10 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-16','Hive: leave a bill out, reset a bill, no more rates or Appropriations flag',[
+   '<b>⚑ Leave out</b> on an Inbox card (or the L key) takes a bill out of the fiscal note process. It’s flagged and listed under <b>⚑ Left out</b> until someone puts it back.',
+   '<b>Reset</b> deletes everything the Hive has for a bill (every version’s requests, answers and history) and starts it over in the Inbox.',
+   'Finance’s FTE rates spreadsheet is gone: the form lists positions in FTEs and hours, and Finance prices them. The Appropriations threshold and its flags are gone too.']],
  ['2026-12-16','Hive routes by Code, a simpler impact form, Finance review, and easier email updates',[
    'Hive → Settings → <b>Code-to-division routing</b>: upload a spreadsheet of Utah Code references and the divisions that handle them (every sheet is read), or add a reference and its section’s emails by hand. The Inbox suggests divisions from it first, and falls back to the bill’s subject and wording.',
    'The <b>Probable impact</b> form now asks two things: the regulatory burden, and <b>State fiscal impact</b>. A yes opens Personnel (each position as a percent of an FTE or hours a year, as many as needed) and Other expenses, and sends it to <b>Finance</b>, who get an email and a new <b>Finance review</b> list. The State Revenue and State Expenditure pages are gone.',

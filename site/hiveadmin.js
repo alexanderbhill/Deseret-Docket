@@ -1,5 +1,5 @@
 /* The office fiscal note column on the Bills page (with the full story on hover); the admin-only cards under
-   Hive → Settings (Finance's FY rates, the FiNS email intake); and Bills → Settings → Import
+   Hive → Settings (the FiNS email intake); and Bills → Settings → Import
    bill tracker. */
 'use strict';
 
@@ -13,22 +13,23 @@ function fnSumLoad(S,force){
 }
 // The newest card for a bill (each substitute is its own card).
 function fnCardOf(b){const l=(FNSUM[b.session]||{})[b.num];if(!l||!l.length)return null;return l.slice().sort((x,y)=>(y.routed_at||y.created_at||'').localeCompare(x.routed_at||x.created_at||''))[0]}
-// none: no fiscal note request · cleared: the office decided no request was needed · open: waiting on the office · done: answered
+// none: no fiscal note request · cleared: the office decided no request was needed · out: left out of the process · open: waiting on the office · done: answered
 function fnStateOf(b){
   if(b.file)return 'none';
   if(FNSUM[b.session]===undefined){fnSumLoad(b.session);return 'none'}
   const c=fnCardOf(b);if(!c)return 'none';
   if(c.status==='cleared')return 'cleared';
+  if(c.status==='excluded')return 'out';
   if(c.status==='answered')return 'done';
   return 'open';
 }
-const fnRank=b=>({open:0,done:1,cleared:2,none:3})[fnStateOf(b)];
+const fnRank=b=>({open:0,done:1,cleared:2,out:3,none:4})[fnStateOf(b)];
 function fnStatusCell(b){
   if(b.file)return '<span class="muted">—</span>';
   const st=fnStateOf(b);
   if(st==='none')return `<span class="fnst none" aria-label="No fiscal note request">—</span>`;
-  const lab={open:'Not answered yet',done:'Answered',cleared:'No request needed'}[st];
-  const icon={open:'✗',done:'✓',cleared:'○'}[st];
+  const lab={open:'Not answered yet',done:'Answered',cleared:'No request needed',out:'Left out of the fiscal note process'}[st];
+  const icon={open:'✗',done:'✓',cleared:'○',out:'⚑'}[st];
   return `<button type="button" class="fnst ${st}" data-fnhov="${esc(b.key)}" aria-label="Office fiscal note: ${lab}. Show the full history">${icon}<span class="sr">${lab}</span></button>`;
 }
 function fnStoryHTML(b){
@@ -61,58 +62,25 @@ function fnStoryHTML(b){
 setInterval(()=>{if(ME&&canFnCol()&&!document.hidden&&/^#bills/.test(location.hash))fnSumLoad(UI.session,true)},120e3);
 
 // ===================== Admin-only settings =====================
-let FHA={rates:null,fins:null,imp:null};
+let FHA={fins:null,imp:null};
 // One at a time (and once more if a request fails), so a cold server isn't asked for four things at once.
 async function fhaGet(path){try{return await api(path)}catch(e){try{return await api(path)}catch(e2){return {error:e2.message}}}}
 function fhaLoad(){
   if(FHA.loading)return;FHA.loading=true;
-  (async()=>{FHA.rates=await fhaGet('hive/rates');FHA.fins=await fhaGet('hive/fins');FHA.imp=await fhaGet('bills/import');FHA.loading=false;
+  (async()=>{FHA.fins=await fhaGet('hive/fins');FHA.imp=await fhaGet('bills/import');FHA.loading=false;
     if(/^#(bills|hive)/.test(location.hash))route(true)})();
 }
-// Hive → Settings, for admins: Finance's rates and the FiNS email intake.
+// Hive → Settings, for admins: the FiNS email intake.
 function hiveAdminHTML(){
   if(!isAdmin())return '';
-  if(!FHA.rates){fhaLoad();return `<div class="card"><h2>Admin settings</h2><p>Loading…</p></div>`}
-  return fhaRatesCard()+fhaFinsCard();
+  if(!FHA.fins){fhaLoad();return `<div class="card"><h2>Admin settings</h2><p>Loading…</p></div>`}
+  return fhaFinsCard();
 }
 // Bills → Settings
 function adminImportHTML(){
   if(!isAdmin())return '';
   if(!FHA.imp){fhaLoad();return `<div class="card"><h2>Import bill tracker</h2><p>Loading…</p></div>`}
   return fhaImportCard();
-}
-
-// ---- Finance's rates
-const RATE_CAT_LABEL=[['aag','AAG'],['investigator','Investigator'],['paralegal','Paralegal'],['legal-assistant','Legal Assistant'],['other','Other position'],['dedicated','Dedicated workspace'],['shared','Shared workspace'],['remote','Fully remote'],['each','Every FTE'],['','Skip this row']];
-function rateCatGuess(n){n=String(n||'').toLowerCase();
-  if(/\b(aag|assistant attorney general|attorney)\b/.test(n))return 'aag';if(/investigat/.test(n))return 'investigator';if(/paralegal/.test(n))return 'paralegal';if(/legal (assistant|secretary)|secretary/.test(n))return 'legal-assistant';
-  if(/remote|telework/.test(n))return 'remote';if(/shared|hotel|hoteling|cubicle/.test(n))return 'shared';if(/dedicated|private office|own office|office space|workstation|furniture/.test(n))return 'dedicated';
-  if(/laptop|computer|phone|equipment|software|license|training|every|per fte|all fte/.test(n))return 'each';return ''}
-let RATEUP=null;
-function rateParse(rows,file){
-  const hi=rows.findIndex(r=>r.filter(x=>x&&isNaN(+String(x).replace(/[$,\s]/g,''))).length>=2);if(hi<0)return {err:'Couldn’t find a header row.'};
-  const head=rows[hi];const role=head.map(h=>{const t=h.toLowerCase();return /one[- ]?time|setup|start[- ]?up|initial/.test(t)?'one':/salary|benefit|ongoing|annual|per year|rate|cost|amount/.test(t)?'on':/position|title|item|description|name|category|class/.test(t)?'name':'ignore'});
-  if(!role.includes('name'))role[0]='name';
-  return {file,head,role,body:rows.slice(hi+1),fy:'FY27',cats:{}};
-}
-function rateRows(){const R=RATEUP;const num=v=>+String(v||'').replace(/[$,\s()]/g,'')||0;
-  return R.body.map((r,i)=>{const name=R.role.map((x,j)=>x==='name'?r[j]:'').filter(Boolean).join(' · ');const on=R.role.reduce((s,x,j)=>s+(x==='on'?num(r[j]):0),0),one=R.role.reduce((s,x,j)=>s+(x==='one'?num(r[j]):0),0);
-    return {i,name,on:Math.round(on),one:Math.round(one),cat:R.cats[i]!==undefined?R.cats[i]:rateCatGuess(name)}}).filter(r=>r.name&&(r.on||r.one))}
-function fhaRatesCard(){
-  const v=FHA.rates||{};const cur=v.rates;
-  const curHTML=cur?`<p class="small">In use: <b>${esc(cur.fy)}</b> rates${cur.file?` from ${esc(cur.file)}`:''}, uploaded ${fmtLong(new Date(cur.at))} by ${esc(pn(cur.by))} (${plural(cur.rows.length,'row')}).</p>
-    <details class="small"><summary>See the rates in use</summary><table class="compact"><thead><tr><th>Row</th><th>Counts as</th><th style="text-align:right">Ongoing</th><th style="text-align:right">One-time</th></tr></thead><tbody>${cur.rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc((RATE_CAT_LABEL.find(c=>c[0]===r.cat)||[])[1]||r.cat)}</td><td style="text-align:right">${money(r.on)}</td><td style="text-align:right">${money(r.one)}</td></tr>`).join('')}</tbody></table></details>
-    ${(v.history||[]).length?`<p class="tiny muted">Earlier uploads: ${v.history.map(h=>`${esc(h.fy)} (${fmtMD(new Date(h.at))}, ${esc(pn(h.by))})`).join(' · ')}</p>`:''}`:'<p class="small rev-banner">No rates uploaded yet. Until you upload Finance’s spreadsheet, divisions can mark FTEs but the form can’t estimate their cost.</p>';
-  let up='';
-  if(RATEUP&&RATEUP.err)up=`<p class="small" style="color:var(--maroon)">${esc(RATEUP.err)}</p>`;
-  else if(RATEUP){const rows=rateRows();
-    up=`<span class="flabel">What each column is</span><div class="tablewrap" style="border:0"><table class="compact"><thead><tr>${RATEUP.head.map(h=>`<th>${esc(h||'—')}</th>`).join('')}</tr></thead><tbody><tr>${RATEUP.head.map((h,j)=>`<td><select data-rtcol="${j}" aria-label="Column ${esc(h)}">${[['name','Row name'],['on','Ongoing $ (added up)'],['one','One-time $ (added up)'],['ignore','Ignore']].map(([k,l])=>`<option value="${k}" ${RATEUP.role[j]===k?'selected':''}>${l}</option>`).join('')}</select></td>`).join('')}</tr></tbody></table></div>
-     <div class="filters"><div class="field"><label for="rtFy">Fiscal year</label><input id="rtFy" value="${esc(RATEUP.fy)}" style="max-width:110px"></div></div>
-     <span class="flabel">Preview: tell the site what each row is a cost of</span><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Row</th><th>Counts as</th><th style="text-align:right">Ongoing / FTE</th><th style="text-align:right">One-time / FTE</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.name)}</td><td><select data-rtcat="${r.i}" aria-label="What ${esc(r.name)} is">${RATE_CAT_LABEL.map(([k,l])=>`<option value="${k}" ${r.cat===k?'selected':''}>${l}</option>`).join('')}</select></td><td style="text-align:right">${money(r.on)}</td><td style="text-align:right">${money(r.one)}</td></tr>`).join('')||'<tr><td colspan="4">No rows with dollar amounts. Check the column choices above.</td></tr>'}</tbody></table></div>
-     <p class="tiny muted">For each FTE a division adds, the estimate adds up the rows for its position, its work location, and every row marked “Every FTE.”</p>
-     <p><button class="btn primary" id="rtSave" ${rows.some(r=>r.cat)?'':'disabled'}>Save these rates</button> <button class="btn" id="rtCancel">Cancel</button></p>`}
-  return `<div class="card" id="fhaRates"><h2>Finance’s FTE rates</h2><p class="desc">Upload Finance’s rates spreadsheet (Excel or CSV). When a division marks FTEs on a fiscal note, the form uses these numbers to show the office’s estimated cost: salary and benefits for the position, workspace costs for where the employee will work, and anything every FTE needs.</p>
-   ${curHTML}<div class="filters"><div class="field"><label for="rtFile">Rates spreadsheet</label><input type="file" id="rtFile" accept=".xlsx,.xls,.csv,.txt"></div></div>${up}</div>`;
 }
 
 // ---- FiNS email intake
@@ -198,13 +166,6 @@ function fhaImportCard(){
 
 function fhAdminBind(){
   if(!/^#(bills|hive)/.test(location.hash)||!isAdmin())return;
-  // rates
-  on('rtFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{RATEUP=rateParse(await readSheetFile(f),f.name)}catch(err){RATEUP={err:err.message}}route(true)});
-  app.querySelectorAll('[data-rtcol]').forEach(s=>s.onchange=()=>{RATEUP.role[+s.dataset.rtcol]=s.value;route(true)});
-  app.querySelectorAll('[data-rtcat]').forEach(s=>s.onchange=()=>{RATEUP.cats[+s.dataset.rtcat]=s.value;route(true)});
-  on('rtFy','onchange',e=>{RATEUP.fy=e.target.value});
-  on('rtCancel','onclick',()=>{RATEUP=null;route(true)});
-  on('rtSave','onclick',async()=>{const rows=rateRows().filter(r=>r.cat);try{const j=await api('hive/rates',{fy:$('rtFy').value||'FY27',file:RATEUP.file,rows});FHA.rates={rates:j.rates,history:j.history};RATEUP=null;toast(`Saved ${plural(rows.length,'rate')}`);route(true)}catch(e){toast(e.message)}});
   // FiNS
   on('fiToggle','onclick',async()=>{try{const j=await api('hive/fins',{action:'toggle',on:!(FHA.fins.cfg||{}).on});FHA.fins.cfg=j.cfg;toast(j.cfg.on?'FiNS intake is on':'FiNS intake is off');route(true)}catch(e){toast(e.message)}});
   on('fiCheck','onclick',async()=>{try{const j=await api('hive/fins',{action:'check'});toast(j.error?j.error:`Checked: ${plural(j.seen||0,'email')}, ${plural(j.added||0,'new card')}`);FHA.fins=await api('hive/fins');if(typeof FH!=='undefined')FH=null;route(true)}catch(e){toast(e.message)}});

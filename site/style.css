@@ -1096,6 +1096,7 @@ dialog.demo-dlg::backdrop{background:rgba(0,33,71,.45)}
 .fh-cuform{margin-top:14px;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end}
 .fh-cuform p{grid-column:1/-1;margin:0}
 .fh-cuform input{width:100%}
+.fh-caform{margin-top:10px}.fh-caform .filters{margin:0 0 10px}.fh-caform .field{min-width:0}.fh-caform .field.grow{flex:1 1 240px}.fh-caform select{max-width:100%}.fh-caform input{width:100%}.fh-caform p{margin:4px 0 0}
 
 /* ---------- Bill tracker workbook card (Updates) */
 .trk-prev{margin-top:10px;max-height:260px;overflow:auto}
@@ -1710,6 +1711,7 @@ dialog.demo-dlg[open]{display:flex}
 .bee-title .waggle-logo{width:1.9em;height:1.9em;margin-right:8px}
 .fnst{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;font-weight:800;font-size:15px;line-height:1;border:1.5px solid currentColor;background:transparent;cursor:pointer;padding:0}
 .fnst.open{color:var(--maroon);background:#fbeef0}.fnst.done{color:var(--green,#2f6f3a);background:#eef6ef}.fnst.cleared{color:var(--muted)}.fnst.none{border:0;cursor:default;color:var(--muted);width:auto}
+.fnst.out{color:#9a6a12;background:#fdf6e3}
 .fnst .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .fnstory{white-space:normal;max-height:70vh;overflow:auto;text-align:left}.fnstory .fns-card+.fns-card{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
 .fnstory .fns-t{width:100%;border-collapse:collapse;margin-top:6px;font-size:13px}.fnstory .fns-t td{vertical-align:top;padding:4px 6px;border-top:1px solid var(--line)}.fnstory .fq{font-style:italic;color:var(--muted)}

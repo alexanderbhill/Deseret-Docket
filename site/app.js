@@ -987,7 +987,7 @@ const CDAG_SECTION='ex-cdag', DER_SECTION='ex-der';
 const isLeadershipSection=id=>id===CDAG_SECTION||id===DER_SECTION;
 // Every Executive section except Intern and Lead Intern gets the Hive automatically (enforced on the server too).
 // Parts of the Hive an account can look at without full access (interns, usually). Same keys as HIVE_PANELS on the server.
-const HIVE_PART_LABELS=[['inbox','Inbox cards (new bills and substitutes)'],['status','Who has answered: Waiting, Needs attention, Answered'],['board','Leaderboard'],['accuracy','Suggestion accuracy'],['approp','Appropriations list'],['log','Each bill’s history'],['billcol','The office fiscal note column on the Bills page'],['finance','Finance review (people in the Finance section get it automatically)']];
+const HIVE_PART_LABELS=[['inbox','Inbox cards (new bills and substitutes)'],['status','Who has answered: Waiting, Needs attention, Answered'],['board','Leaderboard'],['accuracy','Suggestion accuracy'],['log','Each bill’s history'],['billcol','The office fiscal note column on the Bills page'],['finance','Finance review (people in the Finance section get it automatically)']];
 const isExecSection=id=>/^ex-/.test(id||'')&&!isInternSection(id);
 const ALL_PERMS={edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,hive:true,csv:true,tracker:true,outreach:true,interim:true,waggle:true,scope:'all',departments:[],bills:[]};
 const internPreset=id=>id===LEAD_INTERN_SECTION?LEAD_INTERN_PERMS:INTERN_PERMS;

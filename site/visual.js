@@ -60,7 +60,7 @@ const H2ICON={'Today’s updates':'bell','Hearings':'calendar','New bill files':
   'Has this bill run before?':'repeat','Votes':'ballot','News & sentiment':'news','Accounts':'users','Association positions':'users','Session wrap-up':'wrap',
   'How the budget is shaping up':'chart','General budget':'chart','Committee budget':'layers','Legislator requests':'user','What’s being said in appropriations meetings':'mic','Where the money talk is':'dollar',
   'Office budget request':'dollar','What we asked for vs. what we’re getting':'chart','Session wrap-up page':'wrap','Your account':'user','Change your password':'gear',
-  'Appropriations threshold':'dollar','By department':'building','Fastest responders':'trophy','Outbox':'mail','Where the suggestion missed':'search','Who gets requests':'users','History':'clock',
+  'By department':'building','Fastest responders':'trophy','Outbox':'mail','Where the suggestion missed':'search','Who gets requests':'users','History':'clock',
   'Governor watch':'scale','Implementation tracker':'list','My season':'trophy','Collisions':'merge','Money':'dollar','Office':'building','Sponsor':'user','Team notes':'pencil','What it does':'file','What the office would have to do':'scale',
   'People for “Assigned to”':'users','Media availabilities':'mic','Legislature in the news':'news','Where the money goes':'dollar','Staff list upload':'table'};
 // Icons for the kinds of change on the Updates page.

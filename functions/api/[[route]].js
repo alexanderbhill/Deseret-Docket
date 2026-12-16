@@ -19,7 +19,6 @@
 // Hive (accounts that can open it; Executive sections get it automatically; interns see what Admin allows):
 //   GET  /api/hive/state?session=  cards, requests, contacts, settings      GET /api/hive/summary?session=  per-bill status for the Bills column
 //   POST /api/hive/remind          { id, mode: "replace" | "add" }           POST /api/hive/finsdone { id, done }
-//   POST /api/hive/rates           { fy, file, rows } Finance's FY rates (admin)
 //   GET/POST /api/hive/fins        FiNS email intake: settings, log, check now, test a pasted email (admin)
 //   POST /api/bills/import       { rows, file } the office's Excel bill tracker → office fields (admin); { undo: true } reverses the last one
 // Admins only:
@@ -34,7 +33,7 @@
 // The email job (GitHub Actions, header X-Cron-Key):
 //   GET  /api/cron/subs          confirmed subscriptions and the bills each one covers
 //   POST /api/cron/send          { emails: [...] } sends through Resend and records what went out
-import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, threshold, logFn, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, getRates, RATE_CATS, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
+import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, logFn, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
 import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
@@ -323,10 +322,10 @@ function confirmEmail(origin, token, changing) {
 
 // ---------------------------------------------------------------- Hive: who sees what, FiNS suggestions, Bills-page summary
 // Parts of the Hive an admin can let an account look at without full access (Admin → Edit, usually for interns): the Inbox cards, response status
-// (Waiting / Needs attention / Answered), the leaderboard, the accuracy bar, the Appropriations list, each card's
+// (Waiting / Needs attention / Answered), the leaderboard, the accuracy bar, each card's
 // history, and the fiscal note column on the Bills page.
 // "finance" is Finance review: every account in the Finance section gets it automatically (and can mark answers reviewed).
-const HIVE_PANELS = ["inbox", "status", "board", "accuracy", "approp", "log", "billcol", "finance"];
+const HIVE_PANELS = ["inbox", "status", "board", "accuracy", "log", "billcol", "finance"];
 async function hivePanelsFor(db, user) {
   if (!user) return [];
   if (user.role === "admin" || (user.perms && user.perms.hive)) return "all";
@@ -937,8 +936,8 @@ export async function onRequest(context) {
           requests: reqs.map((r) => { let e; try { e = JSON.parse(r.emails || "[]"); } catch { e = []; } return { ...r, emails: Array.isArray(e) ? e : [...(e.to || []), ...(e.cc || [])], answer: obj(r.answer), token: undefined }; }),
           stats: allReqs, contacts: Object.fromEntries(crow.map((r) => [r.division, contactSet(r.emails)])),
           sectionEmails: users.reduce((m, u) => { (m[hiveUnit(u.section)] = m[hiveUnit(u.section)] || []).push(u.email); return m; }, {}),
-          threshold: await threshold(db), mailReady: mailReady(env), mailVia: mailVia(env), me: user.name, customDivs: await customUnits(db), codeRoutes: await codeRoutes(db),
-          panels, maxAuto: MAX_AUTO_REMINDERS, rates: user.role === "admin" ? await getRates(db) : !!(await getRates(db)),
+          mailReady: mailReady(env), mailVia: mailVia(env), me: user.name, customDivs: await customUnits(db), codeRoutes: await codeRoutes(db),
+          panels, maxAuto: MAX_AUTO_REMINDERS,
           ...(limited ? { contacts: {}, sectionEmails: {} } : {}),
         });
       }
@@ -952,7 +951,7 @@ export async function onRequest(context) {
         const kept = ai.divs.length && ai.divs.length === divs.length && ai.divs.every((d) => divs.includes(d)) ? 1 : 0;
         const [session, num, version] = id.split("/");
         const cur = await db.prepare("SELECT * FROM hive_cards WHERE id = ?").bind(id).first();
-        if (cur && !["new", "cleared", "queued"].includes(cur.status)) return bad("That bill was already sent. Use Reroute or Remind to follow up.");
+        if (cur && !["new", "cleared", "excluded", "queued"].includes(cur.status)) return bad("That bill was already sent. Use Reroute or Remind to follow up.");
         const meta = { ...obj(cur && cur.meta), ...(/^https:\/\/le\.utah\.gov\/Session\/\d{4}\/bills\/[a-z]+\/[A-Z0-9]+\.pdf$/.test(String(body.pdf || "")) ? { pdf: String(body.pdf) } : {}) };
         const stmts = [
           db.prepare(`INSERT INTO hive_cards (id, session, num, version, title, status, ai, divisions, kept_ai, poc, routed_at, prev, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)
@@ -972,14 +971,29 @@ export async function onRequest(context) {
         const [session, num, version] = id.split("/");
         const undo = !!body.undo;
         const cur = await db.prepare("SELECT status FROM hive_cards WHERE id = ?").bind(id).first();
-        if (cur && !["new", "cleared", "queued"].includes(cur.status)) return bad("That bill was already sent.");
+        if (cur && !["new", "cleared", "excluded", "queued"].includes(cur.status)) return bad("That bill was already sent.");
+        // "out": leave the bill out of the fiscal note process entirely (flagged, kept off the Inbox until put back).
+        const st = body.out ? "excluded" : "cleared";
         if (undo) await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id), db.prepare("UPDATE hive_cards SET status = 'new' WHERE id = ? AND src = 'fins'").bind(id), logFn(db, id, user.name, "put back in the inbox"), touch()]);
         else await db.batch([
-          db.prepare(`INSERT INTO hive_cards (id, session, num, version, title, status, ai, divisions, poc, routed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'cleared', ?, '[]', ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET status='cleared', poc=excluded.poc, updated_at=excluded.updated_at`).bind(id, session, num, version, String(body.title || "").slice(0, 300), JSON.stringify(cleanAi(body.ai)), user.name, t, t, t),
+          db.prepare(`INSERT INTO hive_cards (id, session, num, version, title, status, ai, divisions, poc, routed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET status=excluded.status, poc=excluded.poc, updated_at=excluded.updated_at`).bind(id, session, num, version, String(body.title || "").slice(0, 300), st, JSON.stringify(cleanAi(body.ai)), user.name, t, t, t),
           db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id),
-          logFn(db, id, user.name, "no fiscal note request needed"), touch()]);
+          logFn(db, id, user.name, st === "excluded" ? "left out of the fiscal note process" : "no fiscal note request needed"), touch()]);
         return json({ ok: true });
+      }
+      // Start a bill's fiscal note process over: every version's card, request, answer and history is deleted, and the
+      // bill goes back to the Inbox. The reset itself is kept in the audit log under "_reset".
+      if (route === "hive/reset" && method === "POST") {
+        const session = String(body.session || ""), num = String(body.num || "");
+        if (!/^\d{4}[A-Z0-9]{2,4}$/.test(session) || !/^[A-Z]{2,4}\d{4}$/.test(num)) return bad("Bad bill");
+        const ids = ((await db.prepare("SELECT id FROM hive_cards WHERE session = ? AND num = ?").bind(session, num).all()).results || []).map((r) => r.id);
+        if (!ids.length) return json({ ok: true, cards: 0 });
+        const stmts = [];
+        for (const id of ids) stmts.push(db.prepare("DELETE FROM hive_requests WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_log WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ?").bind(id));
+        stmts.push(logFn(db, "_reset", user.name, `reset the fiscal note process for ${session} ${num} (${ids.length} version${ids.length === 1 ? "" : "s"} deleted)`));
+        await db.batch(stmts);
+        return json({ ok: true, cards: ids.length });
       }
       if (route === "hive/flush" && method === "POST") return json(await flushQueue(env, db, url.origin, user.name));
       if (route === "hive/reroute" && method === "POST") {
@@ -1084,12 +1098,6 @@ export async function onRequest(context) {
         await db.batch([db.prepare("UPDATE hive_requests SET fin_review = ? WHERE id = ?").bind(body.done ? `${t}|${user.name}` : null, id), logFn(db, r.card_id, user.name, body.done ? `Finance reviewed ${r.division}'s answer` : `Finance un-marked ${r.division}'s answer as reviewed`)]);
         return json({ ok: true });
       }
-      if (route === "hive/threshold" && method === "POST") {
-        const v = Math.round(+body.amount);
-        if (!Number.isFinite(v) || v < 0 || v > 1e10) return bad("Enter a dollar amount.");
-        await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_threshold', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(String(v), user.name, t).run();
-        return json({ ok: true, threshold: v });
-      }
       if (route === "hive/log" && method === "GET") {
         const id = url.searchParams.get("id") || "";
         const rows = (await db.prepare("SELECT at, by, what FROM hive_log WHERE card_id = ? ORDER BY id DESC LIMIT 100").bind(id).all()).results || [];
@@ -1132,26 +1140,6 @@ export async function onRequest(context) {
         if (!ID_RE.test(id)) return bad("Bad card");
         await db.batch([db.prepare("UPDATE hive_cards SET fins_done = ?, updated_at = ? WHERE id = ?").bind(body.done ? `${t}|${user.name}` : null, t, id), logFn(db, id, user.name, body.done ? "marked the office's answer entered in FiNS" : "unmarked “entered in FiNS”"), touch()]);
         return json({ ok: true });
-      }
-      if (route === "hive/rates" && method === "POST") {
-        if (user.role !== "admin") return bad("Only an admin can upload Finance's rates.", 403);
-        const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 300).map((r) => ({ name: String((r && r.name) || "").replace(/\s+/g, " ").trim().slice(0, 120), cat: RATE_CATS.includes(r && r.cat) ? r.cat : "",
-          on: Math.round(+String((r && r.on) ?? "").replace(/[$,\s]/g, "") || 0), one: Math.round(+String((r && r.one) ?? "").replace(/[$,\s]/g, "") || 0) })).filter((r) => r.name && r.cat && (r.on || r.one));
-        if (!rows.length) return bad("Nothing to save: give at least one row a category and a dollar amount.");
-        const v = { fy: String(body.fy || "FY27").replace(/[^A-Za-z0-9 -]/g, "").slice(0, 12) || "FY27", file: String(body.file || "").slice(0, 120), by: user.name, at: t, rows };
-        const prev = await db.prepare("SELECT v FROM settings WHERE k = 'hive_rates'").first();
-        const hist = await db.prepare("SELECT v FROM settings WHERE k = 'hive_rates_hist'").first();
-        const h = [...(prev && prev.v ? [obj(prev.v)] : []), ...arr(hist && hist.v)].filter((x) => x && x.rows).slice(0, 5);
-        await db.batch([
-          db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_rates', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(v), user.name, t),
-          db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_rates_hist', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(h), user.name, t),
-        ]);
-        return json({ ok: true, rates: v, history: h.map((x) => ({ fy: x.fy, file: x.file, by: x.by, at: x.at, n: x.rows.length })) });
-      }
-      if (route === "hive/rates" && method === "GET") {
-        if (user.role !== "admin") return bad("Admins only.", 403);
-        const h = arr(((await db.prepare("SELECT v FROM settings WHERE k = 'hive_rates_hist'").first()) || {}).v);
-        return json({ rates: await getRates(db), history: h.map((x) => ({ fy: x.fy, file: x.file, by: x.by, at: x.at, n: (x.rows || []).length })) });
       }
       if (route === "hive/fins") {
         if (user.role !== "admin") return bad("Admins only.", 403);
