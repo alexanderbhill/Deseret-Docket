@@ -642,13 +642,15 @@ function downloadCSV(rows,name){
 /* ===================== UPDATES ===================== */
 let updScope=null, SIDETAB='sheet', WATCHOPEN=false;
 const EM_DEFAULT=()=>({email:'',daily:true,time:'07:00',days:[1,2,3,4,5],scope:ME?'office':'all',words:'',bills:'',eve:true,eveTime:'16:00',wrap:true,wrapTime:'18:00',files:true,hive:true});
-let EM=null, EMTOKEN=null, EMLOADED=null;
-function emailForm(manage){
+let EM=null, EMTOKEN=null, EMLOADED=null, MYSUB=null;
+// Signed in: updates go to the email on the account (already checked when the account was approved), no confirmation.
+function mySubLoad(){if(MYSUB===null&&ME){MYSUB=undefined;api('mysub').then(j=>{MYSUB=j;if(j.opts)EM=emFromApi({...j.opts,email:j.email});route(true)}).catch(()=>{MYSUB={email:ME.email||'',on:false}})}return MYSUB||null}
+function emailForm(manage,mine){
   const e=EM; const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const signed=!!ME||(manage&&EMLOADED&&EMLOADED.linked);
   const tog=(id,on,title,line,timeId,time)=>`<div class="opt-block tog-row"><label class="switch"><input type="checkbox" id="${id}" ${on?'checked':''}><span class="slider" aria-hidden="true"></span><span><b>${title}</b> <span class="muted">${line}</span></span></label>${timeId?`<label class="tm"><span class="sr">${title} time</span><input type="time" id="${timeId}" value="${time}" step="900"></label>`:''}</div>`;
   return `<form id="emForm">
-   ${manage?`<p>Settings for <b>${esc(EMLOADED.email)}</b>${EMLOADED.confirmed?'':' (not confirmed yet)'}.</p>`:`<div class="filters"><div class="field grow"><label for="emEmail">Email</label><input type="email" id="emEmail" required value="${esc(e.email)}" placeholder="you@example.gov" autocomplete="email"></div></div>`}
+   ${mine?`<p>Updates go to <b>${esc(mine.email)}</b>, the email on your account.${mine.on?' <span class="pill pass">On</span>':' <span class="pill muted">Off</span>'} Change anything below and save; you can change it again any time.</p>`:manage?`<p>Settings for <b>${esc(EMLOADED.email)}</b>${EMLOADED.confirmed?'':' (not confirmed yet)'}.</p>`:`<div class="filters"><div class="field grow"><label for="emEmail">Email</label><input type="email" id="emEmail" required value="${esc(e.email)}" placeholder="you@example.gov" autocomplete="email"></div></div>`}
    ${tog('emDaily',e.daily,'Morning calendar.','This week’s hearings, new substitutes, and agenda changes.','emTime',e.time)}
    ${tog('emEve',e.eve,'Day-before heads-up.','Tomorrow’s hearings and floor calendar.','emEveTime',e.eveTime)}
    ${tog('emWrap',e.wrap,'End-of-day recap.','How today’s hearings and floor debates went.','emWrapTime',e.wrapTime)}
@@ -663,8 +665,8 @@ function emailForm(manage){
      <label><input type="radio" name="emScope" value="list" ${e.scope==='list'?'checked':''}><span>Ones I pick</span></label></div>
     <div class="row2" style="display:${e.scope==='list'?'flex':'none'};margin-left:0;margin-top:10px" id="emListRow"><input id="emBills" value="${esc(e.bills)}" placeholder="Bills: HB 20, SB 101" style="flex:1;min-width:180px" aria-label="Bills"><input id="emWords" value="${esc(e.words)}" placeholder="Or words: victim, firearm" style="flex:1;min-width:180px" aria-label="Words"></div>
    </div>
-   <p class="small muted">Emails link to the public bill pages and never include the office’s positions or notes.${manage?'':' We’ll send one email first to confirm it’s you.'}</p>
-   <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn primary">${manage?'Save':'Sign up'}</button>${manage?'<button type="button" class="btn danger" id="emUnsub">Unsubscribe</button>':''}</div>
+   <p class="small muted">Emails link to the public bill pages and never include the office’s positions or notes.${manage||mine?'':' We’ll send one email first to confirm it’s you.'}</p>
+   <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn primary">${mine?(mine.on?'Save':'Turn on email updates'):manage?'Save':'Sign up'}</button>${manage?'<button type="button" class="btn danger" id="emUnsub">Unsubscribe</button>':''}${mine&&mine.on?'<button type="button" class="btn danger" id="emOff">Turn off all email updates</button>':''}</div>
   </form>`;
 }
 function readEM(){
@@ -701,7 +703,7 @@ function pageUpdates(){
     <div class="rows">${newFiles.slice(0,60).map(b=>`<div class="row"><a class="k" href="${billHref(b)}">${ic('file')}Bill file</a><div class="what">${esc(b.title)}<span class="sub">${esc(b.sponsor)} · ${esc(b.act)}</span></div><div class="r">${b.sug.slice(0,1).map(x=>`<span class="pill muted">${esc(divName(x))}</span>`).join('')}<span class="small muted">${fmtMD(pd(b.seen))}</span></div></div>`).join('')}</div>
     ${newFiles.length>60?`<p class="small"><a href="#bills" data-goshow="files" data-goclear="1">See all ${newFiles.length}</a></p>`:''}</div>`:''}
    <div class="grid2" style="align-items:start">
-    <div>${ME?`<div class="card"><h2>Get updates by email</h2><p class="desc">Turn on the emails you want and pick when they arrive. </p><p style="margin:4px 0 10px">${walkBtn('alerts')}</p>${emailForm(false)}</div>`:`<div class="card"><h2>Get updates by email</h2><p class="desc">Email alerts are for signed-in accounts. <a href="/login">Sign in</a> or ask for an account to choose yours. <button type="button" class="linkbtn demo-btn" data-demo="alerts">▶ See what the emails look like</button></p></div>`}
+    <div>${ME?`<div class="card"><h2>Get updates by email</h2><p class="desc">Turn on the emails you want and pick when they arrive. </p><p style="margin:4px 0 10px">${walkBtn('alerts')}</p>${(()=>{const m=mySubLoad();if(!m)return '<p class="small muted">Loading your email settings…</p>';if(!m.email)return '<p class="small">Your account doesn’t have an email yet. Add one under <a href="#account">Your account → Your profile</a>, then come back here.</p>';return emailForm(false,m)})()}</div>`:`<div class="card"><h2>Get updates by email</h2><p class="desc">Email alerts are for signed-in accounts. <a href="/login">Sign in</a> or ask for an account to choose yours. <button type="button" class="linkbtn demo-btn" data-demo="alerts">▶ See what the emails look like</button></p></div>`}
 </div>
     <div>${(()=>{const dl=canCsv()?`<div class="trk-dl"><h3>${ic('download')}Download the tracker</h3><p class="small">The office list (${plural(csvRows.length,'bill')}) as <b>${esc(trackerFile())}.csv</b>, with the same columns as the office’s Excel tracker: bill, title, summary, department, division, committee, House and Senate sponsors, last action, fiscal impact, one column for each designation, office priority, assignments, and notes. Opens in Excel, Numbers, or Google Sheets; to download a filtered set, use the Bills tab.</p></div>`:'';const t=typeof trackerHTML==='function'?trackerHTML(dl):'';return t||(dl?`<div class="card trk-card">${dl}<div class="trk-btns"><button class="btn primary" id="csvAll">${ic('download')}Download .csv</button></div></div>`:'')})()}
      ${typeof legNewsHTML==='function'?legNewsHTML():''}</div>
@@ -985,7 +987,7 @@ const CDAG_SECTION='ex-cdag', DER_SECTION='ex-der';
 const isLeadershipSection=id=>id===CDAG_SECTION||id===DER_SECTION;
 // Every Executive section except Intern and Lead Intern gets the Hive automatically (enforced on the server too).
 // Parts of the Hive an account can look at without full access (interns, usually). Same keys as HIVE_PANELS on the server.
-const HIVE_PART_LABELS=[['inbox','Inbox cards (new bills and substitutes)'],['status','Who has answered: Waiting, Needs attention, Answered'],['board','Leaderboard'],['accuracy','Suggestion accuracy'],['approp','Appropriations list'],['log','Each bill’s history'],['billcol','The office fiscal note column on the Bills page']];
+const HIVE_PART_LABELS=[['inbox','Inbox cards (new bills and substitutes)'],['status','Who has answered: Waiting, Needs attention, Answered'],['board','Leaderboard'],['accuracy','Suggestion accuracy'],['approp','Appropriations list'],['log','Each bill’s history'],['billcol','The office fiscal note column on the Bills page'],['finance','Finance review (people in the Finance section get it automatically)']];
 const isExecSection=id=>/^ex-/.test(id||'')&&!isInternSection(id);
 const ALL_PERMS={edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,hive:true,csv:true,tracker:true,outreach:true,interim:true,waggle:true,scope:'all',departments:[],bills:[]};
 const internPreset=id=>id===LEAD_INTERN_SECTION?LEAD_INTERN_PERMS:INTERN_PERMS;
@@ -1322,8 +1324,10 @@ function bind(){
   app.querySelectorAll('input[name=emScope]').forEach(r=>r.onchange=()=>{$('emListRow').style.display=r.value==='list'&&r.checked?'flex':'none'});
   on('emForm','onsubmit',async e=>{e.preventDefault();EM=readEM();const btn=e.target.querySelector('button.primary');btn.disabled=true;
     try{if(EMTOKEN&&location.hash.startsWith('#email-')){const r=await fetch('/api/sub',{method:'POST',headers:{'Content-Type':'application/json','X-Docket':'1'},body:JSON.stringify({t:EMTOKEN,opts:emToApi(EM)})});const j=await r.json();if(!r.ok)throw new Error(j.error);toast('Email settings saved')}
+      else if(ME&&MYSUB&&MYSUB.email){const j=await api('mysub',{opts:emToApi(EM)});const was=MYSUB.on;MYSUB={...MYSUB,on:true};toast(was?'Email settings saved':`Email updates are on. They’ll go to ${j.email}.`);route(true)}
       else{const j=await api('subscribe',{email:EM.email,opts:emToApi(EM)});toast(j.wait?'We just sent a confirmation. Check your inbox (and spam folder).':`Check ${EM.email} for a confirmation link.`)}}
     catch(err){toast(err.message)}finally{btn.disabled=false}});
+  on('emOff','onclick',async()=>{if(!confirm('Turn off all Deseret Docket email updates? You can turn them back on any time.'))return;try{await api('mysub',{off:true});MYSUB={...MYSUB,on:false};toast('Email updates are off');route(true)}catch(e){toast(e.message)}});
   on('emUnsub','onclick',async()=>{if(!confirm('Stop all Deseret Docket emails to this address?'))return;await fetch('/api/sub',{method:'POST',headers:{'Content-Type':'application/json','X-Docket':'1'},body:JSON.stringify({t:EMTOKEN,action:'delete'})});EMTOKEN=null;location.hash='#email-unsubscribed'});
   // hearings, legislators, budget
   app.querySelectorAll('[data-hear]').forEach(b=>b.onclick=()=>{hearScope=b.dataset.hear;route(true)});

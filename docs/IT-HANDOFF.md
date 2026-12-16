@@ -95,8 +95,8 @@ filled in, and someone outside the group can't sign in.
 
 ## 3. Set up the mailbox the site sends from
 
-The site sends: Hive requests to divisions (with the bill PDF attached), reminders every 24 hours with the division
-director copied, an email to Finance when a bill needs new staff, draft-review requests, intern assignments, and the
+The site sends: Hive requests to divisions (with the bill PDF attached), reminders every 24 hours to the same To and CC
+people, an email to everyone in Finance when a division says a bill affects the state's finances, draft-review requests, intern assignments, and the
 bill alerts people sign up for. About 20–150 emails a day during the session.
 
 1. Create a shared mailbox, for example **Deseret Docket** `docket@agutah.gov`. A shared mailbox needs no license.
@@ -242,9 +242,10 @@ use environment variables or the office's secrets store. Never put them in the c
 
 1. Sign in with an office account (job 2).
 2. In the Hive, send a test bill to a division whose contact is an IT mailbox. The email arrives with the bill PDF
-   attached and the division director copied (job 3).
-3. Open the email's **Probable impact** link and fill in the form. Try State Revenue and State Expenditure amounts
-   that don't match: it should refuse. Mark one new staff position, review, and confirm. Finance gets an email.
+   attached and the CC people copied (job 3).
+3. Open the email's **Probable impact** link and fill in the form. Answer yes to State fiscal impact, add a position at
+   150% of an FTE: it should refuse. Change it to 50%, add an expense, review, and confirm. Finance gets an email and the
+   bill shows on Hive → Finance review.
 4. Press **Remind** on a waiting bill. The reminder arrives.
 5. A FiNS "Now Public" email becomes a Hive card (job 4).
 6. The workbook's **Deseret Docket** sheet updates after the next Legislature update (job 5).

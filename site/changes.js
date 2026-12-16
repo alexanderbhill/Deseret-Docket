@@ -3,6 +3,12 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-16','Hive routes by Code, a simpler impact form, Finance review, and easier email updates',[
+   'Hive → Settings → <b>Code-to-division routing</b>: upload a spreadsheet of Utah Code references and the divisions that handle them (every sheet is read), or add a reference and its section’s emails by hand. The Inbox suggests divisions from it first, and falls back to the bill’s subject and wording.',
+   'The <b>Probable impact</b> form now asks two things: the regulatory burden, and <b>State fiscal impact</b>. A yes opens Personnel (each position as a percent of an FTE or hours a year, as many as needed) and Other expenses, and sends it to <b>Finance</b>, who get an email and a new <b>Finance review</b> list. The State Revenue and State Expenditure pages are gone.',
+   'Each card’s automatic assessment covers every kind of impact (state fiscal, regulatory burden, new duties or caseload) with the specific reason, and the suggested explanations quote the bill’s own provisions, Code sections and fiscal note. “No impact” says what it covers.',
+   'The request email is shorter, and directors go on the CC line instead of a separate spot. <b>Answered</b> opens on bills with a fiscal impact so they can be checked off as entered in FiNS.',
+   'Email updates go straight to the email on your account, with no confirmation step; change or turn them off any time. Waggle’s <b>Today’s meetings</b> lets the lead intern add meetings le.utah.gov doesn’t have yet.']],
  ['2026-12-15','Bills view settings, Hive sorting and downloads, a fuller Waggle day, and birthdays in Outreach',[
    'The Bills page opens to every bill and bill file. The gear button (<b>View settings</b>) lets each person pick their own default view; <b>Reset to default</b> goes back. “My division’s bills” is a new view. The Sort by and Show menus fit on phones.',
    'Hive: a <b>From Legislature</b> button, a Sort menu (oldest first by default), one <b>Executive</b> entry under Who gets requests, and <b>Download .csv</b> on Answered, with every division response and FiNS answer for the time range you pick. The FiNS email intake also reads “Input for Fiscal Note” emails and keeps one card per bill.',

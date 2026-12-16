@@ -1,12 +1,13 @@
 // Pages division staff open from a Hive email. No sign-in: the link's token identifies the
 // request, and it only works for that request.
 //   /respond/<token>?a=none     records "no impact" (confirms with one tap if the browser blocks scripts)
-//   /respond/<token>?a=impact   the fiscal impact form. It asks the same questions as the Legislature's fiscal note
-//                               system (FiNS) — Any Impact, regulatory burden, State Revenue, State Expenditure — plus
-//                               the office's own FTE questions, with suggested answers filled in from the bill. Then a
-//                               confirm page; nothing is saved until they press "Confirm and send".
+//   /respond/<token>?a=impact   the impact form: Regulatory impact (FiNS's regulatory burden question, with a Burden
+//                               Estimate and explanation) and State Fiscal Impact. A yes on State Fiscal Impact opens
+//                               Personnel (each new position, as hours a year or a share of an FTE), Other expenses and
+//                               an explanation, and emails Finance for review. Suggested answers come from the bill.
+//                               Then a confirm page; nothing is saved until they press "Confirm and send".
 //   /respond/<token>?a=wrong    form: which division should get it instead
-import { ensureHive, unitConfig, logFn, settleCard, getRates, fteEstimate, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, billPdfUrl } from "../../lib/hive.js";
+import { ensureHive, unitConfig, logFn, settleCard, getRates, fteEstimate, fteWords, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, FTE_HOURS, IMPACT_TYPES, billPdfUrl } from "../../lib/hive.js";
 import { BEE, BEE_CSS } from "../../lib/logo.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -23,7 +24,6 @@ const BURDEN = [
 ];
 const BNAME = Object.fromEntries(BURDEN.map((b) => [b[0], b[1]]));
 const POS = Object.fromEntries(FTE_POSITIONS), LOC = Object.fromEntries(FTE_LOCATIONS);
-const COLS = ["on", "y1", "y2", "y3"];
 
 function page(title, body, status = 200, script = "") {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -52,14 +52,23 @@ table.amt{width:100%;border-collapse:collapse;font-size:14.5px}table.amt th{text
 .est table{width:100%;font-size:13.5px;border-collapse:collapse}.est td{padding:2px 4px}.est .r{text-align:right}.cnt{font-size:12px;color:var(--muted);text-align:right}
 dl.sum{display:grid;grid-template-columns:minmax(150px,220px) 1fr;gap:6px 14px;margin:6px 0}dl.sum dt{color:var(--muted);font-size:14px}dl.sum dd{margin:0;white-space:pre-wrap}
 .hidden{display:none}
+.note{background:#fffbea;border:1px solid var(--gold);border-radius:8px;padding:10px 14px;margin:10px 0;font-size:14.5px}
+h3{font-size:15.5px;color:var(--navy);margin:20px 0 2px}.prow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px 10px;align-items:end;border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;background:#fcfdfe}.prow>.x{grid-column:3;grid-row:1}.prow>div:nth-child(3){grid-column:1}.prow>div:nth-child(4){grid-column:2}
+.orow{display:grid;grid-template-columns:minmax(180px,2fr) minmax(110px,1fr) minmax(110px,1fr) auto;gap:8px;align-items:end;border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;background:#fcfdfe}
+.prow label,.orow label{margin:0 0 3px;font-size:12.5px}.prow .time{display:flex;gap:6px}.prow .time select{width:auto;flex:0 0 auto}.prow .time input{flex:1;min-width:70px}.x{background:#fff;color:var(--maroon);border:1px solid var(--field);margin:0;padding:9px 11px;font-size:14px}
+@media(max-width:640px){.prow,.orow{grid-template-columns:1fr}.prow>*,.prow>.x{grid-column:auto!important;grid-row:auto!important}}
+ul.kinds{margin:8px 0;padding-left:20px}ul.kinds li{margin:4px 0}
 </style></head><body><header>${BEE}Hive · Deseret Docket</header><main><div class="card">${body}</div></main>
 <footer>Attorney Work Product / Attorney-Client Communication</footer>${script}</body></html>`, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" } });
 }
 
 // ---------------------------------------------------------------- suggestions
-// Words in the bill that usually change the burden on businesses.
-const UP = /\b(licens(?:e|ing|ure)|permit|registration|register with|certif(?:y|ication)|fee|penalt(?:y|ies)|civil fine|report to|shall (?:submit|maintain|disclose|notify|file)|inspection|bond requirement)\b/gi;
-const DOWN = /\b(repeal(?:s|ed)?|exempt(?:s|ion)?|no longer (?:required|requires)|eliminat(?:es|ing) (?:the )?requirement|removes? (?:the )?requirement|reduc(?:es|ing) (?:the )?fee)\b/gi;
+// The Hive card stores suggestions worked out in the browser when the bill was routed (ai.fins: Code sections, a
+// burden estimate and explanations drawn from the bill's provisions, its fiscal note and what it asks of the AG).
+// Cards from before that, or from a FiNS email, get a plainer version worked out here from the bill's summary.
+const UP = /\b(licens(?:e|ing|ure)|permit|registration|register with|certif(?:y|ication)|fee|penalt(?:y|ies)|civil fine|report to|shall (?:submit|maintain|disclose|notify|file)|inspection|bond requirement)\b/i;
+const DOWN = /\b(repeal(?:s|ed)?|exempt(?:s|ion)?|no longer (?:required|requires)|eliminat(?:es|ing) (?:the )?requirement|removes? (?:the )?requirement|reduc(?:es|ing) (?:the )?fee)\b/i;
+const provisions = (gd) => String(gd || "").replace(/^This bill:?\s*/i, "").split(/;\s*(?:and\s+)?|\.\s+(?=[A-Z])/).map((x) => x.trim().replace(/\.$/, "")).filter((x) => x.length > 8);
 async function suggestions(env, origin, card) {
   const ai = obj(card.ai), f = ai.fins || {};
   let secs = Array.isArray(f.secs) ? f.secs : [], gd = ai.sum || "";
@@ -70,113 +79,114 @@ async function suggestions(env, origin, card) {
       if (b) { secs = secs.length ? secs : b.secs || []; gd = gd || b.gd || ""; }
     } catch { /* no data yet */ }
   }
+  const prov = provisions(gd);
   let burden = f.burden, burdenWhy = f.burdenWhy;
   if (!burden) {
-    const up = [...new Set((gd.match(UP) || []).map((x) => x.toLowerCase()))], down = [...new Set((gd.match(DOWN) || []).map((x) => x.toLowerCase()))];
+    const up = prov.filter((p) => UP.test(p)), down = prov.filter((p) => DOWN.test(p));
     burden = up.length > down.length ? (up.length >= 3 ? "med-inc" : "low-inc") : down.length > up.length ? "low-dec" : "none";
-    burdenWhy = burden === "none" ? "" : `The bill's summary ${up.length > down.length ? "adds" : "removes"} requirements (${(up.length > down.length ? up : down).slice(0, 4).join(", ")}).`;
+    const l = up.length > down.length ? up : down;
+    burdenWhy = burden === "none" ? "" : `The bill ${up.length > down.length ? "adds" : "removes"} requirements for businesses or individuals: ${l.slice(0, 4).map((x) => `“${x}”`).join("; ")}.`;
   }
-  return {
-    secs: secs.slice(0, 40), burden, burdenWhy: burdenWhy || "",
-    expWhy: f.expWhy || (gd ? `The Office of the Attorney General would need resources to carry out this bill: ${gd.replace(/^This bill:?\s*/i, "").slice(0, 600)}` : ""),
-    revWhy: f.revWhy || "", fte: !!f.fte,
-  };
+  const expWhy = f.expWhy || (prov.length ? `What the bill does: ${prov.slice(0, 4).map((x) => `“${x}”`).join("; ")}.${secs.length ? ` It changes Utah Code ${secs.slice(0, 8).join(", ")}${secs.length > 8 ? " and others" : ""}.` : ""} Estimate the attorney and staff time, and any other costs, the office would need to carry this out.` : "");
+  return { secs: secs.slice(0, 40), burden, burdenWhy: burdenWhy || "", expWhy, fte: !!f.fte, impact: f.impact || "" };
 }
 
 // ---------------------------------------------------------------- reading and checking the form
 const dollars = (v) => { const n = +String(v ?? "").replace(/[$,\s]/g, ""); return Number.isFinite(n) ? Math.round(n) : NaN; };
+const numv = (v) => { const n = +String(v ?? "").replace(/[,%\s]/g, ""); return Number.isFinite(n) ? n : NaN; };
+// The share of a full-time position: from a percent of an FTE, or from hours in a fiscal year (2,080 = 1 FTE).
+const shareOf = (p) => { const n = numv(p.amt); if (!(n > 0)) return 0; return Math.round((p.mode === "hours" ? n / FTE_HOURS : n / 100) * 10000) / 10000; };
+const MAXROWS = 30;
 function readForm(f) {
   const g = (k) => String(f.get(k) ?? "").trim();
-  const amounts = (p) => Object.fromEntries(COLS.map((c) => [c, g(`${p}_${c}`)]));
-  const n = Math.max(0, Math.min(20, parseInt(g("fte_n"), 10) || 0));
-  const list = [];
-  for (let i = 0; i < n; i++) list.push({ pos: g(`fte_pos_${i}`), title: g(`fte_title_${i}`).slice(0, 80), loc: g(`fte_loc_${i}`) });
+  const all = (k) => f.getAll(k).map((x) => String(x ?? "").trim());
+  const pos = all("p_pos"), title = all("p_title"), mode = all("p_mode"), amt = all("p_amt"), loc = all("p_loc");
+  const people = pos.map((_, i) => ({ pos: pos[i] || "", title: (title[i] || "").slice(0, 80), mode: mode[i] === "hours" ? "hours" : "pct", amt: (amt[i] || "").slice(0, 12), loc: loc[i] || "" }))
+    .filter((p) => p.pos || p.title || p.amt).slice(0, MAXROWS);
+  const od = all("o_desc"), oa = all("o_amt"), ok = all("o_kind");
+  const other = od.map((_, i) => ({ desc: (od[i] || "").slice(0, 200), amt: (oa[i] || "").slice(0, 16), kind: ok[i] === "one-time" ? "one-time" : "ongoing" })).filter((o) => o.desc || o.amt).slice(0, MAXROWS);
   return {
-    any: { impact: g("any_impact"), reg: g("reg"), burden: g("burden"), why: g("burden_why").slice(0, MAXC) },
-    rev: { yes: g("rev_yes"), amt: amounts("rev"), lines: g("rev_lines").slice(0, 300), secs: g("rev_secs").slice(0, 600), why: g("rev_why").slice(0, MAXC) },
-    exp: { yes: g("exp_yes"), amt: amounts("exp"), lines: g("exp_lines").slice(0, 300), secs: g("exp_secs").slice(0, 600), why: g("exp_why").slice(0, MAXC) },
-    fte: { yes: g("fte"), list },
+    any: { reg: g("reg"), burden: g("burden"), why: g("burden_why").slice(0, MAXC) },
+    state: { yes: g("st"), people, other, why: g("st_why").slice(0, MAXC), secs: g("st_secs").slice(0, 600) },
     notes: g("notes").slice(0, 2000), by: g("by").slice(0, 80),
   };
 }
 function check(d) {
   const e = [];
-  if (!["yes", "no"].includes(d.any.impact)) e.push("Answer “Does this bill cause any fiscal impact?”");
   if (!["yes", "no"].includes(d.any.reg)) e.push("Answer “Does this bill change the regulatory burden for business?”");
   if (d.any.reg === "yes") {
     if (!BNAME[d.any.burden]) e.push("Pick a Burden Estimate.");
     if (d.any.why.length < 5) e.push("Write an Impact Explanation for the regulatory burden (at least 5 characters).");
   }
-  for (const [k, name] of [["rev", "State Revenue"], ["exp", "State Expenditure"]]) {
-    if (!["yes", "no"].includes(d[k].yes)) e.push(`Answer “Does this bill impact ${k === "rev" ? "state revenue" : "state expenditures"}?”`);
-    for (const c of COLS) if (d[k].amt[c] !== "" && Number.isNaN(dollars(d[k].amt[c]))) e.push(`${name}: “${d[k].amt[c]}” isn't a dollar amount.`);
-  }
-  const rv = (c) => (d.rev.yes === "yes" ? dollars(d.rev.amt[c]) || 0 : 0), ex = (c) => (d.exp.yes === "yes" ? dollars(d.exp.amt[c]) || 0 : 0);
-  const off = COLS.filter((c) => rv(c) !== ex(c));
-  if (off.length) e.push(`FiNS requires the State Revenue and State Expenditure amounts to match. They don't in: ${off.map(colName).join(", ")}.`);
-  if (d.any.impact === "yes" && d.exp.yes === "yes" && !COLS.some((c) => ex(c))) e.push("You said the bill affects state expenditures: enter at least one amount.");
-  if (!["yes", "no"].includes(d.fte.yes)) e.push("Answer “Will this bill require any new FTEs?”");
-  if (d.fte.yes === "yes") {
-    if (!d.fte.list.length) e.push("Say how many FTEs.");
-    d.fte.list.forEach((f, i) => {
-      if (!POS[f.pos]) e.push(`FTE ${i + 1}: pick the position.`);
-      if (f.pos === "other" && !f.title) e.push(`FTE ${i + 1}: write in the expected title for “Other.”`);
-      if (!LOC[f.loc]) e.push(`FTE ${i + 1}: pick where the employee will work.`);
+  if (!["yes", "no"].includes(d.state.yes)) e.push("Answer “Does this bill affect the state’s finances?”");
+  if (d.state.yes === "yes") {
+    d.state.people.forEach((p, i) => {
+      const n = numv(p.amt);
+      if (!POS[p.pos]) e.push(`Position ${i + 1}: pick the position.`);
+      if (p.pos === "other" && !p.title) e.push(`Position ${i + 1}: write in the expected title for “Other.”`);
+      if (!(n > 0)) e.push(`Position ${i + 1}: enter ${p.mode === "hours" ? "the hours in a fiscal year" : "the percent of a full-time position"}.`);
+      else if (p.mode === "hours" && n > FTE_HOURS * 1.5) e.push(`Position ${i + 1}: ${n.toLocaleString("en-US")} hours is more than one person works in a year (${FTE_HOURS.toLocaleString("en-US")} hours = 1 FTE). Add another position instead.`);
+      else if (p.mode === "pct" && n > 100) e.push(`Position ${i + 1}: one position can be at most 100% of an FTE. Add another position for the rest.`);
+      if (p.loc && !LOC[p.loc]) e.push(`Position ${i + 1}: pick where the employee will work.`);
     });
+    d.state.other.forEach((o, i) => {
+      if (!o.desc) e.push(`Other expense ${i + 1}: say what it’s for.`);
+      if (o.amt === "" || Number.isNaN(dollars(o.amt))) e.push(`Other expense ${i + 1}: “${o.amt || "(blank)"}” isn’t a dollar amount.`);
+    });
+    if (!d.state.people.length && !d.state.other.length && d.state.why.length < 5) e.push("You said the bill affects the state’s finances: add a position, another expense, or an explanation.");
   }
   return e;
 }
-let YEARS = [];
-const colName = (c) => (c === "on" ? "Ongoing" : `One-time (${YEARS[["y1", "y2", "y3"].indexOf(c)] || c})`);
 
 // ---------------------------------------------------------------- the form
 const yn = (name, cur, label, hint) => `<div class="q" id="q-${name}">${label}</div>${hint ? `<p class="hint">${hint}</p>` : ""}<div class="yn" role="radiogroup" aria-labelledby="q-${name}"><label><input type="radio" name="${name}" value="yes" ${cur === "yes" ? "checked" : ""}>Yes</label><label><input type="radio" name="${name}" value="no" ${cur === "no" ? "checked" : ""}>No</label></div>`;
 const area = (name, val, label, sug, rows = 5) => `<label for="${name}">${label}${sug ? '<span class="sug">Suggested</span>' : ""}</label><textarea id="${name}" name="${name}" maxlength="${MAXC}" rows="${rows}" data-count>${esc(val)}</textarea><div class="cnt" aria-live="polite"><span data-left="${name}">${MAXC - String(val || "").length}</span> of ${MAXC} characters left</div>`;
-function amountTable(p, d) {
-  return `<table class="amt"><thead><tr><th>Agency</th>${COLS.map((c) => `<th>${esc(colName(c))}</th>`).join("")}</tr></thead><tbody><tr><td class="agency">Attorney General</td>${COLS.map((c) => `<td><input name="${p}_${c}" inputmode="numeric" aria-label="${p === "rev" ? "State revenue" : "State expenditure"}, ${esc(colName(c))}" value="${esc(d.amt[c])}" placeholder="$0"></td>`).join("")}</tr></tbody></table>`;
+function personRow(p, i) {
+  return `<div class="prow" data-row="p"><div><label>Position</label><select name="p_pos" aria-label="Position"><option value="">Choose…</option>${FTE_POSITIONS.map(([v, l]) => `<option value="${v}" ${p.pos === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div><label>Title <span class="tiny">(needed for Other)</span></label><input name="p_title" maxlength="80" value="${esc(p.title)}" placeholder="e.g. Data Analyst" aria-label="Title"></div>
+    <div><label>Time in a fiscal year</label><div class="time"><select name="p_mode" aria-label="Enter time as"><option value="pct" ${p.mode !== "hours" ? "selected" : ""}>% of an FTE</option><option value="hours" ${p.mode === "hours" ? "selected" : ""}>Hours</option></select><input name="p_amt" inputmode="decimal" value="${esc(p.amt)}" placeholder="${p.mode === "hours" ? "e.g. 520" : "e.g. 25"}" aria-label="Amount of time"></div><div class="tiny" data-share></div></div>
+    <div><label>Work location <span class="tiny">(optional)</span></label><select name="p_loc" aria-label="Work location"><option value="">Not sure</option>${FTE_LOCATIONS.map(([v, l]) => `<option value="${v}" ${p.loc === v ? "selected" : ""}>${l.replace(/^The employee will (have a |share a |be )/, "").replace(/^./, (c) => c.toUpperCase())}</option>`).join("")}</select></div>
+    <button type="button" class="x" data-rm aria-label="Remove this position">✕</button></div>`;
 }
-function stateBlock(p, d, sug, title) {
-  return `<h2>${title}</h2><p class="hint">Agency: <b>Attorney General</b> (filled in for you).</p>
-    ${yn(`${p}_yes`, d.yes, `Does this bill impact state ${p === "rev" ? "revenue" : "expenditures"}?`)}
-    <div data-show="${p}_yes">${amountTable(p, d)}
-    <div class="row"><div style="flex:1;min-width:180px"><label for="${p}_lines">Impacting line numbers <span class="tiny">(optional)</span></label><input id="${p}_lines" name="${p}_lines" value="${esc(d.lines)}" placeholder="e.g. 120-134, 210"></div>
-    <div style="flex:2;min-width:240px"><label for="${p}_secs">Affected Code sections${sug.secs.length && d.secs === sug.secs.join(", ") ? '<span class="sug">Suggested</span>' : ""}</label><input id="${p}_secs" name="${p}_secs" value="${esc(d.secs)}" placeholder="e.g. 67-5-1"></div></div>
-    ${area(`${p}_why`, d.why, "Impact Explanation", p === "exp" ? !!sug.expWhy && d.why === sug.expWhy : !!sug.revWhy && d.why === sug.revWhy)}</div>`;
+function otherRow(o) {
+  return `<div class="orow" data-row="o"><div><label>What it’s for</label><input name="o_desc" maxlength="200" value="${esc(o.desc)}" placeholder="e.g. expert witness, case software, travel" aria-label="What the expense is for"></div>
+    <div><label>Amount</label><input name="o_amt" inputmode="numeric" value="${esc(o.amt)}" placeholder="$0" aria-label="Amount"></div>
+    <div><label>Kind</label><select name="o_kind" aria-label="Ongoing or one-time"><option value="ongoing" ${o.kind !== "one-time" ? "selected" : ""}>Ongoing (every year)</option><option value="one-time" ${o.kind === "one-time" ? "selected" : ""}>One-time</option></select></div>
+    <button type="button" class="x" data-rm aria-label="Remove this expense">✕</button></div>`;
 }
-function fteBlock(d) {
-  const n = Math.max(1, d.fte.list.length);
-  const one = (i, f) => `<div class="fte" data-fte="${i}"><b>FTE ${i + 1}</b>
-    <label for="fte_pos_${i}">Position</label><select id="fte_pos_${i}" name="fte_pos_${i}"><option value="">Choose…</option>${FTE_POSITIONS.map(([v, l]) => `<option value="${v}" ${f.pos === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-    <div data-other="${i}" class="${f.pos === "other" ? "" : "hidden"}"><label for="fte_title_${i}">Expected title of the position</label><input id="fte_title_${i}" name="fte_title_${i}" maxlength="80" value="${esc(f.title)}" placeholder="e.g. Data Analyst"></div>
-    <div class="lab" id="loc-${i}">Work location</div><div role="radiogroup" aria-labelledby="loc-${i}">${FTE_LOCATIONS.map(([v, l]) => `<label class="r" style="display:flex;gap:8px;font-weight:500;margin:4px 0"><input type="radio" style="width:auto" name="fte_loc_${i}" value="${v}" ${f.loc === v ? "checked" : ""}>${l}</label>`).join("")}</div></div>`;
-  const list = Array.from({ length: n }, (_, i) => one(i, d.fte.list[i] || {}));
-  return `<h2>FTEs</h2>${yn("fte", d.fte.yes, "Will this bill require any new FTEs?", "Full-time employees the office would need to hire because of this bill. Finance is told when you say yes.")}
-   <div data-show="fte"><label for="fte_n">How many FTEs?</label><input id="fte_n" name="fte_n" type="number" min="1" max="20" value="${n}" style="max-width:120px"><div id="ftes">${list.join("")}</div>
-   <template id="fteTpl">${one("__I__", {})}</template></div>`;
+function stateBlock(d, sug, rates) {
+  const s = d.state;
+  return `<h2>State fiscal impact</h2>
+   ${yn("st", s.yes, "Does this bill affect the state’s finances?", "Costs to the office (staff time, new positions, equipment, contracts, travel or other expenses) or money the state would take in or lose.")}
+   <div data-show="st"><div class="note">Your answers go to <b>Finance</b> for review. Fill in everything you can; estimates are fine.</div>
+    <h3>Personnel</h3><p class="hint">Add each new position the bill would need. Enter the time as a percent of a full-time position (FTE) or as hours in a fiscal year (${FTE_HOURS.toLocaleString("en-US")} hours = 1 FTE). Add as many as you need.</p>
+    <div id="people">${(s.people.length ? s.people : [{}]).map(personRow).join("")}</div>
+    <button type="button" class="sec sm" id="addP">+ Add a position</button>
+    <h3>Other expenses</h3><p class="hint">Anything that isn’t a position: equipment, software, contracts, outside counsel, expert witnesses, travel, training.</p>
+    <div id="others">${(s.other.length ? s.other : [{}]).map(otherRow).join("")}</div>
+    <button type="button" class="sec sm" id="addO">+ Add an expense</button>
+    <template id="pTpl">${personRow({})}</template><template id="oTpl">${otherRow({})}</template>
+    ${estimateBlock(rates)}
+    <label for="st_secs">Affected Code sections${sug.secs.length && s.secs === sug.secs.join(", ") ? '<span class="sug">Suggested</span>' : ""}</label><input id="st_secs" name="st_secs" value="${esc(s.secs)}" placeholder="e.g. 67-5-1">
+    ${area("st_why", s.why, "Explain the fiscal impact", !!sug.expWhy && s.why === sug.expWhy)}</div>`;
 }
 function estimateBlock(rates) {
-  return `<div class="est" id="est" data-show="fte"><b>The office's estimated cost</b>${rates ? ` <span class="tiny">from Finance's ${esc(rates.fy)} rates</span>` : ""}
-    <div id="estBody">${rates ? '<p class="muted">Pick each FTE’s position and work location to see the estimate.</p>' : '<p class="muted">Finance’s rates spreadsheet hasn’t been uploaded yet, so the site can’t estimate FTE costs. Enter your own amounts above.</p>'}</div>
-    ${rates ? '<button type="button" class="sec sm" id="useEst" disabled>Use this estimate for the amounts</button> <span class="tiny">Puts the ongoing cost and the first year’s one-time cost in both State Expenditure and State Revenue (FiNS needs them to match). You can still change them.</span>' : ""}</div>`;
+  return `<div class="est" id="est" aria-live="polite"><b>Running total</b>${rates ? ` <span class="tiny">positions priced with Finance’s ${esc(rates.fy)} rates</span>` : ""}
+    <div id="estBody"><p class="muted">Add a position or an expense to see the total.</p></div>
+    ${rates ? "" : '<p class="tiny">Finance’s rates spreadsheet hasn’t been uploaded yet, so positions aren’t priced. Finance will price them.</p>'}</div>`;
 }
 function impactForm(ctx, d, errors) {
   const { billBox, already, sug, rates } = ctx;
   return `<h1>Probable impact</h1>${billBox}${already}
-   <p class="muted">Think about the bill’s whole impact on your section: what it would cost, and also the staff time, new duties, reports, rules or caseload it would bring. These are the same questions the Legislature’s fiscal note system (FiNS) asks, so the office can copy your answers straight in. Answers marked <span class="sug">Suggested</span> were filled in from the bill: check and change them. You’ll see everything on a confirm page before it’s sent.</p>
+   <p class="muted">Two questions: does the bill change the burden on businesses, and does it affect the state’s finances? Answers marked <span class="sug">Suggested</span> were filled in from the bill; check and change them. You’ll see everything before it’s sent.</p>
    ${errors && errors.length ? `<div class="err" role="alert"><b>Please fix ${errors.length === 1 ? "this" : "these"}:</b><ul>${errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
    <form method="post" id="fx" novalidate><input type="hidden" name="a" value="impact"><input type="hidden" name="step" value="review">
-   <h2 style="border:0;padding:0;margin-top:10px">Any impact</h2>
-   ${yn("any_impact", d.any.impact, "Does this bill cause any fiscal impact?", "(i.e. For state agencies/local governments, or require direct expenditures from businesses/individuals)")}
-   ${yn("reg", d.any.reg, "Does this bill change the regulatory burden for business?")}
+   <h2 style="border:0;padding:0;margin-top:10px">Regulatory impact</h2>
+   ${yn("reg", d.any.reg, "Does this bill change the regulatory burden for business?", "New or removed licenses, permits, fees, penalties, reports or other requirements for businesses or individuals.")}
    <div data-show="reg"><div class="lab" id="bq">Burden Estimate${d.any.burden === sug.burden && sug.burden !== "none" ? '<span class="sug">Suggested</span>' : ""}</div>
     <div class="burden" role="radiogroup" aria-labelledby="bq">${BURDEN.map(([v, l, ic, cls]) => `<label class="${cls}"><input type="radio" name="burden" value="${v}" ${d.any.burden === v ? "checked" : ""}><span class="ic" aria-hidden="true">${ic}</span>${l}</label>`).join("")}</div>
     ${area("burden_why", d.any.why, "Impact Explanation", !!sug.burdenWhy && d.any.why === sug.burdenWhy)}</div>
-   ${stateBlock("rev", d.rev, sug, "State Revenue")}
-   ${stateBlock("exp", d.exp, sug, "State Expenditure")}
-   <div class="match" id="match" aria-live="polite"></div>
-   <button type="button" class="sec sm" id="copyAmt">Copy the expenditure amounts to revenue</button>
-   ${fteBlock(d)}
-   ${estimateBlock(rates)}
+   ${stateBlock(d, sug, rates)}
    <h2>Anything else</h2><label for="notes">Notes for the office <span class="tiny">(optional)</span></label><textarea id="notes" name="notes" maxlength="2000">${esc(d.notes)}</textarea>
    <label for="by">Your name (optional)</label><input id="by" name="by" maxlength="80" autocomplete="name" value="${esc(d.by)}">
    <button>Review before sending →</button></form>`;
@@ -185,62 +195,83 @@ function formScript(rates) {
   return `<script>
 ${fteEstimate.toString()}
 const RATES=${JSON.stringify(rates || null).replace(/</g, "\\u003c")};
-const COLS=${JSON.stringify(COLS)};
+const HRS=${FTE_HOURS};
 const F=document.getElementById('fx');
 const val=n=>{const c=F.querySelector('input[name="'+n+'"]:checked');return c?c.value:''};
-const num=v=>{const n=+String(v||'').replace(/[$,\\s]/g,'');return isFinite(n)?Math.round(n):0};
+const num=v=>{const n=+String(v||'').replace(/[$,%\\s]/g,'');return isFinite(n)?n:0};
 const money=n=>'$'+Math.round(+n||0).toLocaleString('en-US');
+const clean=s=>String(s).replace(/[<&]/g,'');
 function shows(){F.querySelectorAll('[data-show]').forEach(el=>{el.classList.toggle('hidden',val(el.dataset.show)!=='yes')})}
 function counts(){F.querySelectorAll('[data-count]').forEach(t=>{const s=F.querySelector('[data-left="'+t.name+'"]');if(s)s.textContent=${MAXC}-t.value.length})}
-function match(){const m=document.getElementById('match');const rv=c=>val('rev_yes')==='yes'?num(F.elements['rev_'+c].value):0,ex=c=>val('exp_yes')==='yes'?num(F.elements['exp_'+c].value):0;
-  if(!val('rev_yes')||!val('exp_yes')){m.className='match';m.textContent='';return}
-  const off=COLS.filter(c=>rv(c)!==ex(c));m.className='match '+(off.length?'bad':'good');
-  m.textContent=off.length?'The State Revenue and State Expenditure amounts must match before you can send (FiNS requires it). Different in '+off.length+' column'+(off.length>1?'s':'')+'.':'✓ State Revenue and State Expenditure match.'}
-function ftes(){const n=Math.max(1,Math.min(20,parseInt(F.elements.fte_n.value,10)||1));const box=document.getElementById('ftes');const tpl=document.getElementById('fteTpl').innerHTML;
-  while(box.children.length<n){const i=box.children.length;box.insertAdjacentHTML('beforeend',tpl.replace(/__I__/g,i));box.lastElementChild.querySelector('b').textContent='FTE '+(i+1)}
-  while(box.children.length>n)box.lastElementChild.remove();
-  box.querySelectorAll('[data-fte]').forEach((el,i)=>{const s=el.querySelector('select');el.querySelector('[data-other]').classList.toggle('hidden',s.value!=='other')})}
-let EST=null;
-function est(){const b=document.getElementById('estBody');if(!RATES||!b)return;const n=F.querySelectorAll('[data-fte]').length;const list=[];
-  for(let i=0;i<n;i++){const p=F.elements['fte_pos_'+i],l=val('fte_loc_'+i);if(!p||!p.value||!l){EST=null;b.innerHTML='<p class="muted">Pick each FTE’s position and work location to see the estimate.</p>';document.getElementById('useEst').disabled=true;return}list.push({pos:p.value,title:(F.elements['fte_title_'+i]||{}).value||'',loc:l})}
-  EST=fteEstimate(RATES,list);document.getElementById('useEst').disabled=false;
-  b.innerHTML='<table><tbody>'+EST.lines.map(x=>'<tr><td>FTE '+x.fte+': '+x.label.replace(/[<&]/g,'')+'</td><td class="r">'+(x.on?money(x.on)+' ongoing':'')+'</td><td class="r">'+(x.one?money(x.one)+' one-time':'')+'</td></tr>').join('')+'<tr><td><b>Total</b></td><td class="r"><b>'+money(EST.on)+' ongoing</b></td><td class="r"><b>'+money(EST.one)+' one-time</b></td></tr></tbody></table>'+(EST.missing.length?'<p class="tiny" style="color:var(--maroon)">No rate in Finance’s spreadsheet for '+EST.missing.join(', ').replace(/[<&]/g,'')+'. Add that cost yourself.</p>':'')}
-F.addEventListener('input',()=>{counts();match();ftes();est()});F.addEventListener('change',()=>{shows();match();ftes();est()});
-document.getElementById('copyAmt').onclick=()=>{COLS.forEach(c=>{F.elements['rev_'+c].value=F.elements['exp_'+c].value});const y=F.querySelector('input[name=rev_yes][value=yes]');if(val('exp_yes')==='yes'&&y)y.checked=true;shows();match()};
-const u=document.getElementById('useEst');if(u)u.onclick=()=>{if(!EST)return;for(const p of ['exp','rev']){F.elements[p+'_on'].value=EST.on||'';F.elements[p+'_y1'].value=EST.one||'';const y=F.querySelector('input[name='+p+'_yes][value=yes]');if(y)y.checked=true}const a=F.querySelector('input[name=any_impact][value=yes]');if(a)a.checked=true;shows();match()};
-shows();counts();match();ftes();est();
+function people(){return [...F.querySelectorAll('[data-row=p]')].map(r=>{const q=n=>r.querySelector('[name='+n+']').value;const a=num(q('p_amt'));const share=a>0?(q('p_mode')==='hours'?a/HRS:a/100):0;
+  const s=r.querySelector('[data-share]');if(s)s.textContent=a>0?(q('p_mode')==='hours'?Math.round(share*1000)/1000+' FTE':Math.round(share*HRS).toLocaleString('en-US')+' hours a year'):'';
+  r.querySelector('[name=p_amt]').placeholder=q('p_mode')==='hours'?'e.g. 520':'e.g. 25';
+  return {pos:q('p_pos'),title:q('p_title'),loc:q('p_loc'),fte:share}}).filter(p=>p.pos&&p.fte>0)}
+function est(){const b=document.getElementById('estBody');if(!b)return;const ps=people();
+  const os=[...F.querySelectorAll('[data-row=o]')].map(r=>({desc:r.querySelector('[name=o_desc]').value,amt:num(r.querySelector('[name=o_amt]').value),kind:r.querySelector('[name=o_kind]').value})).filter(o=>o.amt);
+  if(!ps.length&&!os.length){b.innerHTML='<p class="muted">Add a position or an expense to see the total.</p>';return}
+  const E=RATES&&ps.length?fteEstimate(RATES,ps):null;let on=E?E.on:0,one=E?E.one:0;const rows=[];
+  const fte=ps.reduce((s,p)=>s+p.fte,0);
+  if(ps.length)rows.push('<tr><td>Personnel: '+Math.round(fte*1000)/1000+' FTE ('+Math.round(fte*HRS).toLocaleString('en-US')+' hours a year)</td><td class="r">'+(E?money(E.on)+' ongoing':'priced by Finance')+'</td><td class="r">'+(E&&E.one?money(E.one)+' one-time':'')+'</td></tr>');
+  os.forEach(o=>{if(o.kind==='one-time')one+=o.amt;else on+=o.amt;rows.push('<tr><td>'+clean(o.desc||'Other expense')+'</td><td class="r">'+(o.kind==='one-time'?'':money(o.amt)+' ongoing')+'</td><td class="r">'+(o.kind==='one-time'?money(o.amt)+' one-time':'')+'</td></tr>')});
+  b.innerHTML='<table><tbody>'+rows.join('')+'<tr><td><b>Total</b></td><td class="r"><b>'+money(on)+' ongoing</b></td><td class="r"><b>'+money(one)+' one-time</b></td></tr></tbody></table>'+(E&&E.missing.length?'<p class="tiny" style="color:var(--maroon)">No rate in Finance’s spreadsheet for '+clean(E.missing.join(', '))+'. Finance will price it.</p>':'')}
+function add(box,tpl){document.getElementById(box).insertAdjacentHTML('beforeend',document.getElementById(tpl).innerHTML);const l=document.getElementById(box).lastElementChild;const f=l.querySelector('select,input');if(f)f.focus();est()}
+document.getElementById('addP').onclick=()=>add('people','pTpl');document.getElementById('addO').onclick=()=>add('others','oTpl');
+F.addEventListener('click',e=>{const x=e.target.closest('[data-rm]');if(!x)return;const row=x.closest('[data-row]');const box=row.parentElement;if(box.children.length>1)row.remove();else row.querySelectorAll('input').forEach(i=>i.value='');est()});
+F.addEventListener('input',()=>{counts();est()});F.addEventListener('change',()=>{shows();est()});
+shows();counts();est();
 </script>`;
 }
-// The confirm page: everything they entered, laid out like FiNS's Summary page.
-function confirmPage(ctx, d, est) {
-  const amt = (s) => (s.yes === "yes" ? COLS.map((c) => `${colName(c)}: ${money(dollars(s.amt[c]) || 0)}`).join(" · ") : "No impact");
-  const stateDl = (s, name) => `<h2>${name}</h2><dl class="sum"><dt>Agency</dt><dd>Attorney General</dd><dt>Impact?</dt><dd>${s.yes === "yes" ? "Yes" : "No"}</dd>${s.yes === "yes" ? `<dt>Amounts</dt><dd>${esc(amt(s))}</dd><dt>Code sections</dt><dd>${esc(s.secs || "None given")}</dd><dt>Line numbers</dt><dd>${esc(s.lines || "None given")}</dd><dt>Impact Explanation</dt><dd>${esc(s.why || "—")}</dd>` : ""}</dl>`;
-  return `<h1>Check your answers</h1>${ctx.billBox}<p class="muted">This is everything you’re sending, including each impact statement in full. Nothing has been sent yet. If it all looks right, press <b>Confirm and send</b>.</p>
-   <h2 style="border:0;padding:0;margin-top:10px">Any impact</h2><dl class="sum"><dt>Fiscal impact?</dt><dd>${d.any.impact === "yes" ? "Yes" : "No"}</dd><dt>Changes regulatory burden?</dt><dd>${d.any.reg === "yes" ? "Yes" : "No"}</dd>
+// The confirm page: everything they entered, in full.
+function totals(d, rates) {
+  const st = d.state;
+  const list = st.yes === "yes" ? st.people.map((p) => ({ pos: p.pos, title: p.title, loc: p.loc, mode: p.mode, amt: p.amt, fte: shareOf(p) })) : [];
+  const est = list.length && rates ? { ...fteEstimate(rates, list), fy: rates.fy } : null;
+  let on = est ? est.on : 0, one = est ? est.one : 0;
+  const other = st.yes === "yes" ? st.other.map((o) => ({ desc: o.desc, amt: dollars(o.amt) || 0, kind: o.kind })) : [];
+  for (const o of other) if (o.kind === "one-time") one += o.amt; else on += o.amt;
+  return { list, est, other, on, one };
+}
+function confirmPage(ctx, d, T) {
+  const st = d.state;
+  return `<h1>Check your answers</h1>${ctx.billBox}<p class="muted">This is everything you’re sending. Nothing has been sent yet. If it all looks right, press <b>Confirm and send</b>.</p>
+   <h2 style="border:0;padding:0;margin-top:10px">Regulatory impact</h2><dl class="sum"><dt>Changes regulatory burden?</dt><dd>${d.any.reg === "yes" ? "Yes" : "No"}</dd>
    ${d.any.reg === "yes" ? `<dt>Burden Estimate</dt><dd>${esc((BURDEN.find((b) => b[0] === d.any.burden) || [])[2] || "")} ${esc(BNAME[d.any.burden])}</dd><dt>Impact Explanation</dt><dd>${esc(d.any.why)}</dd>` : ""}</dl>
-   ${stateDl(d.rev, "State Revenue")}${stateDl(d.exp, "State Expenditure")}
-   <h2>FTEs</h2><dl class="sum"><dt>New FTEs?</dt><dd>${d.fte.yes === "yes" ? `Yes, ${d.fte.list.length}` : "No"}</dd>${d.fte.yes === "yes" ? d.fte.list.map((f, i) => `<dt>FTE ${i + 1}</dt><dd>${esc(f.pos === "other" ? `Other: ${f.title}` : POS[f.pos])} · ${esc(LOC[f.loc])}</dd>`).join("") : ""}
-   ${est ? `<dt>Office estimate</dt><dd>${money(est.on)} ongoing, ${money(est.one)} one-time${est.missing.length ? ` (no rate for ${esc(est.missing.join(", "))})` : ""}${est.lines.length ? `\n${est.lines.map((x) => `FTE ${x.fte}: ${x.label}${x.on ? ", " + money(x.on) + " ongoing" : ""}${x.one ? ", " + money(x.one) + " one-time" : ""}`).map(esc).join("\n")}` : ""}</dd>` : ""}</dl>
-   ${d.fte.yes === "yes" ? `<p class="tiny">Finance will get an email about ${d.fte.list.length === 1 ? "this FTE" : "these FTEs"}.</p>` : ""}
+   <h2>State fiscal impact</h2><dl class="sum"><dt>Affects state finances?</dt><dd>${st.yes === "yes" ? "Yes (Finance will be emailed to review it)" : "No"}</dd>
+   ${st.yes === "yes" ? `<dt>Personnel</dt><dd>${T.list.length ? T.list.map((p, i) => `${i + 1}. ${esc(p.pos === "other" ? `Other: ${p.title}` : POS[p.pos] + (p.title ? ` (${p.title})` : ""))}, ${esc(fteWords(p))}${p.loc ? `, ${esc(LOC[p.loc])}` : ""}`).join("\n") : "No new positions"}</dd>
+    <dt>Other expenses</dt><dd>${T.other.length ? T.other.map((o) => `${esc(o.desc)}: ${money(o.amt)} ${o.kind === "one-time" ? "one-time" : "ongoing"}`).join("\n") : "None"}</dd>
+    ${T.est ? `<dt>Personnel estimate</dt><dd>${money(T.est.on)} ongoing, ${money(T.est.one)} one-time (Finance’s ${esc(T.est.fy)} rates)${T.est.missing.length ? `\nNo rate for ${esc(T.est.missing.join(", "))}` : ""}</dd>` : ""}
+    <dt>Total</dt><dd><b>${money(T.on)} ongoing, ${money(T.one)} one-time</b>${T.list.length && !T.est ? " plus personnel, which Finance will price" : ""}</dd>
+    <dt>Code sections</dt><dd>${esc(st.secs || "None given")}</dd><dt>Explanation</dt><dd>${esc(st.why || "—")}</dd>` : ""}</dl>
    ${d.notes || d.by ? `<h2>Anything else</h2><dl class="sum">${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ""}${d.by ? `<dt>Your name</dt><dd>${esc(d.by)}</dd>` : ""}</dl>` : ""}
    <form method="post" style="display:flex;gap:10px;flex-wrap:wrap"><input type="hidden" name="a" value="impact"><input type="hidden" name="data" value="${esc(JSON.stringify(d))}">
     <button name="step" value="edit" class="sec">← Edit</button><button name="step" value="send">Confirm and send</button></form>`;
 }
-// Back from a stored answer (or the confirm page's hidden copy) to the form's shape.
+// Back from a stored answer (or the confirm page's hidden copy) to the form's shape. Answers from the older form
+// (State Revenue and State Expenditure with FTEs) come back as a State Fiscal Impact answer.
 function fromData(o) {
   const s = (x) => (x == null ? "" : String(x));
-  const st = (x) => ({ yes: s(x && x.yes), amt: Object.fromEntries(COLS.map((c) => [c, s(x && x.amt && x.amt[c])])), lines: s(x && x.lines), secs: s(x && x.secs), why: s(x && x.why) });
-  return { any: { impact: s(o.any && o.any.impact), reg: s(o.any && o.any.reg), burden: s(o.any && o.any.burden), why: s(o.any && o.any.why) }, rev: st(o.rev), exp: st(o.exp),
-    fte: { yes: s(o.fte && o.fte.yes), list: ((o.fte && o.fte.list) || []).slice(0, 20).map((f) => ({ pos: s(f.pos), title: s(f.title).slice(0, 80), loc: s(f.loc) })) }, notes: s(o.notes), by: s(o.by) };
+  const any = { reg: s(o.any && o.any.reg), burden: s(o.any && o.any.burden), why: s(o.any && o.any.why) };
+  if (o.state) {
+    const st = o.state;
+    return { any, state: { yes: s(st.yes), why: s(st.why), secs: s(st.secs),
+      people: (Array.isArray(st.people) ? st.people : []).slice(0, MAXROWS).map((p) => ({ pos: s(p.pos), title: s(p.title).slice(0, 80), mode: p.mode === "hours" ? "hours" : "pct", amt: s(p.amt).slice(0, 12), loc: s(p.loc) })),
+      other: (Array.isArray(st.other) ? st.other : []).slice(0, MAXROWS).map((x) => ({ desc: s(x.desc).slice(0, 200), amt: s(x.amt).slice(0, 16), kind: x.kind === "one-time" ? "one-time" : "ongoing" })) }, notes: s(o.notes), by: s(o.by) };
+  }
+  const exp = o.exp || {}, amt = exp.amt || {};
+  const other = [];
+  if (exp.yes === "yes") { if (+amt.on) other.push({ desc: "Ongoing cost (earlier answer)", amt: s(amt.on), kind: "ongoing" }); for (const c of ["y1", "y2", "y3"]) if (+amt[c]) other.push({ desc: "One-time cost (earlier answer)", amt: s(amt[c]), kind: "one-time" }); }
+  const people = ((o.fte && o.fte.yes === "yes" && o.fte.list) || []).map((f) => ({ pos: s(f.pos), title: s(f.title), mode: "pct", amt: "100", loc: s(f.loc) }));
+  return { any, state: { yes: exp.yes === "yes" || people.length ? "yes" : s(exp.yes), people, other, why: s(exp.why), secs: s(exp.secs) }, notes: s(o.notes), by: s(o.by) };
 }
 function blankFrom(sug, prior) {
   if (prior && prior.form) return fromData(prior.form);
-  const secs = sug.secs.join(", ");
-  return { any: { impact: "yes", reg: sug.burden && sug.burden !== "none" ? "yes" : "", burden: sug.burden || "none", why: sug.burdenWhy || "" },
-    rev: { yes: "", amt: { on: "", y1: "", y2: "", y3: "" }, lines: "", secs, why: sug.revWhy || "" },
-    exp: { yes: "yes", amt: { on: prior && prior.amount && prior.kind !== "one-time" ? String(prior.amount) : "", y1: prior && prior.amount && prior.kind === "one-time" ? String(prior.amount) : "", y2: "", y3: "" }, lines: "", secs, why: (prior && prior.covers) || sug.expWhy || "" },
-    fte: { yes: sug.fte ? "yes" : "", list: [] }, notes: (prior && prior.notes) || "", by: "" };
+  return { any: { reg: sug.burden && sug.burden !== "none" ? "yes" : "", burden: sug.burden || "none", why: sug.burdenWhy || "" },
+    state: { yes: sug.impact === "yes" ? "yes" : "", people: [], other: [], why: (prior && prior.covers) || sug.expWhy || "", secs: sug.secs.join(", ") },
+    notes: (prior && prior.notes) || "", by: "" };
 }
+// What "No impact" covers, in full, wherever it's recorded.
+const NONE_LIST = `<ul class="kinds">${IMPACT_TYPES.map(([, n, d]) => `<li><b>${esc(n)}</b>: ${esc(d)}</li>`).join("")}</ul>`;
 
 export async function onRequest({ request, env, params }) {
   if (!env.DB) return page("Not set up", "<h1>Not set up yet</h1>", 503);
@@ -254,8 +285,7 @@ export async function onRequest({ request, env, params }) {
   const card = await db.prepare("SELECT * FROM hive_cards WHERE id = ?").bind(req.card_id).first();
   const cfg = await unitConfig(env, db, url.origin);
   const divName = (id) => ((cfg.divisions || []).find((d) => d.id === id) || {}).name || id;
-  const yr = +String(card.session).slice(0, 4);
-  YEARS = [yr, yr + 1, yr + 2];
+
   const billBox = `<div class="bill"><b>${esc(shortNum(card.num))}${card.version ? ` (${esc(card.version)})` : ""}</b>: ${esc(card.title)}<div class="muted">Asked of ${esc(divName(req.division))} · <a href="https://le.utah.gov/~${esc(String(card.session).slice(0, 4))}/bills/static/${esc(card.num)}.html" target="_blank" rel="noopener">Read the bill</a> · <a href="${esc(billPdfUrl(card))}" target="_blank" rel="noopener">Bill PDF</a></div></div>`;
   const prior = obj(req.answer);
   const already = req.answered_at ? `<p class="muted">Already answered ${req.status === "no_impact" ? "“no impact”" : req.status === "impact" ? "“probable impact”" : "“wrong section”"} on ${new Date(req.answered_at).toLocaleDateString("en-US", { timeZone: "America/Denver" })}. Sending again replaces that answer.</p>` : "";
@@ -275,27 +305,30 @@ export async function onRequest({ request, env, params }) {
       if (step === "edit") return page("Probable impact", impactForm(ctx, d, []), 200, formScript(rates));
       const errors = check(d);
       if (errors.length) return page("Probable impact", impactForm(ctx, d, errors), 400, formScript(rates));
-      const est = d.fte.yes === "yes" && rates ? { ...fteEstimate(rates, d.fte.list), fy: rates.fy } : null;
-      if (step !== "send") return page("Check your answers", confirmPage(ctx, d, est));
-      // Saved: the full FiNS-shaped answer, plus the totals the dashboard and the Appropriations check use.
-      const ex = (c) => (d.exp.yes === "yes" ? dollars(d.exp.amt[c]) || 0 : 0);
-      const on = ex("on"), one = ex("y1") + ex("y2") + ex("y3");
+      const T = totals(d, rates);
+      if (step !== "send") return page("Check your answers", confirmPage(ctx, d, T));
+      // Saved: the whole answer, plus the totals the dashboard, Finance and the Appropriations check use. "fte" keeps the
+      // older shape ({ yes, list }) so the Bills column, wrap-up and testimony keep working.
+      const fiscal = d.state.yes === "yes";
       const answer = {
-        amount: Math.abs(on) + Math.abs(one), on, one, kind: on && one ? "both" : on ? "ongoing" : "one-time",
-        covers: d.exp.why || d.any.why || "", notes: d.notes, by: d.by,
-        any: d.any, fte: { yes: d.fte.yes === "yes", list: d.fte.yes === "yes" ? d.fte.list : [] }, estimate: est, years: YEARS, form: d,
+        amount: Math.abs(T.on) + Math.abs(T.one), on: T.on, one: T.one, kind: T.on && T.one ? "both" : T.on ? "ongoing" : T.one ? "one-time" : "",
+        covers: (fiscal && d.state.why) || d.any.why || "", notes: d.notes, by: d.by,
+        any: { impact: fiscal ? "yes" : "no", ...d.any }, fiscal,
+        state: fiscal ? { yes: "yes", other: T.other, why: d.state.why, secs: d.state.secs } : { yes: "no" },
+        fte: { yes: T.list.length > 0, list: T.list }, estimate: T.est, form: d,
       };
-      const status = d.any.impact === "yes" ? "impact" : "no_impact";
+      const status = fiscal || d.any.reg === "yes" ? "impact" : "no_impact";
       await db.batch([
-        db.prepare("UPDATE hive_requests SET status = ?, answer = ?, answered_at = ? WHERE id = ?").bind(status, JSON.stringify(answer), t, req.id),
-        logFn(db, req.card_id, `${divName(req.division)}${d.by ? " (" + d.by + ")" : ""}`, `answered ${status}${answer.amount ? " $" + answer.amount : ""}${d.any.reg === "yes" ? " · burden " + BNAME[d.any.burden] : ""}${answer.fte.yes ? " · " + answer.fte.list.length + " FTE" : ""}`),
+        db.prepare("UPDATE hive_requests SET status = ?, answer = ?, answered_at = ?, fin_review = NULL WHERE id = ?").bind(status, JSON.stringify(answer), t, req.id),
+        logFn(db, req.card_id, `${divName(req.division)}${d.by ? " (" + d.by + ")" : ""}`, `answered ${status}${fiscal ? " · state fiscal impact" : ""}${answer.amount ? " $" + answer.amount : ""}${d.any.reg === "yes" ? " · burden " + BNAME[d.any.burden] : ""}${T.list.length ? " · " + T.list.length + " position" + (T.list.length === 1 ? "" : "s") : ""}`),
       ]);
       await settleCard(db, req.card_id);
-      if (answer.fte.yes) { try { await financeEmail(env, db, url.origin, card, divName(req.division), answer); } catch { /* logged in the outbox */ } }
-      return page("Thank you", `<h1 class="ok">Thank you</h1>${billBox}<p>Recorded: <b>${status === "impact" ? "probable impact" : "no impact"}</b>${answer.amount ? `, about ${money(on)} ongoing and ${money(one)} one-time` : ""}${answer.fte.yes ? `, with ${answer.fte.list.length} FTE${answer.fte.list.length === 1 ? "" : "s"} (Finance has been told)` : ""}. The office will follow up if they have questions.</p><p class="muted">You can close this tab.</p>`);
+      if (fiscal) { try { await financeEmail(env, db, url.origin, card, divName(req.division), answer); } catch { /* logged in the outbox */ } }
+      const what = [fiscal ? "a state fiscal impact" : "", d.any.reg === "yes" ? "a change in the regulatory burden" : ""].filter(Boolean).join(" and ");
+      return page("Thank you", `<h1 class="ok">Thank you</h1>${billBox}<p>Recorded: <b>${status === "impact" ? "probable impact" : "no impact"}</b>${what ? ` (${what})` : ""}${answer.amount ? `, about ${money(T.on)} ongoing and ${money(T.one)} one-time` : ""}.${fiscal ? " Finance has been sent your answers to review." : ""} The office will follow up if they have questions.</p><p class="muted">You can close this tab.</p>`);
     }
     let status, answer, msg;
-    if (a === "none") { status = "no_impact"; answer = { by: String(f.get("by") || "").slice(0, 80) }; msg = "Recorded: <b>no fiscal impact</b>. Thank you!"; }
+    if (a === "none") { status = "no_impact"; answer = { by: String(f.get("by") || "").slice(0, 80) }; msg = `Recorded: <b>no impact</b> of any kind for your section:${NONE_LIST}Thank you!`; }
     else if (a === "wrong") {
       const sugg = String(f.get("suggest") || "");
       if (!(cfg.divisions || []).some((d) => d.id === sugg) && sugg !== "unknown") return page("Pick a section", `<h1>Pick who should get it</h1>${billBox}<p>Please go back and choose a section from the list.</p>`, 400);
@@ -314,8 +347,8 @@ export async function onRequest({ request, env, params }) {
   const byField = `<label for="by">Your name (optional)</label><input id="by" name="by" maxlength="80" autocomplete="name">`;
   if (a === "none") {
     // Some email security tools open links automatically; a script-free scanner won't submit this form.
-    return page("No impact", `<h1>No fiscal impact</h1>${billBox}${already}<form method="post" id="f"><input type="hidden" name="a" value="none"><p>Recording your answer…</p><noscript><p>Tap the button to confirm.</p></noscript><button>Confirm: no impact</button></form>
-      <script>setTimeout(()=>document.getElementById('f').submit(),400)</script>`);
+    return page("No impact", `<h1>No impact</h1>${billBox}${already}<p>This records that the bill has none of these for your section:</p>${NONE_LIST}<form method="post" id="f"><input type="hidden" name="a" value="none"><p>Recording your answer…</p><noscript><p>Tap the button to confirm.</p></noscript><button>Confirm: no impact</button></form>
+      <script>setTimeout(()=>document.getElementById('f').submit(),1800)</script>`);
   }
   if (a === "impact") {
     const rates = await getRates(db);

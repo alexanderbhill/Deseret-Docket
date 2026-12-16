@@ -87,11 +87,30 @@ function beePlanFor(day){
     const base={id,committee:m.committee,chamber:m.chamber,slot:m.slot,date:m.date,time:m.time,place:m.place||'',url:m.url||'',items:m.bills.length};
     if(cur){out.push({...cur,...base});byId.delete(id)}
     else{const pm={...base,cover:false,who:[],flags:[],unflags:[]};pm.cover=beeItems(m,pm).some(x=>x.on);out.push(pm)}}
-  for(const m of byId.values())if(m.cover&&m.who.length)out.push({...m,gone:true}); // kept so an assignment that was sent isn't lost
+  for(const m of byId.values()){if(m.manual)out.push(m); // added by the lead intern (Today's meetings)
+    else if(m.cover&&m.who.length)out.push({...m,gone:true})} // kept so an assignment that was sent isn't lost
   p.mtgs=out;p.session=p.session||UI.session;
   return p;
 }
 const beeMtg=id=>BEEPLAN.mtgs.find(m=>m.id===id);
+// ---------- Today's meetings: the le.utah.gov calendar fills the day in by itself; the lead intern adds anything it's
+// missing (a meeting not posted yet, a task force, a briefing) and sets how many there are. Added meetings save with the
+// plan, show up in the morning or afternoon list by their time, and can be assigned like any other.
+const beeMin=t=>{const m=String(t||'').match(/(\d{1,2})(?::(\d{2}))?\s*([ap])?/i);if(!m)return 9999;let h=+m[1]%12;if(m[3]&&/p/i.test(m[3]))h+=12;else if(!m[3]&&h<7)h+=12;return h*60+(+m[2]||0)};
+const beeHM=t=>{const n=beeMin(t);return n===9999?'':String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
+const beeFmtHM=v=>{if(!/^\d{2}:\d{2}$/.test(v||''))return '';let [h,m]=v.split(':').map(Number);const ap=h>=12?'p.m.':'a.m.';h=h%12||12;return `${h}:${String(m).padStart(2,'0')} ${ap}`};
+function beeManCard(day,mtgs){
+  const man=BEEPLAN.mtgs.filter(m=>m.manual);const named=man.filter(m=>m.committee).length;
+  const row=m=>`<div class="bee-man"><div class="field"><label class="tiny" for="bm-n-${esc(m.id)}">Meeting or committee</label><input id="bm-n-${esc(m.id)}" data-beeman="${esc(m.id)}|committee" value="${esc(m.committee)}" maxlength="120" placeholder="e.g. Senate Judiciary"></div>
+    <div class="field"><label class="tiny" for="bm-t-${esc(m.id)}">Time</label><input type="time" id="bm-t-${esc(m.id)}" data-beeman="${esc(m.id)}|time" value="${esc(beeHM(m.time))}" step="300"></div>
+    <div class="field"><label class="tiny" for="bm-c-${esc(m.id)}">Chamber</label><select id="bm-c-${esc(m.id)}" data-beeman="${esc(m.id)}|chamber">${['H','S','J'].map(c=>`<option value="${c}" ${m.chamber===c?'selected':''}>${BEE_CH[c]}</option>`).join('')}</select></div>
+    <div class="field"><label class="tiny" for="bm-p-${esc(m.id)}">Room</label><input id="bm-p-${esc(m.id)}" data-beeman="${esc(m.id)}|place" value="${esc(m.place)}" maxlength="120" placeholder="e.g. 210 Senate Bldg"></div>
+    <div class="field"><label class="tiny" for="bm-u-${esc(m.id)}">Agenda link <span class="muted">(optional)</span></label><input id="bm-u-${esc(m.id)}" data-beeman="${esc(m.id)}|url" value="${esc(m.url)}" placeholder="https://…"></div>
+    <button type="button" class="btn sm" data-beemanrm="${esc(m.id)}" aria-label="Remove this meeting">Remove</button></div>`;
+  return `<div class="card"><h2>📋 Today’s meetings</h2><p class="desc">${mtgs.length?`<b>${plural(mtgs.length,'committee meeting')}</b> came in from le.utah.gov for this day.`:'le.utah.gov doesn’t list any committee meetings for this day yet.'} ${named?`You added <b>${named}</b>, so the day has <b>${plural(mtgs.length+named,'meeting')}</b>.`:'Add any that are missing here.'} Added meetings go in the morning or afternoon list by their time.</p>
+   ${man.length?man.map(row).join(''):''}
+   <div class="filters" style="align-items:end"><div class="field"><label for="beeManN">How many to add</label><input type="number" id="beeManN" min="1" max="20" value="${man.length||mtgs.length?1:Math.max(1,Math.min(8,beeInterns().length||3))}" style="width:90px"></div><button type="button" class="btn primary" id="beeManAdd">+ Add ${man.length||mtgs.length?'meetings':'the day’s meetings'}</button></div></div>`;
+}
 const beeSrc=id=>beeMeetings(BEEDAY).find(m=>String(m.id||ymd(m.d)+m.committee)===id);
 function beeFx(pm){const m=beeSrc(pm.id);if(!m)return pm.fx||[];return beeItems(m,pm).filter(x=>x.on).map(x=>({key:x.b.key,num:x.b.num,title:x.b.title,why:x.why.join('; '),sponsor:(x.b.sponsor||'').replace(/^(Rep|Sen)\.\s*/,'')}))}
 function beeForSave(){const p=JSON.parse(JSON.stringify(BEEPLAN));p.mtgs=p.mtgs.map(m=>({...m,fx:beeFx(m)}));return p}
@@ -206,7 +225,7 @@ function beePlanPage(day){
     <span style="flex:1"></span><button class="btn" id="beeSave">Save</button><button class="btn primary" id="beeSend">${ic('mail')}${sentN?'Send again':'Send assignments'}</button></div>
    ${ints.length?`<div class="bee-ints"><span class="flabel">Interns in today</span>${ints.map(i=>`<label class="chip ${P.off.includes(i.username)?'':'on'}"><input type="checkbox" data-beein="${esc(i.username)}" ${P.off.includes(i.username)?'':'checked'}> ${esc(i.name)}${i.lead?' <span class="tiny">(lead)</span>':''}${i.email?'':' <span class="tiny" title="No email on this account, so the assignment email can’t go out">⚠ no email</span>'}${i.phone?'':' <span class="tiny" title="No phone number on this account. Add one on Waggle → Phone list (admins) or Your account → Your profile.">⚠ no phone</span>'}</label>`).join('')}</div>`
      :`<p class="small rev-banner">${ic('user')} No interns are registered yet. Accounts with the section <b>Executive → Intern</b> show up here.</p>`}</div>`;
-  const slot=s=>{const list=P.mtgs.filter(m=>m.slot===s);
+  const slot=s=>{const list=P.mtgs.filter(m=>m.slot===s&&(!m.manual||m.committee)).sort((a,c)=>beeMin(a.time)-beeMin(c.time));
     return `<div class="card"><h2>${s==='am'?'☀️ Morning committees':'🌇 Afternoon committees'}</h2>${list.length?`<p class="desc">Check <b>Send an intern</b> on the meetings worth covering (meetings with a ⚑ start out checked). Click a ⚑ to add or remove a flag.</p>${list.map(m=>beeMtgCard(m,avail)).join('')}`:'<p class="empty">No committee meetings.</p>'}</div>`};
   const fl=P.floor;
   const floor=`<div class="card"><h2>🏛️ Floor time</h2><div class="bee-floorbar"><label class="check"><input type="checkbox" id="beeFloorOn" ${fl.on?'checked':''}><span>Send interns to floor time</span></label>
@@ -214,7 +233,7 @@ function beePlanPage(day){
     <div class="field"><label for="beeFloorW">When</label><select id="beeFloorW">${[['before','Before the committees'],['between','Between morning and afternoon'],['after','After the committees']].map(([v,l])=>`<option value="${v}" ${fl.when===v?'selected':''}>${l}</option>`).join('')}</select></div></div>
     ${fl.on?`<div class="bee-floor">${avail.map(i=>`<div class="bee-frow"><span>${esc(i.name)}</span><span class="seg">${['H','S',''].map(c=>`<label><input type="radio" name="bf-${esc(i.username)}" data-beefl="${esc(i.username)}" value="${c}" ${(fl.who[i.username]||'')===c?'checked':''}>${c?BEE_CH[c]:'None'}</label>`).join('')}</span></div>`).join('')||'<p class="small muted">No interns in today.</p>'}</div>`:''}</div>`;
   const note=`<div class="card"><h2>Note to the interns</h2><textarea id="beeNote" placeholder="Optional: shows at the top of everyone’s email (dress code, a hearing to watch closely, where to meet…)">${esc(P.note)}</textarea></div>`;
-  return picker+beeDayTypeCard(day,mtgs)+beeDayOnHill(day)+beeTopDogCard(ints)+beeWhoTable(avail,sent)+slot('am')+floor+beeLunchCard(avail)+slot('pm')+beeEventsCard(avail)+note+beeSwapsLead(day)+beeFairness(ints,avail);
+  return picker+beeManCard(day,mtgs)+beeDayTypeCard(day,mtgs)+beeDayOnHill(day)+beeTopDogCard(ints)+beeWhoTable(avail,sent)+slot('am')+floor+beeLunchCard(avail)+slot('pm')+beeEventsCard(avail)+note+beeSwapsLead(day)+beeFairness(ints,avail);
 }
 // Day on the Hill: that day's events in the Rotunda (from site/config.json → sessions → dayOnTheHill, updated each
 // year). Events listed in several rooms count when one is the Rotunda; weekly events are left out. Hidden on days with none.
@@ -522,6 +541,16 @@ function beeBind(){
     try{await api('waggle/request',{day,mtgs,note:($('beeReqNote')||{}).value||''});delete BEEREQ[day];toast(mtgs.length?'Request sent to the lead intern':'Request withdrawn');route(true)}catch(err){toast(err.message)}});
   app.querySelectorAll('[data-beeswap]').forEach(b=>b.onclick=()=>{const v=b.dataset.beeswap;const i=v.indexOf('|'),j=v.lastIndexOf('|');beeSwapDlg(v.slice(0,i),JSON.parse(v.slice(i+1,j)),v.slice(j+1))});
   on('beeNote','onchange',e=>{BEEPLAN.note=e.target.value;beeDirty()});
+  on('beeManAdd','onclick',()=>{const n=Math.max(1,Math.min(20,parseInt(($('beeManN')||{}).value,10)||1));
+    for(let i=0;i<n;i++)BEEPLAN.mtgs.push({id:'man-'+Date.now().toString(36)+i,manual:true,committee:'',chamber:'J',slot:'am',date:BEEDAY,time:'',place:'',url:'',items:0,cover:false,who:[],flags:[],unflags:[]});
+    route(true);const f=app.querySelector('[data-beeman$="|committee"][value=""]');if(f)f.focus()});
+  app.querySelectorAll('[data-beeman]').forEach(x=>x.onchange=()=>{const [id,k]=x.dataset.beeman.split('|');const m=beeMtg(id);if(!m)return;const was=m.committee;
+    if(k==='time'){m.time=beeFmtHM(x.value);m.slot=beeMin(m.time)<12*60?'am':'pm'}
+    else if(k==='url'){const v=x.value.trim();if(v&&!/^https:\/\//.test(v)){toast('Agenda links start with https://');return}m.url=v}
+    else m[k]=x.value.trim();
+    if(k==='committee'){if(m.committee&&!was)m.cover=true;if(m.chamber==='J'){const c=beeChamber(m.committee);if(c!=='J')m.chamber=c}}
+    beeDirty();route(true)});
+  app.querySelectorAll('[data-beemanrm]').forEach(b=>b.onclick=()=>{const m=beeMtg(b.dataset.beemanrm);if(!m)return;if(m.who.length&&!confirm(`Remove ${m.committee||'this meeting'}? ${m.who.length===1?'Its intern':'Its interns'} will lose the assignment.`))return;BEEPLAN.mtgs=BEEPLAN.mtgs.filter(x=>x!==m);beeDirty();route(true)});
   // report editor
   if(BEEREPORT&&BEEREPORT.data){const d=BEEREPORT.data;
     app.querySelectorAll('[data-beeok]').forEach(x=>x.onchange=()=>{if(x.dataset.beeok==='ov')d.overviewOk=x.checked;else d.items[+x.dataset.beeok].ok=x.checked;x.closest('.bee-sec')&&x.closest('.bee-sec').classList.toggle('ok',x.checked);

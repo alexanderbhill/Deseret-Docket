@@ -59,7 +59,7 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 - `functions/_middleware.js` – sign-in; lets guests through and tells the API who is signed in
 - `functions/api/[[route]].js` – office information, accounts, the watch list and email sign-ups,
   stored in the Cloudflare D1 database bound to the Pages project as `DB`
-- `functions/respond/` – the no-sign-in pages division staff open from Hive emails (the FiNS-style impact form, FTEs, confirm page)
+- `functions/respond/` – the no-sign-in pages division staff open from Hive emails (the impact form: regulatory impact, state fiscal impact with personnel and other expenses, confirm page)
 - `docs/IT-HANDOFF.md` (and `.docx`) – everything IT needs to set up
 - `functions/review/` – the no-sign-in pages divisions open from Draft review emails
 - `lib/` – shared sign-in code, Microsoft Graph for Outlook email (`graph.js`), the FiNS email intake (`fins.js`), the activity log (`activity.js`), the landing page, Hive email logic, Outreach storage and follow-up reminders (`outreach.js`), Draft review emails and reminders (`review.js`) and the honeybee logo
@@ -112,29 +112,45 @@ on the Admin page.
 ## Hive in short
 
 1. An admin turns on **Can open the Hive** for the point of contact (Admin → Edit).
-2. Under Hive → **Settings**, add who gets requests for each division (or let it fall back to
-   approved accounts in that section) and set the Appropriations threshold (default $20,000).
+2. Under Hive → **Settings**, add who gets requests for each division (Send and CC; directors go on CC), or let it fall
+   back to approved accounts in that section, and set the Appropriations threshold (default $20,000).
+   **Code-to-division routing** (settings key `hive_coderoutes`) is the main way the Inbox suggests a division: upload a
+   spreadsheet (every sheet is read; the Code reference column is found by its values, plus Description, a Division /
+   Section / Routes to column and any email columns, "CC" in a heading meaning copied) or add rows by hand. A bill
+   matches a row when a Code section it changes is that title-chapter or falls under it (`63G-2-201` under `63G-2`).
+   A division name the site doesn't know, with emails, becomes a custom division; emails beside a known division are added
+   to its contacts. Bills with no matching row fall back to the AI or keyword suggestion. `POST /api/hive/coderoutes`.
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press
    Enter. Everything queued in one sitting goes out as one email per division when the POC leaves the
    dashboard, signs out, presses **Send now**, or after 10 idle minutes.
-4. Divisions answer from the email: **No impact**, **Probable impact** (amount + what it covers) or
-   **Wrong section** (who should get it). Unanswered requests get a reminder after 24 hours; the bell
-   sends one right away.
-   The **Probable impact** page asks the same questions as FiNS (Any Impact; regulatory burden with a Burden
-   Estimate and an Impact Explanation of up to 8,000 characters; State Revenue and State Expenditure for the Attorney
-   General, which must match before it can be sent), plus the office's FTE questions (position, and where the employee
-   will work), with answers suggested from the bill. A confirm page comes before anything is saved. FTEs email
-   **Finance** (the Finance section) and show an estimate from Finance's FY rates (Hive → Settings → Finance's FTE rates).
+4. Divisions answer from the email: **No impact** (none of: state fiscal impact, regulatory burden on business, new
+   duties or caseload), **Probable impact** or **Wrong section** (who should get it). Only the people on the To or CC line
+   get the links. Each card's automatic assessment covers each of those kinds of impact separately (`kinds` on the card's
+   `ai`), with the specific provision, fiscal note line or Code section behind it.
+   The **Probable impact** form has two parts. **Regulatory impact**: FiNS's regulatory burden question, Burden Estimate
+   and Impact Explanation (up to 8,000 characters). **State fiscal impact**: yes or no. Yes opens **Personnel** (each new
+   position, its time as a percent of an FTE or as hours in a fiscal year, 2,080 hours = 1 FTE, and an optional work
+   location; as many as needed), **Other expenses** (description, amount, ongoing or one-time), Code sections and an
+   explanation, with a running total that prices positions from Finance's FY rates scaled by each position's share.
+   Suggested answers come from the bill. A confirm page comes before anything is saved. A yes on State Fiscal Impact
+   emails everyone whose account is in the **Finance** section (plus anyone under Who gets requests → Finance) and puts
+   the answer on Hive → **Finance review**, where Finance marks it reviewed (`fin_review` on `hive_requests`,
+   `POST /api/hive/finreview`). A regulatory impact alone doesn't go to Finance. Finance accounts get the Finance review
+   panel automatically; an admin can give it to anyone else under Admin → Edit.
    Each division's first email attaches the bill PDF and links to the bill on le.utah.gov.
-5. Unanswered requests get a reminder every 24 hours, up to 7. **Remind** on a card sends one now and asks whether it
-   replaces the next automatic one or goes in addition. Each division's **director** (Settings → Who gets requests) is
-   copied on every email about that division.
+5. Unanswered requests get a reminder every 24 hours, up to 7, to the same To and CC people. **Remind** on a card sends one
+   now and asks whether it replaces the next automatic one or goes in addition. (Older contacts had a separate division
+   director list; it's still copied, and shows as CC once the contacts are saved again.)
 6. **Who opens it:** admins, accounts with "Can open the Hive", and every Executive section except Intern and Lead
    Intern (automatic, in `lib/auth.js`). Interns see only the parts of the Hive turned on for them under **Admin → Edit**,
    and can't change anything.
 7. **Bills page:** the **Office fiscal note** column shows ✗ (not answered), ✓ (answered) or ○ (no request needed);
    hover or tap it for the whole story. `GET /api/hive/summary`.
 8. Until Outlook (`MAIL_MAILBOX` + `MS_*`) or Resend is set up, emails are saved to the **Outbox** instead of sent.
+
+**Answered** opens on the bills a division said would affect the state's finances (also: not in FiNS yet, no fiscal
+impact, all), so whoever enters answers in FiNS can check **Entered in FiNS** from that list. Everyone who can see
+Answered can switch the filter.
 
 Hive's Inbox and status lists have a **Sort** menu (oldest first by default) and the Inbox has **From Legislature** (only
 cards from the le.utah.gov data update). **Who gets requests** has one **Executive** entry: a request for any Executive section
@@ -149,6 +165,13 @@ Hive → Settings → **FiNS email intake** (admins). When the office's FiNS not
 email, and each "Input for Fiscal Note" email (body: "… has been assigned for a Fiscal Note"), becomes a Hive card right away
 (marked **From FiNS email**), before the next Legislature data update. Both kinds for the same bill make one card with both
 emails in `meta.emails`; the intake log shows which kind each was (`fins_mail.kind`). Every other email is logged and skipped. Turn it on, check now, or paste an email to test on the Admin tab.
+
+## Email updates
+
+Signed-in people turn on email updates under Updates → **Get updates by email**. They go to the email on the person's
+account (already checked when the account was approved), so there's no confirmation email; settings can be changed or
+turned off any time (`GET/POST /api/mysub`, stored in `email_subs` with `confirmed = 1`). The older sign-up by email
+address with a confirmation link (`/api/subscribe`) still works for links already sent.
 
 ## Session data
 
@@ -213,6 +236,10 @@ The lead intern's desk, and each intern's assignments and reports. Server code i
   and as a pop-up the first time they sign in (the `guideSeen` pref). Names come from accounts by section; `site/staff.js` makes the hover cards (phone and
   email from Your account → Your profile, photo and bio from the org chart) and holds the office contacts who may not have accounts.
 - **See how Waggle works** (top of the tab) walks through the whole day as a demo, built from a real agenda; nothing is saved or sent.
+- **Today's meetings:** the day's committee meetings come in from le.utah.gov by themselves; the card at the top of
+  Plan a day says how many and lets the lead intern add any that are missing (how many to add, then name, time, chamber,
+  room and agenda link for each). Added meetings (`manual` in the plan) save with the plan, sort into the morning or
+  afternoon list by time, and are assigned and reported on like any other.
 - **Day plan:** the fixed parts (morning committees, floor time, afternoon committees) stay; **Settings → Day plan events**
   holds the extra events each new plan starts with (Lunch, specialty meetings such as SWAP and ULELC, anything else), each
   renamed, retimed, assigned or dropped per day. A **suggested kind of day** comes from that day's committee calendar (floor
