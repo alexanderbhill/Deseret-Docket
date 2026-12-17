@@ -8,7 +8,7 @@
 //                               an explanation, and emails Finance for review. Suggested answers come from the bill.
 //                               Then a confirm page; nothing is saved until they press "Confirm and send".
 //   /respond/<token>?a=wrong    form: which division should get it instead
-import { ensureHive, unitConfig, logFn, settleCard, fteWords, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, FTE_HOURS, IMPACT_TYPES, billPdfUrl } from "../../lib/hive.js";
+import { ensureHive, unitConfig, logFn, answerStmts, settleCard, fteWords, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, FTE_HOURS, IMPACT_TYPES, billPdfUrl } from "../../lib/hive.js";
 import { BEE, BEE_CSS } from "../../lib/logo.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -316,7 +316,7 @@ export async function onRequest({ request, env, params }) {
       };
       const status = fiscal || d.any.reg === "yes" ? "impact" : "no_impact";
       await db.batch([
-        db.prepare("UPDATE hive_requests SET status = ?, answer = ?, answered_at = ?, fin_review = NULL WHERE id = ?").bind(status, JSON.stringify(answer), t, req.id),
+        ...answerStmts(db, req, card, status, answer, t),
         logFn(db, req.card_id, `${divName(req.division)}${d.by ? " (" + d.by + ")" : ""}`, `answered ${status}${fiscal ? " · state fiscal impact" : ""}${answer.amount ? " $" + answer.amount : ""}${d.any.reg === "yes" ? " · burden " + BNAME[d.any.burden] : ""}${T.list.length ? " · " + T.list.length + " position" + (T.list.length === 1 ? "" : "s") : ""}`),
       ]);
       await settleCard(db, req.card_id);
@@ -333,7 +333,7 @@ export async function onRequest({ request, env, params }) {
       msg = `Thanks. We’ve told the office this should go to <b>${esc(sugg === "unknown" ? "another section" : divName(sugg))}</b>. They’ll send it on.`;
     } else return page("Unknown answer", "<h1>Something went wrong</h1>", 400);
     await db.batch([
-      db.prepare("UPDATE hive_requests SET status = ?, answer = ?, answered_at = ? WHERE id = ?").bind(status, JSON.stringify(answer), t, req.id),
+      ...answerStmts(db, req, card, status, answer, t),
       logFn(db, req.card_id, `${divName(req.division)}${answer.by ? " (" + answer.by + ")" : ""}`, `answered ${status}${answer.suggest ? " → " + answer.suggest : ""}`),
     ]);
     await settleCard(db, req.card_id);
