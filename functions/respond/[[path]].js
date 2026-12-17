@@ -1,6 +1,7 @@
 // Pages division staff open from a Hive email. No sign-in: the link's token identifies the
 // request, and it only works for that request.
-//   /respond/<token>?a=none     records "no impact" (confirms with one tap if the browser blocks scripts)
+//   /respond/<token>?a=none     shows what "no impact" means; a person presses "Confirm: no impact" to record it
+// Opening any of these pages (GET) never records anything: only a POST from a button press does.
 //   /respond/<token>?a=impact   the impact form: Regulatory impact (FiNS's regulatory burden question, with a Burden
 //                               Estimate and explanation) and State Fiscal Impact. A yes on State Fiscal Impact opens
 //                               Personnel (each new position, as hours a year or a share of an FTE), Other expenses and
@@ -342,9 +343,9 @@ export async function onRequest({ request, env, params }) {
   const a = url.searchParams.get("a");
   const byField = `<label for="by">Your name (optional)</label><input id="by" name="by" maxlength="80" autocomplete="name">`;
   if (a === "none") {
-    // Some email security tools open links automatically; a script-free scanner won't submit this form.
-    return page("No impact", `<h1>No impact</h1>${billBox}${already}<p>This records that the bill has none of these for your section:</p>${NONE_LIST}<form method="post" id="f"><input type="hidden" name="a" value="none"><p>Recording your answer…</p><noscript><p>Tap the button to confirm.</p></noscript><button>Confirm: no impact</button></form>
-      <script>setTimeout(()=>document.getElementById('f').submit(),1800)</script>`);
+    // Email security tools (Safe Links and the like) open links and can run scripts, so this page never answers by
+    // itself: nothing is recorded until a person presses the button, which sends a POST.
+    return page("No impact", `<h1>No impact</h1>${billBox}${already}<p>Pressing the button below records that the bill has none of these for your section:</p>${NONE_LIST}<form method="post"><input type="hidden" name="a" value="none">${byField}<button>Confirm: no impact</button></form>`);
   }
   if (a === "impact") {
     const sug = await suggestions(env, url.origin, card);
