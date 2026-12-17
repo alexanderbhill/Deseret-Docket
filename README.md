@@ -151,9 +151,6 @@ on the Admin page.
 
 In the Inbox, **⚑ Leave out** (key `L`) takes a bill out of the fiscal note process: the card is flagged (status
 `excluded`), nobody is emailed, and it's listed under **⚑ Left out** (⚑ in the Bills page column) until **Put back**.
-**Reset** (on Waiting, Needs attention, Answered and Left out rows, and on a new substitute's card) deletes every version's
-card, requests, answers and history for that bill and puts it back in the Inbox; the reset itself is logged under
-`_reset` (`POST /api/hive/reset`).
 
 **Answered** opens on the bills a division said would affect the state's finances (also: not in FiNS yet, no fiscal
 impact, all), so whoever enters answers in FiNS can check **Entered in FiNS** from that list. Everyone who can see

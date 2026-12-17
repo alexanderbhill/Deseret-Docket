@@ -51,11 +51,10 @@ test("4a: Finance can check Entered in FiNS; who and when are recorded and logge
 });
 
 test("4a: Finance can't route, remind, reset, change settings or see contacts and the outbox", async () => {
-  for (const [path, body, method] of [["hive/route", { id: "2027GS/HB0399/Introduced", divisions: ["cv-tax"] }], ["hive/remind", { id: CARD }], ["hive/reset", { session: S, num: "HB0301" }],
+  for (const [path, body, method] of [["hive/route", { id: "2027GS/HB0399/Introduced", divisions: ["cv-tax"] }], ["hive/remind", { id: CARD }],
     ["hive/contacts", { contacts: {} }], ["hive/coderoutes", { action: "delete", c: "1-1" }], ["hive/outbox", undefined, "GET"], ["hive/flush", {}], ["email", undefined, "GET"]]) {
     const r = await callApi(api, env, users.finance, path, body, method);
-    assert.ok([403, 404].includes(r.status), `${path} is refused (got ${r.status})`);
-    if (path !== "hive/reset") assert.equal(r.status, 403, path);
+    assert.equal(r.status, 403, `${path} is refused`);
   }
 });
 
@@ -141,4 +140,10 @@ test("4c: full Hive access still gets everything (without tokens)", async () => 
   assert.deepEqual(tax.emails, ["div@agutah.gov", "dir@agutah.gov"]);
   assert.equal(tax.token, undefined);
   assert.equal(tax.answer.notes, "Call us");
+});
+
+test("the Hive's Reset is gone: nobody can delete a bill's requests, answers and history", async () => {
+  for (const u of [users.admin, users.hive]) assert.equal((await callApi(api, env, u, "hive/reset", { session: S, num: "HB0301" })).status, 404);
+  const n = await db.prepare("SELECT COUNT(*) n FROM hive_requests WHERE card_id = ?").bind(CARD).first();
+  assert.equal(n.n, 3);
 });

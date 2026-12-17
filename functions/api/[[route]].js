@@ -1008,7 +1008,7 @@ export async function onRequest(context) {
         return json(await fnSummary(env, db, url.origin, String(url.searchParams.get("session") || ""), level === "none" ? "limited" : level));
       }
       if (level === "none") return bad("Your account can't open the Hive. Ask an admin.", 403);
-      // Without full access: look at what's turned on, never route, remind, reset or change settings. Finance can also
+      // Without full access: look at what's turned on, never route, remind or change settings. Finance can also
       // mark answers reviewed and entered in FiNS, and download the answered fiscal notes.
       const limited = level !== "full";
       const ask = `${method} ${route}`;
@@ -1095,19 +1095,6 @@ export async function onRequest(context) {
           db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id),
           logFn(db, id, user.name, st === "excluded" ? "left out of the fiscal note process" : "no fiscal note request needed"), touch()]);
         return json({ ok: true });
-      }
-      // Start a bill's fiscal note process over: every version's card, request, answer and history is deleted, and the
-      // bill goes back to the Inbox. The reset itself is kept in the audit log under "_reset".
-      if (route === "hive/reset" && method === "POST") {
-        const session = String(body.session || ""), num = String(body.num || "");
-        if (!/^\d{4}[A-Z0-9]{2,4}$/.test(session) || !/^[A-Z]{2,4}\d{4}$/.test(num)) return bad("Bad bill");
-        const ids = ((await db.prepare("SELECT id FROM hive_cards WHERE session = ? AND num = ?").bind(session, num).all()).results || []).map((r) => r.id);
-        if (!ids.length) return json({ ok: true, cards: 0 });
-        const stmts = [];
-        for (const id of ids) stmts.push(db.prepare("DELETE FROM hive_requests WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_log WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ?").bind(id));
-        stmts.push(logFn(db, "_reset", user.name, `reset the fiscal note process for ${session} ${num} (${ids.length} version${ids.length === 1 ? "" : "s"} deleted)`));
-        await db.batch(stmts);
-        return json({ ok: true, cards: ids.length });
       }
       if (route === "hive/flush" && method === "POST") return json(await flushQueue(env, db, url.origin, user.name));
       if (route === "hive/reroute" && method === "POST") {
@@ -1215,7 +1202,7 @@ export async function onRequest(context) {
       }
       if (route === "hive/log" && method === "GET") {
         const id = url.searchParams.get("id") || "";
-        if (limited && !ID_RE.test(id)) return bad("Bad card"); // the settings, export and reset logs: full access only
+        if (limited && !ID_RE.test(id)) return bad("Bad card"); // the settings and export logs: full access only
         const rows = (await db.prepare("SELECT at, by, what FROM hive_log WHERE card_id = ? ORDER BY id DESC LIMIT 100").bind(id).all()).results || [];
         return json({ log: rows.map((r) => hiveLogRow(r, level)) });
       }
