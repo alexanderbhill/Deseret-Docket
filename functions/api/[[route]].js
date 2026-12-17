@@ -1021,7 +1021,7 @@ export async function onRequest(context) {
       const ID_RE = /^\d{4}[A-Z0-9]{2,4}\/[A-Z]{2,4}\d{4}\/[A-Za-z0-9 .\-]{1,40}$/;
       const cleanAi = (a) => {
         a = a && typeof a === "object" ? a : {};
-        return { divs: (Array.isArray(a.divs) ? a.divs : []).filter((d) => DIV_RE.test(d)).slice(0, 6), need: ["likely", "unlikely", "unsure"].includes(a.need) ? a.need : "unsure",
+        return { divs: (Array.isArray(a.divs) ? a.divs : []).filter((d) => DIV_RE.test(d)).slice(0, 30), need: ["likely", "unlikely", "unsure"].includes(a.need) ? a.need : "unsure",
           why: String(a.why || "").slice(0, 600), sum: String(a.sum || "").slice(0, 1200), conf: Math.max(0, Math.min(100, Math.round(+a.conf || 0))), src: a.src === "ai" ? "ai" : "auto",
           fins: cleanFinsSug(a.fins),
           // One assessment per kind of impact the form asks about, and whether the divisions came from the Code routing table.
@@ -1059,7 +1059,7 @@ export async function onRequest(context) {
       if (route === "hive/route" && method === "POST") {
         const id = String(body.id || "");
         if (!ID_RE.test(id)) return bad("Bad card");
-        const divs = [...new Set((Array.isArray(body.divisions) ? body.divisions : []).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 8);
+        const divs = [...new Set((Array.isArray(body.divisions) ? body.divisions : []).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 30);
         if (!divs.length) return bad("Pick at least one division.");
         const ai = cleanAi(body.ai);
         const kept = ai.divs.length && ai.divs.length === divs.length && ai.divs.every((d) => divs.includes(d)) ? 1 : 0;
@@ -1174,7 +1174,7 @@ export async function onRequest(context) {
         // A title and chapter (67-5) or section (13-2-6), or a whole title (63G) from the fiscal note rules.
         const CODE = /^(?:[A-Za-z0-9.]{1,8}(?:-[A-Za-z0-9.]{1,10}){1,2}|\d{1,3}[A-Za-z]{0,2})$/;
         const clean = (r) => { r = r && typeof r === "object" ? r : {}; const c = String(r.c || "").replace(/\s+/g, ""); if (!CODE.test(c)) return null;
-          return { c, d: String(r.d || "").replace(/\s+/g, " ").trim().slice(0, 200), divs: [...new Set((Array.isArray(r.divs) ? r.divs : []).map(String).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 6), src: r.src === "hand" ? "hand" : "sheet" }; };
+          return { c, d: String(r.d || "").replace(/\s+/g, " ").trim().slice(0, 200), divs: [...new Set((Array.isArray(r.divs) ? r.divs : []).map(String).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 12), src: r.src === "hand" ? "hand" : "sheet" }; };
         const cur = await codeRoutes(db);
         const map = new Map(cur.rows.map((r) => [r.c.toLowerCase(), r]));
         let file = cur.file || "";

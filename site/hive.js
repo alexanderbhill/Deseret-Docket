@@ -126,13 +126,16 @@ function codeChapters(secs){
 // A bill matches a row when one of the Code sections it changes is that title-chapter (or section) or falls under it.
 const codeRows=()=>((FH&&FH.codeRoutes&&FH.codeRoutes.rows)||[]);
 const secUnder=(s,c)=>{s=String(s).toLowerCase();c=String(c).toLowerCase();return s===c||s.startsWith(c+'-')};
-function codeRowFor(sec){let best=null;for(const r of codeRows())if(secUnder(sec,r.c)&&(!best||r.c.length>best.c.length))best=r;return best}
+// The most specific row over a section. For routing (routed=true) only rows that have a division count, so a chapter row
+// nobody has picked a division for yet doesn't hide the title row above it.
+function codeRowFor(sec,routed){let best=null;for(const r of codeRows())if(secUnder(sec,r.c)&&(!routed||(r.divs||[]).length)&&(!best||r.c.length>best.c.length))best=r;return best}
 function codeRoute(b){
   const rows=codeRows();if(!rows.length||!(b.secs||[]).length)return {divs:[],codes:[]};
   const hit=new Map();
-  for(const s of b.secs){const r=codeRowFor(s);if(r&&(r.divs||[]).length)hit.set(r.c,{...r,n:(hit.get(r.c)||{n:0}).n+1})}
+  for(const s of b.secs){const r=codeRowFor(s,true);if(r)hit.set(r.c,{...r,n:(hit.get(r.c)||{n:0}).n+1})}
   const codes=[...hit.values()].sort((x,y)=>y.n-x.n);
-  const divs=[...new Set(codes.flatMap(r=>r.divs))].filter(d=>fhDivs().some(x=>x.id===d)).slice(0,4);
+  // Every division any of the bill's Code sections routes to (no cap: a big bill can touch many divisions).
+  const divs=[...new Set(codes.flatMap(r=>r.divs))].filter(d=>fhDivs().some(x=>x.id===d));
   return {divs,codes};
 }
 // The bill version's own PDF on le.utah.gov (attached to the division's first email).
@@ -428,10 +431,12 @@ function fhUnitMatch(base){const n=fhUnitNorm(base);if(!n)return null;
 function fhCodeParse(sheets,file){
   const main=sheets.find(sh=>sh.rows.length);if(!main)return {err:'That file is empty.'};
   // Reference sheets: names for the email addresses, and the fiscal note rules.
-  const names={};let rules=null;
+  const names={},dirDiv={};let rules=null;
   for(const sh of sheets){if(sh===main)continue;const hi=fhHeaderRow(sh.rows);if(hi<0)continue;const h=sh.rows[hi].map(x=>x.toLowerCase());
     const ec=h.findIndex(x=>/e-?mail/.test(x)),nc=h.findIndex(x=>/^name$/.test(x));
+    const xc=h.findIndex(x=>/^division/.test(x)&&!/bill routing/.test(x));
     if(ec>=0&&nc>=0)for(const r of sh.rows.slice(hi+1))if(/@/.test(r[ec]||'')&&r[nc])names[r[ec].trim().toLowerCase()]=r[nc].trim();
+    if(ec>=0&&xc>=0)for(const r of sh.rows.slice(hi+1))if(/@/.test(r[ec]||'')&&r[xc])dirDiv[r[ec].trim().toLowerCase()]=r[xc].trim();
     const tc=h.findIndex(x=>/rule type/.test(x)),cc=h.findIndex(x=>/^code/.test(x)),dc=h.findIndex(x=>/^division/.test(x)),sc=h.findIndex(x=>/^status$/.test(x)),wc=h.findIndex(x=>/what it covers|description/.test(x));
     if(tc>=0&&cc>=0&&dc>=0)rules={name:sh.name,rows:sh.rows.slice(hi+1).map(r=>({type:r[tc]||'',code:r[cc]||'',div:r[dc]||'',ok:sc<0||/^ok$/i.test(r[sc]||''),what:wc>=0?r[wc]||'':''}))};
   }
@@ -465,8 +470,28 @@ function fhCodeParse(sheets,file){
   const own={};const key=u=>fhUnitNorm(u.base);
   const add=(k,send,cc)=>{const o=own[k]=own[k]||{send:[],cc:[]};for(const [l,t] of [[send,o.send],[cc,o.cc]])for(const x of l)if(![...o.send,...o.cc].some(y=>y.e.toLowerCase()===x.e.toLowerCase()))t.push(x)};
   for(const r of raw)if(r.units.length===1)add(key(r.units[0]),r.send,r.cc);
+  // A division never seen alone: the email directory says whose an address is when it can; otherwise it keeps the
+  // addresses left over on EVERY row it's named on (so two divisions that share rows don't get each other's people).
+  // Divisions that can't be told apart (always named together, no directory) share the addresses and are flagged.
+  const dirIs=(e,u)=>{const d=dirDiv[e.toLowerCase()];if(!d)return null;const n=fhUnitNorm(d),b=fhUnitNorm(u.base),sp=fhSplitUnit(u.base);
+    return n===b||n===fhUnitNorm(sp.base)||(sp.agency&&n===fhUnitNorm(sp.agency))||fhUnitNorm(fhSplitUnit(d).base)===fhUnitNorm(sp.base)};
+  const pend=new Map();
   for(const r of raw)if(r.units.length>1){const mine=new Set(r.units.filter(u=>own[key(u)]).flatMap(u=>[...own[key(u)].send,...own[key(u)].cc].map(x=>x.e.toLowerCase())));
-    const left=l=>l.filter(x=>!mine.has(x.e.toLowerCase()));for(const u of r.units)if(!own[key(u)])add(key(u),left(r.send),left(r.cc))}
+    const left=l=>l.filter(x=>!mine.has(x.e.toLowerCase()));
+    for(const u of r.units)if(!own[key(u)]){const p=pend.get(key(u))||{u,rows:[],with:new Set()};p.rows.push({send:left(r.send),cc:left(r.cc),units:r.units});r.units.forEach(v=>key(v)!==key(u)&&p.with.add(key(v)));pend.set(key(u),p)}}
+  const shared={};const picks=new Map();
+  for(const [k,p] of pend){const pick={send:[],cc:[]};const seen=new Set();let common=null;
+    for(const row of p.rows){const here=new Set();for(const [l,t] of [[row.send,'send'],[row.cc,'cc']])for(const x of l){const e=x.e.toLowerCase(),m=dirIs(e,p.u);
+      if(m===true){if(!seen.has(e)){seen.add(e);pick[t].push(x)}}
+      else if(m===null&&!row.units.some(v=>key(v)!==k&&dirIs(e,v)))here.add(e+'|'+t)}
+      common=common?new Set([...common].filter(x=>here.has(x))):here}
+    const all=[...p.rows.flatMap(r=>r.send),...p.rows.flatMap(r=>r.cc)];
+    for(const ct of common||[]){const [e,t]=ct.split('|');if(seen.has(e))continue;seen.add(e);pick[t].push(all.find(x=>x.e.toLowerCase()===e))}
+    picks.set(k,pick)}
+  for(const [k,pick] of picks){add(k,pick.send,pick.cc);
+    const sig=l=>[...l.send,...l.cc].map(x=>x.e.toLowerCase()).sort().join(',');
+    const twins=[...pend.get(k).with].filter(o=>picks.has(o)&&sig(picks.get(o))&&sig(picks.get(o))===sig(pick));
+    if(twins.length)shared[k]=twins.map(o=>pend.get(o).u.base)}
   // Fiscal note rules: whole titles and chapters the first sheet doesn't list (only rules marked "ok").
   const have=new Set(raw.map(r=>r.c.toLowerCase()));let ruleN=0;
   if(rules)for(const x of rules.rows){if(!x.ok||!/^code (title|chapter)/i.test(x.type))continue;
@@ -482,7 +507,7 @@ function fhCodeParse(sheets,file){
       if(u.agency&&!/division-wide/i.test(u.agency)&&!cur.agency.includes(u.agency))cur.agency.push(u.agency);
       if(id){if(!cur.divs.includes(id))cur.divs.push(id);const o=own[key(u)];if(o&&(o.send.length||o.cc.length))contacts[id]={send:named(o.send),cc:named(o.cc)};continue}
       if(!cur.txt.includes(u.base))cur.txt.push(u.base);
-      const o=own[key(u)]||{send:[],cc:[]};const m=unmatched.get(key(u))||{name:u.base,send:named(o.send),cc:named(o.cc),codes:[]};m.codes.push(r.c);unmatched.set(key(u),m)}
+      const o=own[key(u)]||{send:[],cc:[]};const m=unmatched.get(key(u))||{name:u.base,send:named(o.send),cc:named(o.cc),codes:[],shared:shared[key(u)]||[]};m.codes.push(r.c);unmatched.set(key(u),m)}
     by.set(r.c.toLowerCase(),cur)}
   const out=[...by.values()].map(r=>({...r,d:[r.d.join(' / '),r.agency.length?`(${r.agency.join('; ')})`:''].filter(Boolean).join(' '),send:named(r.send),cc:named(r.cc)}));
   return {file:file.name,sheet:main.name,rows:out,unmatched:[...unmatched.values()],contacts,skipped,rules:ruleN,named:Object.keys(names).length,replace:false,keepHand:true};
@@ -499,7 +524,7 @@ function fhCodeCard(){
    <p class="tiny muted">The <b>first sheet</b> is the routing table, and it’s the first thing the Inbox looks at to suggest where a bill goes. The site finds its heading row and the column of Code references by itself, plus a Description column, a Division column (one division per line; “Division (agency)” is read as the division), and Send To and CC email columns. A division the site doesn’t have becomes a new section with its own emails. Other sheets are only references: an email directory puts names on the addresses, and a Fiscal Note Rules sheet adds whole Code titles and chapters the first sheet doesn’t list (rules marked “ok” only). You’ll see a preview first.</p>
    ${FHCODE&&FHCODE.err?`<p class="small" style="color:var(--maroon)">${esc(FHCODE.err)}</p>`:''}
    ${P?`<div class="fh-prev small"><b>${esc(FHCODE.file)}</b>${FHCODE.sheet?` (sheet “${esc(FHCODE.sheet)}”)`:''}: ${plural(P.length,'Code reference')}${FHCODE.rules?` (${FHCODE.rules} from the Fiscal Note Rules sheet)`:''}${FHCODE.named?` · names for ${plural(FHCODE.named,'email address','email addresses')} from the email directory`:''} · ${P.filter(r=>r.divs.length).length} matched to a division the site already has · ${P.filter(r=>r.send.length||r.cc.length).length} with emails${FHCODE.skipped?` · ${FHCODE.skipped} rows skipped (no Code reference)`:''}
-     ${FHCODE.unmatched.length?`<div style="margin-top:6px"><b>Division names the site doesn’t know:</b> ${FHCODE.unmatched.map(u=>`${esc(u.name)} (${plural(u.codes.length,'code')}${u.send.length?`, becomes a new section emailing ${esc(fhPeopleStr(u.send))}`:', no emails: pick a division for these rows after importing'})`).join('; ')}</div>`:''}
+     ${FHCODE.unmatched.length?`<div style="margin-top:6px"><b>Division names the site doesn’t know:</b> ${FHCODE.unmatched.map(u=>`${esc(u.name)} (${plural(u.codes.length,'code')}${u.send.length||u.cc.length?`, ${FH_CUSTOM.some(d=>d.name.toLowerCase()===u.name.toLowerCase())?'updates its section, adding':'becomes a new section emailing'} ${esc(fhPeopleStr(u.send.length?u.send:u.cc))}${u.send.length?'':' (the sheet lists them only as CC, so they’ll get the requests)'}`:', no emails: pick a division for these rows after importing'})${(u.shared||[]).length?` <span style="color:var(--maroon)">⚠ always listed together with ${esc(u.shared.join(', '))}, so they share these addresses: check them under Who gets requests after importing</span>`:''}`).join('; ')}</div>`:''}
      ${P.some(r=>r.divs.length||r.txt.length)?'':'<div style="margin-top:6px">This file has no division column yet, so the references come in without divisions. Add a Division column and upload again, or pick a division for each row below.</div>'}</div>
     <div class="tablewrap" style="max-height:280px;overflow:auto"><table class="compact"><thead><tr><th>Code</th><th>Description</th><th>Division</th><th>Emails</th></tr></thead><tbody>${P.slice(0,300).map(r=>`<tr><td>${esc(r.c)}</td><td class="small">${esc(r.d)}</td><td class="small">${r.divs.map(divName).map(esc).join(', ')||(r.txt.length?`<i>${esc(r.txt.join(', '))}</i>`:'<span class="muted">—</span>')}</td><td class="tiny">${esc(fhPeopleStr(r.send))}${r.cc.length?` · CC ${esc(fhPeopleStr(r.cc))}`:''}</td></tr>`).join('')}</tbody></table></div>${P.length>300?`<p class="tiny muted">Showing 300 of ${P.length}.</p>`:''}
     <label class="check"><input type="checkbox" id="fhCodeRepl" ${FHCODE.replace?'checked':''}><span>Replace the whole routing table with this file${R.some(r=>r.src==='hand')?' (rows added by hand are kept)':''}. Unchecked: add these and update matching references.</span></label>
@@ -521,13 +546,16 @@ async function fhCodeApply(){
   try{
     // 1. Division names the site doesn't know, with emails: new sections (custom divisions).
     const made={};
-    for(const u of P.unmatched.filter(u=>u.send.length)){const ex=FH_CUSTOM.find(d=>d.name.toLowerCase()===u.name.toLowerCase());
-      if(ex){made[u.name.toLowerCase()]=ex.id;continue}
-      const r=await api('hive/customdiv',{name:u.name,send:u.send,cc:u.cc});if(r&&r.id)made[u.name.toLowerCase()]=r.id}
+    // A division listed only with CC addresses: those people get the requests (someone has to be on the To line).
+    // A section an earlier upload already made gets this file's addresses added to it (step 2), not ignored.
+    const per={...(P.contacts||{})};
+    for(const u of P.unmatched.filter(u=>u.send.length||u.cc.length)){const send=u.send.length?u.send:u.cc, cc=u.send.length?u.cc:[];
+      const ex=FH_CUSTOM.find(d=>d.name.toLowerCase()===u.name.toLowerCase());
+      if(ex){made[u.name.toLowerCase()]=ex.id;per[ex.id]={send,cc};continue}
+      const r=await api('hive/customdiv',{name:u.name,send,cc});if(r&&r.id)made[u.name.toLowerCase()]=r.id}
     const rows=P.rows.map(r=>({c:r.c,d:r.d,divs:[...r.divs,...r.txt.map(t=>made[t.toLowerCase()]).filter(Boolean)]}));
     // 2. Emails beside a division the site knows: added to that division's contacts (Who gets requests).
     // (Each division gets its own emails, worked out from the sheet, not every address on a row that names several.)
-    const per=P.contacts||{};
     if(Object.keys(per).length){const c={};for(const [d,v] of Object.entries(per)){const x=fhContact(d);c[d]={send:x.send.slice(),cc:fhCcAll(x),dir:[]};
       for(const [l,k] of [[v.send,'send'],[v.cc,'cc']])for(const p of l)if(![...c[d].send,...c[d].cc].some(y=>y.e.toLowerCase()===p.e.toLowerCase()))c[d][k].push(p)}
       await api('hive/contacts',{contacts:c})}
@@ -546,7 +574,9 @@ function fhContact(id){
 // Older contacts kept division directors in their own list; they show (and save) as CC now.
 const fhCcAll=c=>{const seen=new Set();return [...(c.cc||[]),...(c.dir||[])].filter(x=>{const k=String(x.e).toLowerCase();if(seen.has(k))return false;seen.add(k);return true})};
 const fhPeopleStr=l=>(l||[]).map(x=>x.n?`${x.n} <${x.e}>`:x.e).join(', ');
-const fhPeopleParse=t=>String(t||'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>{const m=x.match(/^(.*?)\s*<([^>]+)>$/);return m?{n:m[1].replace(/^"|"$/g,''),e:m[2]}:{n:'',e:x}}).filter(x=>/@/.test(x.e));
+// "Name <a@x.gov>", "a@x.gov", "a@x.gov b@x.gov" (spaces only) and "Name a@x.gov" all work.
+const fhPeopleParse=t=>String(t||'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).flatMap(x=>{const m=x.match(/^(.*?)\s*<([^>]+)>$/);if(m)return [{n:m[1].replace(/^"|"$/g,''),e:m[2].trim()}];
+  const l=x.match(/[^\s<>"]+@[^\s<>"]+/g)||[];if(l.length===1){const n=x.replace(l[0],'').replace(/^["\s]+|["\s]+$/g,'');return [{n,e:l[0]}]}return l.length?l.map(e=>({n:'',e})):[{n:'',e:x}]}).filter(x=>/@/.test(x.e));
 let FHOUT=null;
 function fhSettings(){
   if(!FHOUT){api('hive/outbox').then(j=>{FHOUT=j;route(true)}).catch(()=>{FHOUT={outbox:[]}})}

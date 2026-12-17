@@ -3,6 +3,9 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-17','Hive: Code routing reaches every division and every address',[
+   'A bill now gets a request for <b>every</b> division its Code sections route to (it stopped at four before), and a Code chapter with no division yet no longer hides the routed title above it.',
+   'Routing workbook upload: addresses separated only by spaces are read one by one; divisions that only appear on shared rows keep their own people (the email directory decides when it can, otherwise you’re warned they share addresses); a division listed only with CC addresses comes through; and uploading again updates the sections an earlier upload made.']],
  ['2026-12-17','Hive: safer answer links, Finance permissions, an email switch, and routing from the office workbook',[
    'A <b>No impact</b> link no longer answers by itself: a person presses <b>Confirm: no impact</b>. Opening any answer link records nothing.',
    'Any new or changed answer clears Finance’s Reviewed mark, and clears <b>Entered in FiNS</b> with a note on the card to check FiNS.',
