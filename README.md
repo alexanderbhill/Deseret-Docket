@@ -124,8 +124,8 @@ on the Admin page.
    Enter. Everything queued in one sitting goes out as one email per division when the POC leaves the
    dashboard, signs out, presses **Send now**, or after 10 idle minutes.
 4. Divisions answer from the email: **No impact** (none of: state fiscal impact, regulatory burden on business, new
-   duties or caseload), **Probable impact** or **Wrong section** (who should get it). Only the people on the To or CC line
-   get the links. Each card's automatic assessment covers each of those kinds of impact separately (`kinds` on the card's
+   duties or caseload), **Probable impact** or **Wrong section** (who should get it). The links work without signing in, so anyone
+   with the email can answer for that section; the email asks people not to forward it. Each card's automatic assessment covers each of those kinds of impact separately (`kinds` on the card's
    `ai`), with the specific provision, fiscal note line or Code section behind it.
    The **Probable impact** form has two parts. **Regulatory impact**: FiNS's regulatory burden question, Burden Estimate
    and Impact Explanation (up to 8,000 characters). **State fiscal impact**: yes or no. Yes opens **Personnel** (each new
