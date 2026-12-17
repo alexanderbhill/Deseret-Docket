@@ -3,6 +3,12 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-17','Hive: safer answer links, Finance permissions, an email switch, and routing from the office workbook',[
+   'A <b>No impact</b> link no longer answers by itself: a person presses <b>Confirm: no impact</b>. Opening any answer link records nothing.',
+   'Any new or changed answer clears Finance’s Reviewed mark, and clears <b>Entered in FiNS</b> with a note on the card to check FiNS.',
+   '<b>Finance</b> is now a permission level: every Probable impact answer in full, the .csv, Entered in FiNS and Reviewed by Finance. Everyone else gets only what their parts of the Hive show (interns: status only).',
+   '<b>Admin → Email</b>: a Send emails switch (off until an admin turns it on), allowed domains and a recipient limit. Logs say whether each email was sent, saved to the Outbox or failed.',
+   'Code-to-division routing reads the <b>first sheet</b> of the office’s routing workbook, with each division’s own emails; the other sheets add names and whole-title rules. The Hive’s Reset button is gone.']],
  ['2026-12-16','Hive: leave a bill out, reset a bill, no more rates or Appropriations flag',[
    '<b>⚑ Leave out</b> on an Inbox card (or the L key) takes a bill out of the fiscal note process. It’s flagged and listed under <b>⚑ Left out</b> until someone puts it back.',
    '<b>Reset</b> deletes everything the Hive has for a bill (every version’s requests, answers and history) and starts it over in the Inbox.',

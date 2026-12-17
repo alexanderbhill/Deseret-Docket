@@ -114,12 +114,16 @@ on the Admin page.
 1. An admin turns on **Can open the Hive** for the point of contact (Admin → Edit).
 2. Under Hive → **Settings**, add who gets requests for each division (Send and CC; directors go on CC), or let it fall
    back to approved accounts in that section.
-   **Code-to-division routing** (settings key `hive_coderoutes`) is the main way the Inbox suggests a division: upload a
-   spreadsheet (every sheet is read; the Code reference column is found by its values, plus Description, a Division /
-   Section / Routes to column and any email columns, "CC" in a heading meaning copied) or add rows by hand. A bill
-   matches a row when a Code section it changes is that title-chapter or falls under it (`63G-2-201` under `63G-2`).
-   A division name the site doesn't know, with emails, becomes a custom division; emails beside a known division are added
-   to its contacts. Bills with no matching row fall back to the AI or keyword suggestion. `POST /api/hive/coderoutes`.
+   **Code-to-division routing** (settings key `hive_coderoutes`) is the first thing the Inbox looks at to suggest a
+   division. Upload the office's routing workbook (Bill Routing by Division with Emails) or add rows by hand. The
+   **first sheet** is the routing table: its heading row is found under any title lines, the Code reference column by
+   its values, plus Description, Division(s) (one per line; "Division (agency)" is read as the division) and Send To / CC
+   email columns. Each division keeps its own emails, even on a row that names several. A division the site doesn't
+   know becomes a custom division with its emails; emails for a division the site has are added to its contacts. Other
+   sheets are only references: an email directory (Name and Email columns) puts names on the addresses, and a Fiscal
+   Note Rules sheet adds whole Code titles and chapters the first sheet doesn't list (rules marked "ok" only). A bill
+   matches the most specific row a Code section it changes falls under (`63G-2-201` under `63G-2`, then title `63G`).
+   Bills with no matching row fall back to the AI or keyword suggestion. `POST /api/hive/coderoutes`.
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press
    Enter. Everything queued in one sitting goes out as one email per division when the POC leaves the
    dashboard, signs out, presses **Send now**, or after 10 idle minutes.
@@ -136,18 +140,33 @@ on the Admin page.
    Suggested answers come from the bill. A confirm page comes before anything is saved. A yes on State Fiscal Impact
    emails everyone whose account is in the **Finance** section (plus anyone under Who gets requests → Finance) and puts
    the answer on Hive → **Finance review**, where Finance marks it reviewed (`fin_review` on `hive_requests`,
-   `POST /api/hive/finreview`). A regulatory impact alone doesn't go to Finance. Finance accounts get the Finance review
-   panel automatically; an admin can give it to anyone else under Admin → Edit.
+   `POST /api/hive/finreview`; only once the division has answered). A regulatory impact alone doesn't go to Finance.
+   Any new or changed answer clears its Reviewed mark, and clears the card's **Entered in FiNS** mark with a note in its
+   history ("Answer changed after it was entered in FiNS. Check FiNS.").
+   **Finance permission level:** every account in the Finance section gets it automatically; an admin can give it to anyone
+   else under Admin → Edit. Finance sees every Probable impact answer in full, uses Answered → Download .csv, and checks
+   Entered in FiNS (`POST /api/hive/finsdone`, who and when are logged) and Reviewed by Finance. Finance can't route,
+   remind or change settings, and never gets contact lists, recipient emails or tokens.
    Each division's first email attaches the bill PDF and links to the bill on le.utah.gov.
 5. Unanswered requests get a reminder every 24 hours, up to 7, to the same To and CC people. **Remind** on a card sends one
    now and asks whether it replaces the next automatic one or goes in addition. (Older contacts had a separate division
    director list; it's still copied, and shows as CC once the contacts are saved again.)
 6. **Who opens it:** admins, accounts with "Can open the Hive", and every Executive section except Intern and Lead
    Intern (automatic, in `lib/auth.js`). Interns see only the parts of the Hive turned on for them under **Admin → Edit**,
-   and can't change anything.
+   and can't change anything. The server builds every Hive response (`hive/state`, `hive/responses`, `hive/log`,
+   `hive/summary`) from these permissions (`hiveLevel` in `functions/api/[[route]].js`): interns and other accounts get
+   status only, with no dollar amounts, answer text, names typed into answers, recipient emails or tokens.
 7. **Bills page:** the **Office fiscal note** column shows ✗ (not answered), ✓ (answered) or ○ (no request needed);
    hover or tap it for the whole story. `GET /api/hive/summary`.
 8. Until Outlook (`MAIL_MAILBOX` + `MS_*`) or Resend is set up, emails are saved to the **Outbox** instead of sent.
+   **Admin → Email → Send emails** is a master switch, **off until an admin turns it on** (settings key `email_cfg`): while
+   it's off every email, alert emails included, goes to the Outbox marked "Not sent: email is turned off". Every To, CC and
+   Reply-To address is checked first (format, no line breaks, no duplicates, the allowed domains, default `agutah.gov`, and
+   at most 25 recipients); skipped addresses are noted in the Outbox, and an email with no valid recipients isn't sent. The
+   Hive log and the Draft review trail say what really happened: emailed, saved to Outbox (email is off), saved to Outbox
+   (email isn't set up), or failed. Changes to the switch are logged (`GET/POST /api/email`, admins).
+9. The answer pages (`/respond/…`, `/review/…`) never record anything when they're opened: only a POST from a button
+   press does, so email link scanners can't answer for anyone.
 
 In the Inbox, **⚑ Leave out** (key `L`) takes a bill out of the fiscal note process: the card is flagged (status
 `excluded`), nobody is emailed, and it's listed under **⚑ Left out** (⚑ in the Bills page column) until **Put back**.
@@ -175,7 +194,14 @@ emails in `meta.emails`; the intake log shows which kind each was (`fins_mail.ki
 Signed-in people turn on email updates under Updates → **Get updates by email**. They go to the email on the person's
 account (already checked when the account was approved), so there's no confirmation email; settings can be changed or
 turned off any time (`GET/POST /api/mysub`, stored in `email_subs` with `confirmed = 1`). The older sign-up by email
-address with a confirmation link (`/api/subscribe`) still works for links already sent.
+address with a confirmation link (`/api/subscribe`) still works for links already sent. A signed-in call to it always
+uses the account's email (a typed address is ignored); for a guest, a link to the account with that address waits in
+`pending_user` and is applied only when the confirmation link is clicked, and it never replaces a sign-up's account.
+
+## Tests
+
+`bash tests/run.sh` checks every JavaScript file's syntax and runs the regression tests in `tests/` (Node 22's test
+runner, with an in-memory stand-in for the D1 database).
 
 ## Session data
 

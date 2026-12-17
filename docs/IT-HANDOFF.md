@@ -109,8 +109,12 @@ bill alerts people sign up for. About 20–150 emails a day during the session.
 **Outbox** (Hive → Settings → Outbox) instead of being sent. Anyone can open an email there and click its links to
 see exactly what a division would get.
 
-**Done when:** after `MAIL_MAILBOX` and the three Microsoft settings are added (Appendix A), a test request to an IT
-mailbox arrives from `docket@agutah.gov` with the bill PDF attached, and the Outbox shows it as **Sent**.
+**Email is off until an admin turns it on.** Even with the mailbox connected, nothing is sent until an admin sets
+**Admin → Email → Send emails** to On. That card also holds the allowed domains (default `agutah.gov`; an address on any
+other domain is skipped and the skip is recorded in the Outbox) and the most recipients one email can have (25).
+
+**Done when:** after `MAIL_MAILBOX` and the three Microsoft settings are added (Appendix A) and an admin turns Send
+emails on, a test request to an IT mailbox arrives from `docket@agutah.gov` with the bill PDF attached, and the Outbox shows it as **Sent**.
 
 ---
 
