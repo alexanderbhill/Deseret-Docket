@@ -33,7 +33,7 @@
 // The email job (GitHub Actions, header X-Cron-Key):
 //   GET  /api/cron/subs          confirmed subscriptions and the bills each one covers
 //   POST /api/cron/send          { emails: [...] } sends through Resend and records what went out
-import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
+import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
 import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
@@ -1137,6 +1137,8 @@ export async function onRequest(context) {
           stmts.push(db.prepare("INSERT INTO hive_contacts (division, emails, by, at) VALUES (?, ?, ?, ?) ON CONFLICT(division) DO UPDATE SET emails=excluded.emails, by=excluded.by, at=excluded.at").bind(div, JSON.stringify(val), user.name, t));
         }
         if (stmts.length) await db.batch(stmts);
+        // Requests already sent to these divisions pick up the new addresses (card and reminders).
+        await refreshOpenRequests(db, replace ? ((await db.prepare("SELECT DISTINCT division FROM hive_requests WHERE status = 'pending'").all()).results || []).map((r) => r.division) : Object.keys(body.contacts || {}).filter((d) => DIV_RE.test(d)));
         return json({ ok: true });
       }
       if (route === "hive/customdiv" && method === "POST") {
@@ -1165,6 +1167,7 @@ export async function onRequest(context) {
           list.push({ id, name });
         } else cur.name = name;
         await db.batch([save(list), db.prepare("INSERT INTO hive_contacts (division, emails, by, at) VALUES (?, ?, ?, ?) ON CONFLICT(division) DO UPDATE SET emails=excluded.emails, by=excluded.by, at=excluded.at").bind(id, JSON.stringify({ send, cc }), user.name, t)]);
+        if (cur) await refreshOpenRequests(db, [id]);
         return json({ ok: true, id });
       }
       // Code-to-division routing table (Hive → Settings), settings key hive_coderoutes: { rows: [{ c, d, divs, src }], file, by, at }.
