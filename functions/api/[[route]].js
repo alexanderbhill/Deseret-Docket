@@ -1171,7 +1171,8 @@ export async function onRequest(context) {
       //   { action: "replace" | "merge", rows, file }  an uploaded spreadsheet ("replace" keeps rows added by hand)
       //   { action: "set", row }                         add or change one row      { action: "delete", c }
       if (route === "hive/coderoutes" && method === "POST") {
-        const CODE = /^[A-Za-z0-9.]{1,8}(?:-[A-Za-z0-9.]{1,10}){1,2}$/;
+        // A title and chapter (67-5) or section (13-2-6), or a whole title (63G) from the fiscal note rules.
+        const CODE = /^(?:[A-Za-z0-9.]{1,8}(?:-[A-Za-z0-9.]{1,10}){1,2}|\d{1,3}[A-Za-z]{0,2})$/;
         const clean = (r) => { r = r && typeof r === "object" ? r : {}; const c = String(r.c || "").replace(/\s+/g, ""); if (!CODE.test(c)) return null;
           return { c, d: String(r.d || "").replace(/\s+/g, " ").trim().slice(0, 200), divs: [...new Set((Array.isArray(r.divs) ? r.divs : []).map(String).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 6), src: r.src === "hand" ? "hand" : "sheet" }; };
         const cur = await codeRoutes(db);

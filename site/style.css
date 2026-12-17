@@ -1068,7 +1068,7 @@ dialog.demo-dlg::backdrop{background:rgba(0,33,71,.45)}
 .dmail-body{padding:14px}
 .demo-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .demo-page{display:grid;gap:4px;background:#fff;border:1px solid var(--line);border-top:4px solid var(--navy);border-radius:8px;padding:12px}
-.demo-in{border:1px solid var(--field);border-radius:6px;padding:5px 8px;font-size:14px;background:#fff}
+.demo-in{display:block;margin-top:3px;border:1px solid var(--field);border-radius:6px;padding:5px 8px;font-size:14px;line-height:1.45;background:#fff;overflow-wrap:anywhere}
 .demo-toggles{display:grid;gap:8px}
 .demo-tog{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .demo-tog .sw{width:38px;height:22px;border-radius:99px;background:var(--line-2);position:relative;flex:none}

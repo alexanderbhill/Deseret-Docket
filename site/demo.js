@@ -31,7 +31,7 @@ function fhEmailHTML(b,div,reminder){
 function hiveDemo(){
   const b=demoBill(),div=demoDiv(b),poc=(ME&&(ME.display||ME.user))||'the point of contact';
   const yr=+String(b.session||UI.session).slice(0,4)||2027;
-  const q=(t,a,sug)=>`<div style="margin:8px 0"><div class="small"><b>${t}</b>${sug?' <span class="pill solid tiny">Suggested</span>':''}</div><span class="demo-in">${a}</span></div>`;
+  const q=(t,a,sug)=>`<div style="margin:8px 0"><div class="small" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px"><b>${t}</b>${sug?'<span class="pill solid tiny">Suggested</span>':''}</div><span class="demo-in">${a}</span></div>`;
   const amt=(v)=>`<div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Agency</th><th>Ongoing</th><th>One-time (${yr})</th><th>One-time (${yr+1})</th><th>One-time (${yr+2})</th></tr></thead><tbody><tr><td><b>Attorney General</b></td><td>${v[0]}</td><td>${v[1]}</td><td>$0</td><td>$0</td></tr></tbody></table></div>`;
   return [
    ['A new bill shows up','The system',`<p>Each new bill and new substitute becomes a card in the Hive <b>Inbox</b>, from the Legislature’s data update (four times every weekday) or, once IT connects it, straight from FiNS’s “Fiscal Note is Now Public” email. A new substitute always gets its own card, because changes can change the impact.</p>
