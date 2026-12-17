@@ -987,7 +987,7 @@ const CDAG_SECTION='ex-cdag', DER_SECTION='ex-der';
 const isLeadershipSection=id=>id===CDAG_SECTION||id===DER_SECTION;
 // Every Executive section except Intern and Lead Intern gets the Hive automatically (enforced on the server too).
 // Parts of the Hive an account can look at without full access (interns, usually). Same keys as HIVE_PANELS on the server.
-const HIVE_PART_LABELS=[['inbox','Inbox cards (new bills and substitutes)'],['status','Who has answered: Waiting, Needs attention, Answered'],['board','Leaderboard'],['accuracy','Suggestion accuracy'],['log','Each bill’s history'],['billcol','The office fiscal note column on the Bills page'],['finance','Finance review (people in the Finance section get it automatically)']];
+const HIVE_PART_LABELS=[['inbox','Inbox cards (new bills and substitutes)'],['status','Who has answered: Waiting, Needs attention, Answered'],['board','Leaderboard'],['accuracy','Suggestion accuracy'],['log','Each bill’s history'],['billcol','The office fiscal note column on the Bills page'],['finance','Finance: every Probable impact answer in full, the answered list and .csv, Entered in FiNS and Reviewed by Finance (automatic for the Finance section; no routing, reminders, settings or contact lists)']];
 const isExecSection=id=>/^ex-/.test(id||'')&&!isInternSection(id);
 const ALL_PERMS={edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,hive:true,csv:true,tracker:true,outreach:true,interim:true,waggle:true,scope:'all',departments:[],bills:[]};
 const internPreset=id=>id===LEAD_INTERN_SECTION?LEAD_INTERN_PERMS:INTERN_PERMS;
@@ -1009,6 +1009,7 @@ function pageAdmin(){
      <td class="small">${u.role==='admin'?'Everything':u.perms.edit&&u.perms.fields.length?esc(u.perms.fields.map(f=>FIELD_LABEL[f]).join(', ')):'View only'}</td><td>${u.role==='admin'||u.perms.seePriority?'Visible':'Hidden'}</td><td>${u.role==='admin'||u.perms.hive?'Yes':isExecSection(u.section)?'Yes <span class="tiny muted">(Executive)</span>':'No'}</td><td class="small">${u.role==='admin'?'All bills':scopeTxt(u.perms)}</td>
      <td style="white-space:nowrap"><button class="btn sm" data-edituser="${esc(u.username)}">Edit</button> <button class="btn sm" data-useract="${u.disabled?'enable':'disable'}|${esc(u.username)}">${u.disabled?'Enable':'Disable'}</button> <button class="btn sm danger" data-useract="delete|${esc(u.username)}">Delete</button></td></tr>`).join('')}
    </tbody></table></div></div>
+   ${typeof adminEmailHTML==='function'?adminEmailHTML():''}
    <div class="card"><h2>People for “Assigned to”</h2><p class="desc">Everyone with an account is already in the list, by name (${esc(ADMIN.people.all.filter(n=>!ADMIN.people.extra.includes(n)).map(pn).join(', ')||'nobody yet')}). Add anyone else here, one name per line.</p>
     <textarea id="peopleIn" aria-label="Extra people, one per line">${esc(ADMIN.people.extra.join('\n'))}</textarea><p><button class="btn primary" id="savePeople">Save names</button></p></div>
    <dialog id="userDlg"></dialog>`);
@@ -1356,6 +1357,7 @@ function bind(){
   app.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>openUserDlg(null,ADMIN.requests.find(r=>r.id===b.dataset.approve)));
   app.querySelectorAll('[data-deny]').forEach(b=>b.onclick=async()=>{const r=ADMIN.requests.find(x=>x.id===b.dataset.deny);if(!confirm(`Deny ${r.first} ${r.last}'s request? They won't be able to sign in.`))return;try{await api('requests',{action:'deny',id:r.id});toast('Request denied');ADMIN=null;route(true)}catch(e){toast(e.message)}});
   app.querySelectorAll('[data-edituser]').forEach(b=>b.onclick=()=>openUserDlg(ADMIN.users.find(u=>u.username===b.dataset.edituser)));
+  if(typeof adminEmailBind==='function')adminEmailBind();
   app.querySelectorAll('[data-adminphone]').forEach(b=>b.onclick=async()=>{const u=b.dataset.adminphone;const v=prompt(`Phone number for ${u} (leave blank to remove)`,(ADMIN.adminPhones||{})[u]||'');if(v===null)return;
     try{const j=await api('users',{action:'phone',username:u,phone:v});const st=(ME.staff||[]).find(x=>x.u===u);if(st)st.phone=j.phone;toast('Phone saved');ADMIN=null;route(true)}catch(err){toast(err.message)}});
   app.querySelectorAll('[data-useract]').forEach(b=>b.onclick=async()=>{const [action,username]=b.dataset.useract.split('|');if(action==='delete'&&!confirm(`Delete the account ${username}? They’ll be signed out and can’t sign in again.`))return;

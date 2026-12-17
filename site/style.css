@@ -1744,3 +1744,7 @@ dialog.demo-dlg[open]{display:flex}
 .bee-swb{display:flex;gap:6px;align-items:flex-start}
 td.bee-due{background:var(--gold-bg);font-weight:700}
 @media (max-width:700px){.bee-evh .field,.bee-evcfg .field{flex:1 1 140px}.bee-evh input,.bee-evcfg input,.bee-evcfg select{width:100%}}
+/* Admin → Email and the Outbox: whether emails are being sent */
+.email-state{border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14.5px;border:1px solid var(--line)}
+.email-state.off{background:#fbeef0;border-color:#e3b8bf}.email-state.off b{color:var(--maroon)}
+.email-state.on{background:#eef6ef;border-color:#bcd9c0}.email-state.on b{color:var(--green)}

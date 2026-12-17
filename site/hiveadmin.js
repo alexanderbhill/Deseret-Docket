@@ -190,3 +190,27 @@ function fhAdminBind(){
     try{const j=await api('bills/import',{rows,file:IMP.file,mapping});toast(`Imported: ${j.changed} changed, ${j.same} already matched${j.errors.length?`, ${j.errors.length} couldn’t be saved`:''}`);if(j.errors.length)console.warn(j.errors);IMP=null;FHA.imp=await api('bills/import');await pullOffice(false);route(true)}catch(e){toast(e.message)}});
   on('impUndo','onclick',async()=>{if(!confirm('Undo the last bill tracker import? Every bill it changed goes back to what it was before.'))return;try{const j=await api('bills/import',{undo:true});toast(`Undone: ${plural(j.undone,'bill')}`);FHA.imp=await api('bills/import');await pullOffice(false);route(true)}catch(e){toast(e.message)}});
 }
+
+// ===================== Admin → Email: the "Send emails" master switch =====================
+// Off until an admin turns it on. While it's off, every email is saved to the Outbox (Hive → Settings) marked
+// "Not sent: email is turned off". Addresses outside the allowed domains are skipped and recorded in the Outbox.
+let EMAILCFG=null;
+function adminEmailHTML(){
+  if(!isAdmin())return '';
+  if(!EMAILCFG){EMAILCFG={loading:true};api('email').then(j=>{EMAILCFG=j;if(location.hash.startsWith('#admin'))route(true)}).catch(e=>{EMAILCFG={error:e.message};route(true)});return `<div class="card"><h2>Email</h2><p>Loading…</p></div>`}
+  if(EMAILCFG.loading)return `<div class="card"><h2>Email</h2><p>Loading…</p></div>`;
+  if(EMAILCFG.error)return `<div class="card"><h2>Email</h2><p class="desc">${esc(EMAILCFG.error)}</p></div>`;
+  const e=EMAILCFG;const when=e.at?`${fmtLong(new Date(e.at))} ${fmtTime(new Date(e.at))}`:'';
+  return `<div class="card" id="adminEmail"><h2>Email</h2>
+   <div class="email-state ${e.on?'on':'off'}" role="status"><b>Send emails: ${e.on?'On':'Off'}</b> <span>${e.on?(e.mailReady?`Emails are being sent${e.mailVia==='outlook'?' through Outlook':e.mailVia==='resend'?' through Resend':''}.`:'On, but email isn’t set up yet, so emails still wait in the Outbox.'):'Nothing is sent. Every email is saved to the Outbox (Hive → Settings) marked “Not sent: email is turned off.”'}</span>${when?`<span class="tiny muted"> Last changed ${esc(when)}${e.by?' by '+esc(pn(e.by)):''}.</span>`:''}</div>
+   <p style="margin:10px 0"><button class="btn ${e.on?'danger':'primary'}" id="emailToggle">${e.on?'Turn email off':'Turn email on'}</button></p>
+   <p class="desc">Before any email goes out, each To, CC and Reply-To address is checked: a real address, no line breaks, no duplicates, at most ${e.max} recipients per email, and on an allowed domain. Anything else is skipped and the skip is recorded in the Outbox. An email with no valid recipients isn’t sent.</p>
+   <div class="filters"><div class="field grow"><label for="emailDomains">Allowed domains</label><input id="emailDomains" value="${esc((e.domains||[]).join(', '))}" placeholder="agutah.gov"></div><div class="field"><label for="emailMax">Recipients per email</label><input id="emailMax" type="number" min="1" max="100" value="${e.max}" style="width:90px"></div><div class="field" style="align-self:end"><button class="btn" id="emailSave">Save</button></div></div>
+   <p class="tiny muted">A domain also allows its subdomains (utah.gov allows le.utah.gov).</p>
+   ${(e.log||[]).length?`<details class="small"><summary>Changes</summary>${e.log.map(x=>`<div>${esc(fmtMD(new Date(x.at)))} ${esc(fmtTime(new Date(x.at)))} · ${esc(pn(x.by))}: ${esc(x.what)}</div>`).join('')}</details>`:''}</div>`;
+}
+function adminEmailBind(){
+  const save=async(patch,msg)=>{try{const j=await api('email',patch);EMAILCFG=null;if(typeof FH!=='undefined'&&FH)FH.email=j;toast(msg);route(true)}catch(err){toast(err.message)}};
+  on('emailToggle','onclick',()=>{const turnOn=!EMAILCFG.on;if(turnOn&&!confirm('Turn email on? Hive requests, reminders, Finance emails, Draft review, Waggle and alert emails will start going out.'))return;save({on:turnOn},turnOn?'Email is on':'Email is off. Emails will wait in the Outbox.')});
+  on('emailSave','onclick',()=>save({domains:$('emailDomains').value,max:+$('emailMax').value},'Email settings saved'));
+}

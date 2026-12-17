@@ -33,7 +33,7 @@
 // The email job (GitHub Actions, header X-Cron-Key):
 //   GET  /api/cron/subs          confirmed subscriptions and the bills each one covers
 //   POST /api/cron/send          { emails: [...] } sends through Resend and records what went out
-import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, logFn, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
+import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
 import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
@@ -317,7 +317,17 @@ async function accountSub(db, user, opts) {
   return { email, opts };
 }
 // Email alerts and confirmations. Outlook (Microsoft Graph, from MAIL_MAILBOX) when it's set up, otherwise Resend.
+// The Admin tab's "Send emails" switch covers these too: while it's off they're written to the Outbox, marked
+// "Not sent: email is turned off" (with the personal unsubscribe links blanked), and nothing is sent.
 async function sendMail(env, db, msgs, kind) {
+  const ec = await emailCfg(db);
+  if (!ec.on) {
+    await ensureHive(db);
+    const hide = (s) => String(s || "").replace(/[0-9a-f]{40}/g, "…");
+    for (const m of msgs) await db.prepare("INSERT INTO outbox (at, to_addr, subject, html, text, kind, sent, error, note) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?)")
+      .bind(new Date().toISOString(), String(m.to).replace(/[\r\n]/g, ""), String(m.subject || "").slice(0, 300), hide(m.html), hide(m.text), kind || "alerts", "Not sent: email is turned off").run();
+    return { via: "off", n: msgs.length };
+  }
   if (graphMailReady(env)) { for (const m of msgs) await graphSend(env, m); return { via: "outlook", n: msgs.length }; }
   const from = env.MAIL_FROM || env.EMAIL_FROM;
   if (!env.RESEND_API_KEY || !from) throw new Error("Email isn't set up yet (Outlook: MAIL_MAILBOX and the MS_* settings; or Resend: RESEND_API_KEY and MAIL_FROM)");
@@ -345,7 +355,10 @@ function confirmEmail(origin, token, changing) {
 // Parts of the Hive an admin can let an account look at without full access (Admin → Edit, usually for interns): the Inbox cards, response status
 // (Waiting / Needs attention / Answered), the leaderboard, the accuracy bar, each card's
 // history, and the fiscal note column on the Bills page.
-// "finance" is Finance review: every account in the Finance section gets it automatically (and can mark answers reviewed).
+// "finance" is the Finance permission level: every account in the Finance section gets it automatically, and an admin can
+// give it to anyone else on the Admin tab. Finance enters probable fiscal notes into FiNS, so it sees every Probable impact
+// answer in full, downloads the answered fiscal notes (.csv), checks Entered in FiNS and Reviewed by Finance. It can't
+// route bills, send reminders, change settings, or see division contact lists, recipient emails or tokens.
 const HIVE_PANELS = ["inbox", "status", "board", "accuracy", "log", "billcol", "finance"];
 async function hivePanelsFor(db, user) {
   if (!user) return [];
@@ -354,6 +367,53 @@ async function hivePanelsFor(db, user) {
   if (user.section === "fi-finance" && !l.includes("finance")) l.push("finance");
   return l;
 }
+// "full" (admins, Can open the Hive, the Executive Team), "finance", "limited" (only the panels an admin turned on), "none".
+const hiveLevel = (panels) => (panels === "all" ? "full" : panels.includes("finance") ? "finance" : panels.length ? "limited" : "none");
+
+// ---- What each level is sent (SEC-004c). Every Hive response is built here from the person's permissions, so nothing
+// they aren't allowed to see is in the data at all.
+//   full     everything (tokens never leave the server).
+//   finance  every card; each request's status, dates and Finance review mark; the whole answer for every Probable impact
+//            answer (Any Impact, regulatory burden and explanation, State Revenue and State Expenditure amounts, Code
+//            sections, line numbers, positions, notes, who answered and when); who answered the others.
+//            No division contact lists, recipient email addresses or tokens.
+//   limited  only what the panels an admin turned on display:
+//              inbox     cards with the automatic assessment and FiNS email details, the Code routing table, each
+//                        request's status (for an earlier version's answers)
+//              status    cards; each request's status, dates, reminders, and for Wrong section the division suggested
+//              accuracy  cards' suggested divisions and each request's status
+//              board     response times by division
+//              log       each card's history, with dollar amounts and answer details taken out
+//              billcol   the Bills page column (hive/summary): status only
+//            Never dollar amounts, answer text, names typed into answers, recipient emails or tokens.
+const REQ_STATUS = ["id", "card_id", "division", "status", "queued_at", "sent_at", "answered_at", "reminders", "last_reminded_at", "last_reminder_by", "last_reminder_kind", "reroute_of", "poc"];
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+function hiveAnswerFor(level, status, a) {
+  if (level === "full") return a;
+  if (level === "finance") return status === "impact" ? a : { by: a.by || "", suggest: a.suggest || "" };
+  return status === "wrong" && a.suggest ? { suggest: a.suggest } : {};
+}
+function hiveReqOut(r, level) {
+  const a = obj(r.answer);
+  if (level === "full") {
+    let e; try { e = JSON.parse(r.emails || "[]"); } catch { e = []; }
+    return { ...r, emails: Array.isArray(e) ? e : [...(e.to || []), ...(e.cc || [])], answer: a, token: undefined };
+  }
+  const o = { ...pick(r, REQ_STATUS), emails: [], answer: hiveAnswerFor(level, r.status, a) };
+  if (level === "finance") o.fin_review = r.fin_review || null; else o.lim = true;
+  return o;
+}
+function hiveCardOut(c, level, panels) {
+  const o = { ...c, ai: obj(c.ai), divisions: arr(c.divisions), meta: obj(c.meta) };
+  if (level === "full" || level === "finance" || panels.includes("inbox")) return o;
+  o.meta = {};
+  o.ai = panels.includes("accuracy") ? { divs: o.ai.divs || [] } : {};
+  return o;
+}
+// History lines for limited accounts: "answered impact $5000 · burden Low Increase" becomes "answered impact".
+const hiveLogLine = (what, level) => (level === "full" || level === "finance" ? what : String(what).replace(/^(answered \w+).*$/, "$1").replace(/\$[\d,]+(?:\.\d+)?/g, "$…"));
+// …and "Tax Commission (Ann Smith)", the name a division typed into its answer, becomes "Tax Commission".
+const hiveLogRow = (l, level) => (level === "full" || level === "finance" ? l : { ...l, by: String(l.by || "").replace(/\s*\(.*\)$/, ""), what: hiveLogLine(l.what, level) });
 async function codeRoutes(db) {
   const s = await db.prepare("SELECT v FROM settings WHERE k = 'hive_coderoutes'").first();
   const o = obj(s && s.v);
@@ -367,7 +427,7 @@ function cleanFinsSug(f) {
     burdenWhy: String(f.burdenWhy || "").slice(0, 2000), revWhy: String(f.revWhy || "").slice(0, 2000), expWhy: String(f.expWhy || "").slice(0, 2000), fte: !!f.fte, impact: f.impact === "yes" ? "yes" : f.impact === "no" ? "no" : "" };
 }
 // Everything the Bills page's fiscal note column needs: per bill, each card (version) and each division's request.
-async function fnSummary(env, db, origin, session) {
+async function fnSummary(env, db, origin, session, level = "full") {
   if (!/^\d{4}[A-Z0-9]{2,4}$/.test(session)) return { bills: {} };
   const cards = (await db.prepare("SELECT id, num, version, title, status, poc, routed_at, sent_at, fins_done, src, created_at FROM hive_cards WHERE session = ?").bind(session).all()).results || [];
   if (!cards.length) return { bills: {} };
@@ -379,12 +439,13 @@ async function fnSummary(env, db, origin, session) {
   const who = (l) => (l || []).map((e) => names[String(e).toLowerCase()] || e);
   const out = {};
   for (const c of cards) {
-    const rs = reqs.filter((r) => r.card_id === c.id).map((r) => { let e; try { e = JSON.parse(r.emails || "[]"); } catch { e = []; } const em = Array.isArray(e) ? { to: e, cc: [] } : { to: e.to || [], cc: e.cc || [] }; const a = obj(r.answer);
-      return { division: r.division, to: who(em.to), cc: who(em.cc), status: r.status, sent_at: r.sent_at, answered_at: r.answered_at, reminders: r.reminders || 0, last_reminded_at: r.last_reminded_at, last_reminder_by: r.last_reminder_by, last_reminder_kind: r.last_reminder_kind,
-        answer: { amount: a.amount || 0, on: a.on || 0, one: a.one || 0, kind: a.kind || "", covers: a.covers || "", notes: a.notes || "", note: a.note || "", suggest: a.suggest || "", by: a.by || "", fte: a.fte && a.fte.yes ? (a.fte.list || []).length : 0,
+    const rs = reqs.filter((r) => r.card_id === c.id).map((r) => { let e; try { e = JSON.parse(r.emails || "[]"); } catch { e = []; } const em = Array.isArray(e) ? { to: e, cc: [] } : { to: e.to || [], cc: e.cc || [] }; const a = hiveAnswerFor(level, r.status, obj(r.answer));
+      // Who the request went to: full Hive access only. Everyone else sees which division and its status.
+      return { division: r.division, to: level === "full" ? who(em.to) : [], cc: level === "full" ? who(em.cc) : [], status: r.status, sent_at: r.sent_at, answered_at: r.answered_at, reminders: r.reminders || 0, last_reminded_at: r.last_reminded_at, last_reminder_by: r.last_reminder_by, last_reminder_kind: r.last_reminder_kind,
+        answer: level !== "full" && level !== "finance" ? { suggest: a.suggest || "" } : { amount: a.amount || 0, on: a.on || 0, one: a.one || 0, kind: a.kind || "", covers: a.covers || "", notes: a.notes || "", note: a.note || "", suggest: a.suggest || "", by: a.by || "", fte: a.fte && a.fte.yes ? (a.fte.list || []).length : 0,
           ftes: a.fte && a.fte.yes ? (a.fte.list || []).map((f) => (f.pos === "other" ? f.title || "Other" : ({ aag: "AAG", investigator: "Investigator", paralegal: "Paralegal", "legal-assistant": "Legal Assistant" })[f.pos] || f.pos)) : [],
           burden: (a.any && a.any.burden) || "", burdenWhy: (a.any && a.any.reg === "yes" && a.any.why) || "" } }; });
-    (out[c.num] = out[c.num] || []).push({ ...c, reqs: rs, log: logs.filter((l) => l.card_id === c.id).slice(0, 12) });
+    (out[c.num] = out[c.num] || []).push({ ...c, reqs: rs, log: logs.filter((l) => l.card_id === c.id).slice(0, 12).map((l) => hiveLogRow(l, level)) });
   }
   return { bills: out };
 }
@@ -919,19 +980,41 @@ export async function onRequest(context) {
       return json({ ok: true, signedOut: true });
     }
 
+    // ---------------- Admin → Email: the "Send emails" master switch, allowed domains and the recipient limit.
+    //   GET /api/email      POST /api/email { on?, domains?, max? }   (admins; every change is logged)
+    if (route === "email") {
+      if (user.role !== "admin") return bad("Admins only.", 403);
+      await ensureHive(db);
+      const cur = await emailCfg(db);
+      if (method === "GET") return json({ ...cur, mailReady: mailReady(env), mailVia: mailVia(env), log: ((await db.prepare("SELECT at, by, what FROM hive_log WHERE card_id = '_email' ORDER BY id DESC LIMIT 20").all()).results || []) });
+      const next = { on: body.on === undefined ? cur.on : body.on === true, domains: body.domains === undefined ? cur.domains : cleanDomains(body.domains), max: body.max === undefined ? cur.max : Math.max(1, Math.min(100, Math.round(+body.max || EMAIL_DEFAULT.max))) };
+      if (!next.domains.length) return bad("Add at least one allowed domain (for example agutah.gov). With none, no email could go to anyone.");
+      const t = new Date().toISOString();
+      const changes = [next.on !== cur.on ? `turned email sending ${next.on ? "ON" : "OFF"}` : "", next.domains.join(",") !== cur.domains.join(",") ? `allowed domains: ${next.domains.join(", ")}` : "", next.max !== cur.max ? `recipient limit per email: ${next.max}` : ""].filter(Boolean);
+      await db.batch([db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('email_cfg', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(next), user.name, t),
+        ...(changes.length ? [logFn(db, "_email", user.name, changes.join("; "))] : [])]);
+      return json({ ok: true, ...(await emailCfg(db)) });
+    }
+
     // ---------------- Hive (accounts the admin has given access)
     if (route.startsWith("hive/")) {
       const panels = await hivePanelsFor(db, user);
       // The Bills page's fiscal note column: everyone signed in except interns the admin hasn't given that panel.
+      const level = hiveLevel(panels);
       if (route === "hive/summary" && method === "GET") {
-        if (panels !== "all" && !(panels.includes("billcol") || !INTERN_SECTIONS.includes(user.section))) return json({ bills: {} });
+        if (panels !== "all" && !(panels.includes("billcol") || panels.includes("finance") || !INTERN_SECTIONS.includes(user.section))) return json({ bills: {} });
         await ensureHive(db);
-        return json(await fnSummary(env, db, url.origin, String(url.searchParams.get("session") || "")));
+        // Signed-in accounts without Hive access see the column at the "limited" level: status only.
+        return json(await fnSummary(env, db, url.origin, String(url.searchParams.get("session") || ""), level === "none" ? "limited" : level));
       }
-      if (panels !== "all" && !panels.length) return bad("Your account can't open the Hive. Ask an admin.", 403);
-      // Interns with some panels turned on can look, never change anything.
-      const limited = panels !== "all";
-      if (limited && !((route === "hive/state" && method === "GET") || (route === "hive/log" && method === "GET" && panels.includes("log")) || (route === "hive/responses" && method === "POST" && panels.includes("status")) || (route === "hive/finreview" && method === "POST" && panels.includes("finance")))) return bad("Interns can look at the parts of the Hive an admin turned on, but can't change anything.", 403);
+      if (level === "none") return bad("Your account can't open the Hive. Ask an admin.", 403);
+      // Without full access: look at what's turned on, never route, remind, reset or change settings. Finance can also
+      // mark answers reviewed and entered in FiNS, and download the answered fiscal notes.
+      const limited = level !== "full";
+      const ask = `${method} ${route}`;
+      const lookOk = ask === "GET hive/state" || (ask === "GET hive/log" && (panels.includes("log") || level === "finance")) || (ask === "POST hive/responses" && (panels.includes("status") || level === "finance"));
+      const finOk = level === "finance" && (ask === "POST hive/finreview" || ask === "POST hive/finsdone");
+      if (limited && !lookOk && !finOk) return bad(level === "finance" ? "Finance can review answers, mark them entered in FiNS and download them, but can't route bills, send reminders or change settings." : "Interns can look at the parts of the Hive an admin turned on, but can't change anything.", 403);
       await ensureHive(db);
       const t = new Date().toISOString();
       const touch = () => db.prepare("INSERT INTO hive_activity (username, at) VALUES (?, ?) ON CONFLICT(username) DO UPDATE SET at=excluded.at").bind(user.name, t);
@@ -948,21 +1031,29 @@ export async function onRequest(context) {
       };
       if (route === "hive/state" && method === "GET") {
         const session = String(url.searchParams.get("session") || "");
-        const cards = (await db.prepare("SELECT * FROM hive_cards WHERE session = ?").bind(session).all()).results || [];
-        const reqs = cards.length ? ((await db.prepare("SELECT r.* FROM hive_requests r JOIN hive_cards c ON c.id = r.card_id WHERE c.session = ?").bind(session).all()).results || []) : [];
-        const allReqs = (await db.prepare("SELECT division, status, sent_at, answered_at FROM hive_requests WHERE sent_at IS NOT NULL").all()).results || [];
-        const crow = (await db.prepare("SELECT division, emails FROM hive_contacts").all()).results || [];
-        const users = (await db.prepare("SELECT email, section FROM users WHERE disabled = 0 AND email <> '' AND section <> ''").all()).results || [];
+        const see = (p) => level === "full" || panels.includes(p);
+        const needCards = level !== "limited" || ["inbox", "status", "accuracy", "log"].some(see);
+        const needReqs = level !== "limited" || ["inbox", "status", "accuracy"].some(see);
+        const cards = needCards ? (await db.prepare("SELECT * FROM hive_cards WHERE session = ?").bind(session).all()).results || [] : [];
+        const reqs = cards.length && needReqs ? ((await db.prepare("SELECT r.* FROM hive_requests r JOIN hive_cards c ON c.id = r.card_id WHERE c.session = ?").bind(session).all()).results || []) : [];
+        const allReqs = see("board") ? (await db.prepare("SELECT division, status, sent_at, answered_at FROM hive_requests WHERE sent_at IS NOT NULL").all()).results || [] : [];
         await touch().run();
-        return json({
-          cards: cards.map((c) => ({ ...c, ai: obj(c.ai), divisions: arr(c.divisions), meta: obj(c.meta) })),
-          requests: reqs.map((r) => { let e; try { e = JSON.parse(r.emails || "[]"); } catch { e = []; } return { ...r, emails: Array.isArray(e) ? e : [...(e.to || []), ...(e.cc || [])], answer: obj(r.answer), token: undefined }; }),
-          stats: allReqs, contacts: Object.fromEntries(crow.map((r) => [r.division, contactSet(r.emails)])),
-          sectionEmails: users.reduce((m, u) => { (m[hiveUnit(u.section)] = m[hiveUnit(u.section)] || []).push(u.email); return m; }, {}),
-          mailReady: mailReady(env), mailVia: mailVia(env), me: user.name, customDivs: await customUnits(db), codeRoutes: await codeRoutes(db),
-          panels, maxAuto: MAX_AUTO_REMINDERS,
-          ...(limited ? { contacts: {}, sectionEmails: {} } : {}),
-        });
+        const out = {
+          cards: cards.map((c) => hiveCardOut(c, level, panels)),
+          requests: reqs.map((r) => hiveReqOut(r, level)),
+          stats: allReqs, contacts: {}, sectionEmails: {},
+          mailReady: mailReady(env), mailVia: mailVia(env), me: user.name, customDivs: await customUnits(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] },
+          panels, level, maxAuto: MAX_AUTO_REMINDERS,
+        };
+        // Division contact lists and section emails: full Hive access only.
+        if (level === "full") {
+          const crow = (await db.prepare("SELECT division, emails FROM hive_contacts").all()).results || [];
+          const users = (await db.prepare("SELECT email, section FROM users WHERE disabled = 0 AND email <> '' AND section <> ''").all()).results || [];
+          out.contacts = Object.fromEntries(crow.map((r) => [r.division, contactSet(r.emails)]));
+          out.sectionEmails = users.reduce((m, u) => { (m[hiveUnit(u.section)] = m[hiveUnit(u.section)] || []).push(u.email); return m; }, {});
+          out.email = await emailCfg(db);
+        }
+        return json(out);
       }
       if (route === "hive/ping" && method === "POST") { await touch().run(); return json({ ok: true }); }
       if (route === "hive/route" && method === "POST") {
@@ -1116,21 +1207,23 @@ export async function onRequest(context) {
       // Finance review: mark a division's state fiscal impact answer reviewed (Finance accounts and full Hive access).
       if (route === "hive/finreview" && method === "POST") {
         const id = String(body.id || "");
-        const r = await db.prepare("SELECT id, card_id, division FROM hive_requests WHERE id = ?").bind(id).first();
+        const r = await db.prepare("SELECT id, card_id, division, status, answered_at FROM hive_requests WHERE id = ?").bind(id).first();
         if (!r) return bad("That answer is gone.", 404);
+        if (!r.answered_at || !["impact", "no_impact", "wrong"].includes(r.status)) return bad("This division hasn't answered yet.", 409);
         await db.batch([db.prepare("UPDATE hive_requests SET fin_review = ? WHERE id = ?").bind(body.done ? `${t}|${user.name}` : null, id), logFn(db, r.card_id, user.name, body.done ? `Finance reviewed ${r.division}'s answer` : `Finance un-marked ${r.division}'s answer as reviewed`)]);
         return json({ ok: true });
       }
       if (route === "hive/log" && method === "GET") {
         const id = url.searchParams.get("id") || "";
+        if (limited && !ID_RE.test(id)) return bad("Bad card"); // the settings, export and reset logs: full access only
         const rows = (await db.prepare("SELECT at, by, what FROM hive_log WHERE card_id = ? ORDER BY id DESC LIMIT 100").bind(id).all()).results || [];
-        return json({ log: rows });
+        return json({ log: rows.map((r) => hiveLogRow(r, level)) });
       }
       // Answered fiscal notes → Download .csv: every division response in a time range (or the whole session), one row
       // each. Only accounts that can see who has answered (full Hive, or an intern with the status panel). Each
       // download goes in the Hive audit log (hive_log, card "_export"). The browser adds the sponsor and writes the file.
       if (route === "hive/responses" && method === "POST") {
-        if (panels !== "all" && !panels.includes("status")) return bad("Your account can't see the Hive's response status.", 403);
+        if (level === "limited" && !panels.includes("status")) return bad("Your account can't see the Hive's response status.", 403);
         const session = String(body.session || "");
         if (!/^\d{4}[A-Z0-9]{2,4}$/.test(session)) return bad("Pick a session.");
         const range = ["24h", "7d", "session", "custom"].includes(body.range) ? body.range : "7d";
@@ -1151,16 +1244,20 @@ export async function onRequest(context) {
         q += " ORDER BY r.answered_at, c.num LIMIT 5000";
         const rows = (await db.prepare(q).bind(...args).all()).results || [];
         const POSN = Object.fromEntries(FTE_POSITIONS), LOCN = { dedicated: "Dedicated office workspace", shared: "Shared office workspace", remote: "Fully remote" };
-        const out = rows.map((r) => { const m = obj(r.meta); const a = obj(r.answer); const fl = (a.fte && a.fte.list) || [];
-          a.fteText = fl.map((f, i) => `Position ${i + 1}: ${f.pos === "other" ? "Other (" + (f.title || "no title") + ")" : (POSN[f.pos] || f.pos || "?") + (f.title ? " (" + f.title + ")" : "")}, ${Math.round((f.fte == null ? 1 : +f.fte || 0) * 1000) / 1000} FTE, ${LOCN[f.loc] || f.loc || "location not given"}`).join("; ");
-          a.fteTotal = Math.round(fl.reduce((s, f) => s + (f.fte == null ? 1 : +f.fte || 0), 0) * 1000) / 1000;
-          return { id: r.id, num: r.num, version: r.version, title: r.title, sponsor: m.sponsor || "", division: r.division, status: r.status, sent_at: r.sent_at, answered_at: r.answered_at, reminders: r.reminders || 0, fins_done: r.fins_done || "", fin_review: r.fin_review || "", answer: a }; });
+        const out = rows.map((r) => { const m = obj(r.meta); const a = hiveAnswerFor(level, r.status, obj(r.answer)); const fl = (a.fte && a.fte.list) || [];
+          if (fl.length) {
+            a.fteText = fl.map((f, i) => `Position ${i + 1}: ${f.pos === "other" ? "Other (" + (f.title || "no title") + ")" : (POSN[f.pos] || f.pos || "?") + (f.title ? " (" + f.title + ")" : "")}, ${Math.round((f.fte == null ? 1 : +f.fte || 0) * 1000) / 1000} FTE, ${LOCN[f.loc] || f.loc || "location not given"}`).join("; ");
+            a.fteTotal = Math.round(fl.reduce((s, f) => s + (f.fte == null ? 1 : +f.fte || 0), 0) * 1000) / 1000;
+          }
+          return { id: r.id, num: r.num, version: r.version, title: r.title, sponsor: m.sponsor || "", division: r.division, status: r.status, sent_at: r.sent_at, answered_at: r.answered_at, reminders: r.reminders || 0, fins_done: r.fins_done || "", fin_review: level === "limited" ? "" : r.fin_review || "", answer: a }; });
         await logFn(db, "_export", user.name, `downloaded Hive responses (.csv): ${session}, ${range === "custom" ? body.from + " to " + body.to : range}, ${out.length} rows`).run();
         return json({ rows: out });
       }
       if (route === "hive/finsdone" && method === "POST") {
         const id = String(body.id || "");
         if (!ID_RE.test(id)) return bad("Bad card");
+        if (!(await db.prepare("SELECT id FROM hive_cards WHERE id = ?").bind(id).first())) return bad("That card is gone.", 404);
+        // A manual mark, made by whoever entered it in FiNS: who and when are kept on the card and in its history.
         await db.batch([db.prepare("UPDATE hive_cards SET fins_done = ?, updated_at = ? WHERE id = ?").bind(body.done ? `${t}|${user.name}` : null, t, id), logFn(db, id, user.name, body.done ? "marked the office's answer entered in FiNS" : "unmarked “entered in FiNS”"), touch()]);
         return json({ ok: true });
       }
@@ -1188,8 +1285,8 @@ export async function onRequest(context) {
         return bad("Bad request");
       }
       if (route === "hive/outbox" && method === "GET") {
-        const rows = (await db.prepare("SELECT id, at, to_addr, subject, kind, sent, error FROM outbox ORDER BY id DESC LIMIT 100").all()).results || [];
-        return json({ outbox: rows, mailReady: mailReady(env) });
+        const rows = (await db.prepare("SELECT id, at, to_addr, subject, kind, sent, error, note FROM outbox ORDER BY id DESC LIMIT 100").all()).results || [];
+        return json({ outbox: rows, mailReady: mailReady(env), email: await emailCfg(db) });
       }
       if (route === "hive/outbox-one" && method === "GET") {
         const r = await db.prepare("SELECT * FROM outbox WHERE id = ?").bind(+url.searchParams.get("id") || 0).first();
