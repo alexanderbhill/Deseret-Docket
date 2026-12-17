@@ -43,8 +43,16 @@ export const assets = {
   },
 };
 
+// Tests start from an empty Hive (no starting routing data) unless they pass { seed: true }; tests/hive-seed.test.js
+// covers the starting data itself.
 export function makeEnv(extra = {}) {
-  return { DB: fakeD1(), ASSETS: assets, ...extra };
+  const { seed, ...rest } = extra;
+  const DB = fakeD1();
+  if (!seed) {
+    DB.raw.exec("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT, by TEXT, at TEXT)");
+    DB.raw.exec("INSERT INTO settings (k, v, by, at) VALUES ('hive_seeded', 'skipped in tests', 'test', '')");
+  }
+  return { DB, ASSETS: assets, ...rest };
 }
 
 export const ORIGIN = "https://docket.test";

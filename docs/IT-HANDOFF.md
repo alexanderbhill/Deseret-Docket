@@ -217,6 +217,16 @@ The database is small (tens of megabytes). Back up the SQLite file every night w
 keep at least 30 days. On Cloudflare today, D1's Time Travel keeps 7 days (30 on a paid plan). Restore a copy once a
 session to make sure the backup works.
 
+### Hive routing starts filled in
+
+The Hive's routing (which divisions each Utah Code chapter goes to, and the Send and CC people for every division) is
+in the code, in `lib/hive-seed.js`. The first time the site runs against a **new, empty** database, it copies that in,
+so an in-house install starts with the same routing as the current site; nobody needs to upload a spreadsheet. It only
+fills in parts that are empty and only runs once per database (the `hive_seeded` setting records it), so it never
+overwrites what staff have entered. After that, staff change it one row or one division at a time in
+**Hive → Settings** (Code routing, Custom divisions, Who gets requests). If you move the existing database over instead
+of starting fresh, its own routing carries over and the starting data isn't used.
+
 **Done when:** the site loads at its office address from inside the network, the email job's history shows a run every
 15 minutes, and last night's backup restores.
 
