@@ -86,6 +86,8 @@ async function ensureSchema(db) {
   for (const col of ["departments", "divisions", "designations", "priority", "assignees", "meta", "position", "ag_action", "cpos"]) {
     try { await db.prepare(`ALTER TABLE bills ADD COLUMN ${col} TEXT`).run(); } catch { /* already there */ }
   }
+  // An email sign-up's link to an account, waiting for the confirmation link to be clicked (SEC-003).
+  try { await db.prepare("ALTER TABLE email_subs ADD COLUMN pending_user TEXT").run(); } catch { /* already there */ }
   // Carry over the old single division (now a department) and flag (now the office priority).
   await db.batch([
     db.prepare(`UPDATE bills SET departments = json_array(division) WHERE departments IS NULL AND division IS NOT NULL AND division <> ''`),
@@ -295,8 +297,27 @@ function cleanOpts(o, signedIn) {
     words: (Array.isArray(o.words) ? o.words : []).map((w) => String(w).trim().slice(0, 60)).filter(Boolean).slice(0, 50),
   };
 }
+// Email updates for a signed-in account always go to the email on the account (checked when the account was approved),
+// so they need no confirmation. Someone else's older sign-up for that same address is taken over.
+async function accountEmail(db, user) {
+  const u = await db.prepare("SELECT email FROM users WHERE username = ?").bind(user.name).first().catch(() => null);
+  return String((u && u.email) || user.email || "").trim().toLowerCase();
+}
+async function accountSub(db, user, opts) {
+  const email = await accountEmail(db, user);
+  if (!EMAIL_RE.test(email)) return { error: "Your account doesn't have an email yet. Add one under Your account → Your profile." };
+  const t = new Date().toISOString();
+  const cur = await db.prepare("SELECT * FROM email_subs WHERE username = ? OR email = ? ORDER BY (username = ?) DESC LIMIT 1").bind(user.name, email, user.name).first();
+  if (cur) await db.batch([db.prepare("DELETE FROM email_subs WHERE email = ? AND id <> ?").bind(email, cur.id), db.prepare("UPDATE email_subs SET email = ?, username = ?, opts = ?, pending = NULL, pending_user = NULL, confirmed = 1 WHERE id = ?").bind(email, user.name, JSON.stringify(opts), cur.id)]);
+  else {
+    await db.prepare("DELETE FROM email_subs WHERE email = ?").bind(email).run();
+    await db.prepare("INSERT INTO email_subs (id, email, token, confirmed, username, opts, pending, created_at, confirm_sent_at, last) VALUES (?, ?, ?, 1, ?, ?, NULL, ?, NULL, '{}')")
+      .bind(rand(8), email, rand(20), user.name, JSON.stringify(opts), t).run();
+  }
+  return { email, opts };
+}
 // Email alerts and confirmations. Outlook (Microsoft Graph, from MAIL_MAILBOX) when it's set up, otherwise Resend.
-async function sendMail(env, msgs) {
+async function sendMail(env, db, msgs, kind) {
   if (graphMailReady(env)) { for (const m of msgs) await graphSend(env, m); return { via: "outlook", n: msgs.length }; }
   const from = env.MAIL_FROM || env.EMAIL_FROM;
   if (!env.RESEND_API_KEY || !from) throw new Error("Email isn't set up yet (Outlook: MAIL_MAILBOX and the MS_* settings; or Resend: RESEND_API_KEY and MAIL_FROM)");
@@ -385,7 +406,8 @@ export async function onRequest(context) {
     const t = url.searchParams.get("t") || "";
     const s = /^[0-9a-f]{40}$/.test(t) ? await db.prepare("SELECT * FROM email_subs WHERE token = ?").bind(t).first() : null;
     if (!s) return Response.redirect(new URL("/#email-invalid", url), 302);
-    await db.prepare("UPDATE email_subs SET confirmed = 1, opts = COALESCE(pending, opts), pending = NULL WHERE id = ?").bind(s.id).run();
+    // The account link waits in pending_user until now, and never replaces a sign-up's existing account.
+    await db.prepare("UPDATE email_subs SET confirmed = 1, opts = COALESCE(pending, opts), pending = NULL, username = COALESCE(username, pending_user), pending_user = NULL WHERE id = ?").bind(s.id).run();
     return Response.redirect(new URL(`/#email-${t}`, url), 302);
   }
   if (route === "unsubscribe") {
@@ -514,7 +536,7 @@ export async function onRequest(context) {
           marks.push([s, e.type, e.stamp]);
         }
         for (const q of quiet) { const s = subs.get(q.id); if (s && /^[a-z]{2,8}$/.test(q.type || "")) marks.push([s, q.type, q.stamp]); }
-        if (msgs.length) await sendMail(env, msgs);
+        if (msgs.length) await sendMail(env, db, msgs, "alerts");
         const stmts = [];
         for (const [s, type, stamp] of marks) {
           const last = obj(s.last); last[type] = String(stamp || new Date().toISOString()); s.last = JSON.stringify(last);
@@ -528,22 +550,31 @@ export async function onRequest(context) {
 
     // ---------------- email sign-up (guests too)
     if (route === "subscribe" && method === "POST") {
+      // Signed in: alerts go to the email on the account (checked when the account was approved). Any typed address
+      // is ignored, so nobody can tie someone else's address to their account.
+      if (user) {
+        const r = await accountSub(db, user, cleanOpts(body.opts, true));
+        return r.error ? bad(r.error) : json({ ok: true, account: true, email: r.email, opts: r.opts });
+      }
+      // Guests, by email only. If the address belongs to an account, that link is kept in pending_user and applied
+      // only when the confirmation link (sent to that address) is clicked. This route never changes a sign-up's account.
       const email = String(body.email || "").trim().toLowerCase();
       if (!EMAIL_RE.test(email)) return bad("That doesn't look like an email address.");
-      const opts = cleanOpts(body.opts, !!user);
+      const opts = cleanOpts(body.opts, false);
       const now = new Date();
       const cur = await db.prepare("SELECT * FROM email_subs WHERE email = ?").bind(email).first();
       if (cur && cur.confirm_sent_at && now - new Date(cur.confirm_sent_at) < 5 * 60e3) return json({ ok: true, wait: true });
+      const acct = await db.prepare("SELECT username FROM users WHERE lower(email) = ? AND disabled = 0").bind(email).first().catch(() => null);
       const token = cur ? cur.token : rand(20);
       if (cur) {
-        await db.prepare("UPDATE email_subs SET pending = ?, confirm_sent_at = ?, username = COALESCE(?, username) WHERE id = ?")
-          .bind(JSON.stringify(opts), now.toISOString(), user ? user.name : null, cur.id).run();
+        await db.prepare("UPDATE email_subs SET pending = ?, confirm_sent_at = ?, pending_user = ? WHERE id = ?")
+          .bind(JSON.stringify(opts), now.toISOString(), acct ? acct.username : null, cur.id).run();
       } else {
-        await db.prepare("INSERT INTO email_subs (id, email, token, confirmed, username, opts, pending, created_at, confirm_sent_at, last) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, '{}')")
-          .bind(rand(8), email, token, user ? user.name : null, JSON.stringify(opts), JSON.stringify(opts), now.toISOString(), now.toISOString()).run();
+        await db.prepare("INSERT INTO email_subs (id, email, token, confirmed, username, opts, pending, created_at, confirm_sent_at, last, pending_user) VALUES (?, ?, ?, 0, NULL, ?, ?, ?, ?, '{}', ?)")
+          .bind(rand(8), email, token, JSON.stringify(opts), JSON.stringify(opts), now.toISOString(), now.toISOString(), acct ? acct.username : null).run();
       }
       const m = confirmEmail(url.origin, token, !!(cur && cur.confirmed));
-      await sendMail(env, [{ to: email, ...m }]);
+      await sendMail(env, db, [{ to: email, ...m }], "subscribe-confirm");
       return json({ ok: true });
     }
     if (route === "sub") {
@@ -562,21 +593,13 @@ export async function onRequest(context) {
     //   GET /api/mysub  { email, on, opts }      POST /api/mysub { opts } | { off: true }
     if (route === "mysub") {
       if (!user) return bad("Sign in first.", 401);
-      const u = await db.prepare("SELECT email FROM users WHERE username = ?").bind(user.name).first().catch(() => null);
-      const email = String((u && u.email) || user.email || "").trim().toLowerCase();
+      const email = await accountEmail(db, user);
       if (!EMAIL_RE.test(email)) return method === "GET" ? json({ email: "", on: false, opts: null }) : bad("Your account doesn't have an email yet. Add one under Your account → Your profile.");
       const cur = await db.prepare("SELECT * FROM email_subs WHERE username = ? OR email = ? ORDER BY (username = ?) DESC LIMIT 1").bind(user.name, email, user.name).first();
       if (method === "GET") return json({ email, on: !!(cur && cur.confirmed), opts: cur ? cleanOpts(obj(cur.opts), true) : null });
       if (body.off) { if (cur) await db.prepare("DELETE FROM email_subs WHERE id = ?").bind(cur.id).run(); return json({ ok: true, on: false }); }
-      const opts = cleanOpts(body.opts, true), t = new Date().toISOString();
-      if (cur) await db.batch([db.prepare("DELETE FROM email_subs WHERE email = ? AND id <> ?").bind(email, cur.id), db.prepare("UPDATE email_subs SET email = ?, username = ?, opts = ?, pending = NULL, confirmed = 1 WHERE id = ?").bind(email, user.name, JSON.stringify(opts), cur.id)]);
-      else {
-        // Someone else's old sign-up for this address (made before it was linked to an account) is taken over.
-        await db.prepare("DELETE FROM email_subs WHERE email = ?").bind(email).run();
-        await db.prepare("INSERT INTO email_subs (id, email, token, confirmed, username, opts, pending, created_at, confirm_sent_at, last) VALUES (?, ?, ?, 1, ?, ?, NULL, ?, NULL, '{}')")
-          .bind(rand(8), email, rand(20), user.name, JSON.stringify(opts), t).run();
-      }
-      return json({ ok: true, on: true, email, opts });
+      const r = await accountSub(db, user, cleanOpts(body.opts, true));
+      return r.error ? bad(r.error) : json({ ok: true, on: true, email: r.email, opts: r.opts });
     }
 
     // ---------------- everything below needs a signed-in account
