@@ -18,7 +18,8 @@ export function fakeD1() {
       bind(...a) { args = a.map(clean); return st; },
       async first(col) { const r = s.prepare(sql).get(...args); return r ? (col ? r[col] : plain(r)) : null; },
       async all() { return { results: s.prepare(sql).all(...args).map(plain) }; },
-      async run() { const r = s.prepare(sql).run(...args); return { success: true, meta: { changes: Number(r.changes) } }; },
+      async run() { return st.runSync(); },
+      runSync() { const r = s.prepare(sql).run(...args); return { success: true, meta: { changes: Number(r.changes) } }; },
     };
     return st;
   };
@@ -26,7 +27,8 @@ export function fakeD1() {
     prepare,
     async batch(stmts) {
       s.exec("BEGIN");
-      try { const out = []; for (const st of stmts) out.push(await st.run()); s.exec("COMMIT"); return out; }
+      // All at once, like D1: nothing else runs in the middle of a batch.
+      try { const out = []; for (const st of stmts) out.push(st.runSync()); s.exec("COMMIT"); return out; }
       catch (e) { s.exec("ROLLBACK"); throw e; }
     },
     raw: s,

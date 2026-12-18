@@ -156,7 +156,7 @@ on the Admin page.
    and can't change anything. The server builds every Hive response (`hive/state`, `hive/responses`, `hive/log`,
    `hive/summary`) from these permissions (`hiveLevel` in `functions/api/[[route]].js`): interns and other accounts get
    status only, with no dollar amounts, answer text, names typed into answers, recipient emails or tokens.
-7. **Bills page:** the **Office fiscal note** column shows ✗ (not answered), ✓ (answered) or ○ (no request needed);
+7. **Bills page:** the **Office fiscal note** column shows ✗ (not answered), ✓ (answered), ⚑ (left out) or ○ (no request needed, on older cards);
    hover or tap it for the whole story. `GET /api/hive/summary`.
 8. Until Outlook (`MAIL_MAILBOX` + `MS_*`) or Resend is set up, emails are saved to the **Outbox** instead of sent.
    **Admin → Email → Send emails** is a master switch, **off until an admin turns it on** (settings key `email_cfg`): while
@@ -167,6 +167,16 @@ on the Admin page.
    (email isn't set up), or failed. Changes to the switch are logged (`GET/POST /api/email`, admins).
 9. The answer pages (`/respond/…`, `/review/…`) never record anything when they're opened: only a POST from a button
    press does, so email link scanners can't answer for anyone.
+10. **Routing sends only the bill and the divisions.** `POST /api/hive/route` takes `{ id, divisions }` and
+   `POST /api/hive/clear` takes `{ id, out: true }` (or `{ id, undo: true }`). The server checks the divisions against the
+   Hive's list and works out the assessment, title and bill PDF itself with `site/assess.js` (the same code the Inbox
+   card uses) from `site/data/<session>/hive/<BILL>.json`, which `tools/build_hive.py` writes in each data update. So
+   nothing long or full of bill text is posted from the browser, and the firewall doesn't need exceptions for it.
+   Repeating a request (a double click, a held-down Enter) changes nothing, and the queue is claimed before it's
+   emailed so two sends at once can't email a division twice.
+11. **Hive → Settings → Automatic summaries** (settings key `hive_opts`) turns the automatic assessment off or on: on
+   Inbox cards, in request emails and in the explanations filled in on the Probable impact form. Routing suggestions
+   don't change.
 
 In the Inbox, **⚑ Leave out** (key `L`) takes a bill out of the fiscal note process: the card is flagged (status
 `excluded`), nobody is emailed, and it's listed under **⚑ Left out** (⚑ in the Bills page column) until **Put back**.
@@ -234,8 +244,10 @@ Deployments → pick an earlier deployment → **Rollback to this deployment**.
 
 A department or division with `"designate": false` in `site/config.json` (today: the **Executive** department, and
 **Administration → Finance**) is used for accounts, Hive routing, the implementation tracker and the org
-chart, but is never offered as a bill's department or division. Hive → Settings → **Custom divisions** adds routing-only
-units (a name and Send/CC emails) stored in the `hive_customdivs` setting.
+chart, but is never offered as a bill's department or division. `hiveSections` in `site/config.json` lists the
+permanent Hive-only sections from the routing sheet (Tax, Litigation, GRAMA …), shown under **Other sections**; they
+keep their `cu-…` ids. Hive → Settings → **Custom divisions** adds more routing-only units (a name and Send/CC emails),
+stored in the `hive_customdivs` setting.
 
 ## Waggle (interns)
 

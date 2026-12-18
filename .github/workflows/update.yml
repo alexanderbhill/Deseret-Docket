@@ -44,6 +44,12 @@ jobs:
         run: |
           pip install -q pdfplumber && python3 -I build_interim.py new-data --prev site/data || echo "Study items failed; the bill data still publishes."
 
+      # Hive: one small file per bill with what the automatic assessment needs, so the server works it out itself
+      # when a bill is routed (nothing downloaded)
+      - name: Hive bill files
+        run: |
+          python3 -I tools/build_hive.py new-data || echo "Hive bill files failed; the site reads bills.json instead."
+
       - name: Swap in the new data
         run: |
           rm -rf site/data && mv new-data site/data

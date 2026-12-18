@@ -18,6 +18,9 @@
 //   POST /api/waggle/settings   { to: [usernames], floorTime, floorWhen, rooms } (lead)
 // Hive (accounts that can open it; Executive sections get it automatically; interns see what Admin allows):
 //   GET  /api/hive/state?session=  cards, requests, contacts, settings      GET /api/hive/summary?session=  per-bill status for the Bills column
+//   POST /api/hive/route           { id, divisions }  queue a bill; the server works out its assessment, title and PDF
+//   POST /api/hive/clear           { id, out: true } leave a bill out  ·  { id, undo: true } put it back in the Inbox
+//   POST /api/hive/opts            { summaries }  Hive settings (full Hive access)
 //   POST /api/hive/remind          { id, mode: "replace" | "add" }           POST /api/hive/finsdone { id, done }
 //   GET/POST /api/hive/fins        FiNS email intake: settings, log, check now, test a pasted email (admin)
 //   POST /api/bills/import       { rows, file } the office's Excel bill tracker → office fields (admin); { undo: true } reverses the last one
@@ -33,7 +36,7 @@
 // The email job (GitHub Actions, header X-Cron-Key):
 //   GET  /api/cron/subs          confirmed subscriptions and the bills each one covers
 //   POST /api/cron/send          { emails: [...] } sends through Resend and records what went out
-import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
+import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, siteConfig, permSections, routeUnits, unitConfig, assessCard, hiveOpts, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
 import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
@@ -418,13 +421,6 @@ async function codeRoutes(db) {
   const s = await db.prepare("SELECT v FROM settings WHERE k = 'hive_coderoutes'").first();
   const o = obj(s && s.v);
   return { rows: Array.isArray(o.rows) ? o.rows : [], file: o.file || "", by: o.by || "", at: o.at || "" };
-}
-// Suggested FiNS answers worked out in the browser from the bill text and the Code sections it amends.
-const BURDENS = ["high-dec", "med-dec", "low-dec", "none", "low-inc", "med-inc", "high-inc"];
-function cleanFinsSug(f) {
-  f = f && typeof f === "object" ? f : {};
-  return { secs: (Array.isArray(f.secs) ? f.secs : []).map(String).filter((x) => /^[0-9A-Za-z-]{1,24}$/.test(x)).slice(0, 40), burden: BURDENS.includes(f.burden) ? f.burden : "none",
-    burdenWhy: String(f.burdenWhy || "").slice(0, 2000), revWhy: String(f.revWhy || "").slice(0, 2000), expWhy: String(f.expWhy || "").slice(0, 2000), fte: !!f.fte, impact: f.impact === "yes" ? "yes" : f.impact === "no" ? "no" : "" };
 }
 // Everything the Bills page's fiscal note column needs: per bill, each card (version) and each division's request.
 async function fnSummary(env, db, origin, session, level = "full") {
@@ -1018,16 +1014,15 @@ export async function onRequest(context) {
       await ensureHive(db);
       const t = new Date().toISOString();
       const touch = () => db.prepare("INSERT INTO hive_activity (username, at) VALUES (?, ?) ON CONFLICT(username) DO UPDATE SET at=excluded.at").bind(user.name, t);
-      const ID_RE = /^\d{4}[A-Z0-9]{2,4}\/[A-Z]{2,4}\d{4}\/[A-Za-z0-9 .\-]{1,40}$/;
-      const cleanAi = (a) => {
-        a = a && typeof a === "object" ? a : {};
-        return { divs: (Array.isArray(a.divs) ? a.divs : []).filter((d) => DIV_RE.test(d)).slice(0, 30), need: ["likely", "unlikely", "unsure"].includes(a.need) ? a.need : "unsure",
-          why: String(a.why || "").slice(0, 600), sum: String(a.sum || "").slice(0, 1200), conf: Math.max(0, Math.min(100, Math.round(+a.conf || 0))), src: a.src === "ai" ? "ai" : "auto",
-          fins: cleanFinsSug(a.fins),
-          // One assessment per kind of impact the form asks about, and whether the divisions came from the Code routing table.
-          kinds: (Array.isArray(a.kinds) ? a.kinds : []).filter((k) => k && ["state", "reg", "duties"].includes(k.k)).slice(0, 3)
-            .map((k) => ({ k: k.k, level: ["likely", "unlikely", "unsure"].includes(k.level) ? k.level : "unsure", why: String(k.why || "").slice(0, 400), conf: Math.max(0, Math.min(100, Math.round(+k.conf || 0))) })),
-          route: a.route && typeof a.route === "object" ? { src: ["code", "ai", "keywords"].includes(a.route.src) ? a.route.src : "keywords", codes: (Array.isArray(a.route.codes) ? a.route.codes : []).map(String).filter((x) => /^[0-9A-Za-z.-]{1,24}$/.test(x)).slice(0, 6) } : null };
+      // session/bill/version. Resolutions have three digits (HJR001), bills four (HB0001).
+      const ID_RE = /^\d{4}[A-Z0-9]{2,4}\/[A-Z]{2,4}\d{3,4}\/[A-Za-z0-9 .\-]{1,40}$/;
+      // The assessment, title and PDF for a card, worked out here from the site's own data (the browser sends only the id).
+      const cardFacts = async (id) => {
+        const [session, num, version] = id.split("/");
+        const [cfg, cr, opts] = await Promise.all([unitConfig(env, db, url.origin), codeRoutes(db), hiveOpts(db)]);
+        const known = new Set((cfg.divisions || []).map((d) => d.id));
+        const units = new Set((cfg.divisions || []).filter((d) => d.dept !== "executive" || d.id === EXEC_UNIT).map((d) => d.id));
+        return { session, num, version, units, ...(await assessCard(env, url.origin, { session, num, version, rows: cr.rows, known, units, summaries: opts.summaries })) };
       };
       if (route === "hive/state" && method === "GET") {
         const session = String(url.searchParams.get("session") || "");
@@ -1042,7 +1037,7 @@ export async function onRequest(context) {
           cards: cards.map((c) => hiveCardOut(c, level, panels)),
           requests: reqs.map((r) => hiveReqOut(r, level)),
           stats: allReqs, contacts: {}, sectionEmails: {},
-          mailReady: mailReady(env), mailVia: mailVia(env), me: user.name, customDivs: await customUnits(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] },
+          mailReady: mailReady(env), mailVia: mailVia(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] },
           panels, level, maxAuto: MAX_AUTO_REMINDERS,
         };
         // Division contact lists and section emails: full Hive access only.
@@ -1059,18 +1054,33 @@ export async function onRequest(context) {
       if (route === "hive/route" && method === "POST") {
         const id = String(body.id || "");
         if (!ID_RE.test(id)) return bad("Bad card");
-        const divs = [...new Set((Array.isArray(body.divisions) ? body.divisions : []).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 30);
-        if (!divs.length) return bad("Pick at least one division.");
-        const ai = cleanAi(body.ai);
-        const kept = ai.divs.length && ai.divs.length === divs.length && ai.divs.every((d) => divs.includes(d)) ? 1 : 0;
-        const [session, num, version] = id.split("/");
+        const raw = Array.isArray(body.divisions) ? body.divisions : [];
+        if (raw.length > 30 || raw.some((d) => typeof d !== "string" || !DIV_RE.test(d))) return bad("Pick divisions from the list.");
         const cur = await db.prepare("SELECT * FROM hive_cards WHERE id = ?").bind(id).first();
-        if (cur && !["new", "cleared", "excluded", "queued"].includes(cur.status)) return bad("That bill was already sent. Use Reroute or Remind to follow up.");
-        const meta = { ...obj(cur && cur.meta), ...(/^https:\/\/le\.utah\.gov\/Session\/\d{4}\/bills\/[a-z]+\/[A-Z0-9]+\.pdf$/.test(String(body.pdf || "")) ? { pdf: String(body.pdf) } : {}) };
+        if (cur && !["new", "cleared", "excluded", "queued"].includes(cur.status)) return bad("That bill was already sent. Use Reroute or Remind to follow up.", 409);
+        const f = await cardFacts(id);
+        const divs = [...new Set(raw.map(hiveUnit))];
+        const unknown = divs.filter((d) => !f.units.has(d));
+        if (unknown.length) return bad("One of those divisions isn't on the Hive's list anymore. Reload the page and pick again.");
+        if (!divs.length) return bad("Pick at least one division.");
+        // The same bill queued again for the same divisions (a double click or a held-down Enter): nothing to change.
+        if (cur && cur.status === "queued" && cur.poc === user.name) {
+          const was = arr(cur.divisions);
+          const open = ((await db.prepare("SELECT division FROM hive_requests WHERE card_id = ? AND status IN ('queued', 'sending')").bind(id).all()).results || []).map((r) => r.division);
+          if (was.length === divs.length && divs.every((d) => was.includes(d)) && open.length === divs.length) return json({ ok: true, already: true });
+        }
+        if (!f.found && !cur) return bad("That bill isn't in the site's data yet. Try again after the next data update.", 404);
+        const ai = f.ai;
+        const kept = ai.divs.length && ai.divs.length === divs.length && ai.divs.every((d) => divs.includes(d)) ? 1 : 0;
+        const title = (f.title || (cur && cur.title) || "").slice(0, 300);
+        const prev = await db.prepare("SELECT id FROM hive_cards WHERE session = ? AND num = ? AND id <> ? AND status <> 'new' ORDER BY COALESCE(routed_at, updated_at) DESC LIMIT 1").bind(f.session, f.num, id).first();
+        // The PDF: the bill version's own, from the site's data; a FiNS card keeps the one its email named.
+        const meta = { ...obj(cur && cur.meta) };
+        if (f.pdf) meta.pdf = f.pdf;
         const stmts = [
           db.prepare(`INSERT INTO hive_cards (id, session, num, version, title, status, ai, divisions, kept_ai, poc, routed_at, prev, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET status='queued', ai=excluded.ai, divisions=excluded.divisions, kept_ai=excluded.kept_ai, poc=excluded.poc, routed_at=excluded.routed_at, updated_at=excluded.updated_at`)
-            .bind(id, session, num, version, String(body.title || "").slice(0, 300), JSON.stringify(ai), JSON.stringify(divs), kept, user.name, t, String(body.prev || "").slice(0, 80) || null, t, t),
+            ON CONFLICT(id) DO UPDATE SET status='queued', title=excluded.title, ai=excluded.ai, divisions=excluded.divisions, kept_ai=excluded.kept_ai, poc=excluded.poc, routed_at=excluded.routed_at, prev=excluded.prev, updated_at=excluded.updated_at`)
+            .bind(id, f.session, f.num, f.version, title, JSON.stringify(ai), JSON.stringify(divs), kept, user.name, t, prev ? prev.id : null, t, t),
           db.prepare("UPDATE hive_cards SET meta = ? WHERE id = ?").bind(JSON.stringify(meta), id),
           db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id),
         ];
@@ -1082,24 +1092,39 @@ export async function onRequest(context) {
       if (route === "hive/clear" && method === "POST") {
         const id = String(body.id || "");
         if (!ID_RE.test(id)) return bad("Bad card");
-        const [session, num, version] = id.split("/");
-        const undo = !!body.undo;
-        const cur = await db.prepare("SELECT status FROM hive_cards WHERE id = ?").bind(id).first();
-        if (cur && !["new", "cleared", "excluded", "queued"].includes(cur.status)) return bad("That bill was already sent.");
+        const undo = body.undo === true;
+        const cur = await db.prepare("SELECT status, src FROM hive_cards WHERE id = ?").bind(id).first();
+        if (cur && !["new", "cleared", "excluded", "queued"].includes(cur.status)) return bad("That bill was already sent.", 409);
+        if (undo) {
+          if (!cur || !["cleared", "excluded"].includes(cur.status)) return json({ ok: true, already: true });
+          await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id), db.prepare("UPDATE hive_cards SET status = 'new' WHERE id = ? AND src = 'fins'").bind(id), logFn(db, id, user.name, "put back in the inbox"), touch()]);
+          return json({ ok: true });
+        }
         // "out": leave the bill out of the fiscal note process entirely (flagged, kept off the Inbox until put back).
-        const st = body.out ? "excluded" : "cleared";
-        if (undo) await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id), db.prepare("UPDATE hive_cards SET status = 'new' WHERE id = ? AND src = 'fins'").bind(id), logFn(db, id, user.name, "put back in the inbox"), touch()]);
-        else await db.batch([
+        // Older cards can be "cleared" (no request needed); the Inbox only offers Leave out now.
+        const st = body.out === false ? "cleared" : "excluded";
+        if (cur && cur.status === st) return json({ ok: true, already: true });
+        const f = await cardFacts(id);
+        if (!f.found && !cur) return bad("That bill isn't in the site's data yet. Try again after the next data update.", 404);
+        await db.batch([
           db.prepare(`INSERT INTO hive_cards (id, session, num, version, title, status, ai, divisions, poc, routed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET status=excluded.status, poc=excluded.poc, updated_at=excluded.updated_at`).bind(id, session, num, version, String(body.title || "").slice(0, 300), st, JSON.stringify(cleanAi(body.ai)), user.name, t, t, t),
+            ON CONFLICT(id) DO UPDATE SET status=excluded.status, poc=excluded.poc, updated_at=excluded.updated_at`).bind(id, f.session, f.num, f.version, String(f.title || "").slice(0, 300), st, JSON.stringify(f.ai), user.name, t, t, t),
           db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id),
           logFn(db, id, user.name, st === "excluded" ? "left out of the fiscal note process" : "no fiscal note request needed"), touch()]);
         return json({ ok: true });
       }
+      if (route === "hive/opts" && method === "POST") {
+        const cur = await hiveOpts(db);
+        const next = { ...cur, ...(typeof body.summaries === "boolean" ? { summaries: body.summaries } : {}) };
+        await db.batch([db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_opts', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(next), user.name, t),
+          ...(next.summaries !== cur.summaries ? [logFn(db, "_settings", user.name, `automatic summaries turned ${next.summaries ? "on" : "off"}`)] : [])]);
+        return json({ ok: true, opts: next });
+      }
       if (route === "hive/flush" && method === "POST") return json(await flushQueue(env, db, url.origin, user.name));
       if (route === "hive/reroute" && method === "POST") {
         const id = String(body.id || ""), div = hiveUnit(String(body.division || ""));
-        if (!ID_RE.test(id) || !DIV_RE.test(div)) return bad("Pick a division.");
+        if (!ID_RE.test(id) || !DIV_RE.test(div) || !(await routeUnits(env, db, url.origin)).has(div)) return bad("Pick a division.");
+        if (!(await db.prepare("SELECT id FROM hive_cards WHERE id = ?").bind(id).first())) return bad("That card is gone.", 404);
         const wrongs = (await db.prepare("SELECT id FROM hive_requests WHERE card_id = ? AND status IN ('wrong','nocontact')").bind(id).all()).results || [];
         const from = String(body.from || "");
         const stmts = [];
@@ -1143,7 +1168,8 @@ export async function onRequest(context) {
       }
       if (route === "hive/customdiv" && method === "POST") {
         // Custom divisions: a name plus who gets its requests. Stored in settings; contacts in hive_contacts like any division.
-        const list = await customUnits(db);
+        const scfg = await siteConfig(env, url.origin);
+        const list = await customUnits(db, scfg);
         const EMAIL_ONE = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/;
         const people = (l) => { const seen = new Set(), out = []; for (const x of Array.isArray(l) ? l : []) { const e = String((x && x.e) || "").trim().toLowerCase(), n = String((x && x.n) || "").trim().slice(0, 80); if (EMAIL_ONE.test(e) && !seen.has(e)) { seen.add(e); out.push({ n, e }); } } return out.slice(0, 15); };
         const save = (l) => db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_customdivs', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(l.map(({ id, name }) => ({ id, name }))), user.name, t);
@@ -1161,6 +1187,7 @@ export async function onRequest(context) {
         if (!cur) {
           if (list.length >= 40) return bad("That's the most custom divisions the Hive holds (40).");
           if (list.some((d) => d.name.toLowerCase() === name.toLowerCase())) return bad("There's already a custom division with that name.");
+          if ([...(scfg.divisions || []), ...permSections(scfg)].some((d) => String(d.name).toLowerCase() === name.toLowerCase())) return bad("There's already a division with that name.");
           if (!send.length) return bad("Add at least one email address to send requests to.");
           const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "unit";
           id = `cu-${slug}-${frand(2)}`;

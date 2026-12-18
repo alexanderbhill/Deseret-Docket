@@ -970,6 +970,28 @@
    "codes": []
   }
  ],
+ "_hiveSections_about": "Hive routing sections that aren't divisions on the office's list. They started as custom divisions from the routing sheet and are permanent now: they show in the Hive under their own heading, get requests like any division and keep their ids, so the routing table and contacts still point at them. Hive -> Settings -> Custom divisions can still add more.",
+ "hiveSections": {
+  "name": "Other sections",
+  "divisions": [
+   {"id": "cu-tax-4f9c", "name": "Tax"},
+   {"id": "cu-state-agency-counsel-sac-e816", "name": "State Agency Counsel (SAC)"},
+   {"id": "cu-commercial-enforcement-274b", "name": "Commercial Enforcement"},
+   {"id": "cu-antitrust-data-privacy-da90", "name": "Antitrust & Data Privacy"},
+   {"id": "cu-environment-health-env-f7c1", "name": "Environment & Health - ENV"},
+   {"id": "cu-natural-resources-8677", "name": "Natural Resources"},
+   {"id": "cu-environment-health-hhs-880d", "name": "Environment & Health - HHS"},
+   {"id": "cu-medicaid-fraud-control-unit-2b94", "name": "Medicaid Fraud Control Unit"},
+   {"id": "cu-highways-utilities-c2bf", "name": "Highways & Utilities"},
+   {"id": "cu-education-1bac", "name": "Education"},
+   {"id": "cu-justice-investigations-2305", "name": "Justice + Investigations"},
+   {"id": "cu-grama-16c1", "name": "GRAMA"},
+   {"id": "cu-litigation-4a74", "name": "Litigation"},
+   {"id": "cu-federalism-gambling-bills-c213", "name": "Federalism (Gambling Bills)"},
+   {"id": "cu-fcd-2025", "name": "FCD"},
+   {"id": "cu-swap-bills-justice-investiga-da89", "name": "SWAP bills (Justice + Investigations)"}
+  ]
+ },
  "designations": [
   {
    "id": "CCJJ",

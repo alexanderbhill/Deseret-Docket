@@ -56,7 +56,10 @@ const billDepts=()=>CONFIG.departments.filter(d=>d.designate!==false);
 const billDivs=()=>{const ok=new Set(billDepts().map(d=>d.id));return CONFIG.divisions.filter(d=>ok.has(d.dept)&&d.designate!==false)};
 // Hive custom divisions (added under Hive → Settings) are looked up here too.
 let FH_CUSTOM=[];
-const divById=id=>CONFIG.divisions.find(d=>d.id===id)||FH_CUSTOM.find(d=>d.id===id);
+// Permanent Hive sections (config.json → hiveSections): routing units that aren't divisions on the office's list.
+const HIVE_PERM='hive-sections';let _HSECS=null;
+const hiveSecs=()=>_HSECS||(CONFIG?(_HSECS=(((CONFIG.hiveSections||{}).divisions)||[]).map(d=>({id:d.id,name:d.name,dept:HIVE_PERM}))):[]);
+const divById=id=>CONFIG.divisions.find(d=>d.id===id)||hiveSecs().find(d=>d.id===id)||FH_CUSTOM.find(d=>d.id===id);
 const divName=id=>(divById(id)||{}).name||id;
 const priName=id=>(CONFIG.priorities.find(p=>p.id===id)||{}).name||'';
 const priColor=id=>(CONFIG.priorities.find(p=>p.id===id)||{}).color||'var(--muted)';

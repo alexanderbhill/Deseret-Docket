@@ -8,7 +8,7 @@
 //                               an explanation, and emails Finance for review. Suggested answers come from the bill.
 //                               Then a confirm page; nothing is saved until they press "Confirm and send".
 //   /respond/<token>?a=wrong    form: which division should get it instead
-import { ensureHive, unitConfig, logFn, answerStmts, settleCard, fteWords, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, FTE_HOURS, IMPACT_TYPES, billPdfUrl } from "../../lib/hive.js";
+import { ensureHive, hiveBill, unitConfig, logFn, answerStmts, settleCard, fteWords, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, FTE_HOURS, IMPACT_TYPES, billPdfUrl } from "../../lib/hive.js";
 import { BEE, BEE_CSS } from "../../lib/logo.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -74,12 +74,11 @@ async function suggestions(env, origin, card) {
   const ai = obj(card.ai), f = ai.fins || {};
   let secs = Array.isArray(f.secs) ? f.secs : [], gd = ai.sum || "";
   if (!secs.length || !gd) {
-    try {
-      const list = await (await env.ASSETS.fetch(new Request(`${origin}/data/${card.session}/bills.json`))).json();
-      const b = (Array.isArray(list) ? list : []).find((x) => x.n === card.num);
-      if (b) { secs = secs.length ? secs : b.secs || []; gd = gd || b.gd || ""; }
-    } catch { /* no data yet */ }
+    const b = await hiveBill(env, origin, card.session, card.num);
+    if (b) { secs = secs.length ? secs : b.secs || []; gd = gd || b.gd || ""; }
   }
+  // Automatic summaries turned off (Hive → Settings): the Code sections only, no written explanations.
+  if (ai.off) return { secs: secs.slice(0, 40), burden: f.burden || "none", burdenWhy: "", expWhy: "", fte: !!f.fte, impact: f.impact || "" };
   const prov = provisions(gd);
   let burden = f.burden, burdenWhy = f.burdenWhy;
   if (!burden) {

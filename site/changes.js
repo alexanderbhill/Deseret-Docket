@@ -3,6 +3,12 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-18','Hive: smoother Inbox, permanent routing sections, and a summaries switch',[
+   'Queue and Leave out now work on the first try on every card (you no longer have to skip and come back), and a double click or a held-down Enter queues a bill only once.',
+   '<b>No request needed</b> is gone: <b>⚑ Leave out</b> (or the L key) is the one way to take a bill out, and it works again.',
+   'The sections from the routing sheet (Tax, Litigation, GRAMA and the rest) are permanent now, under <b>Other sections</b>. Custom divisions can still be added.',
+   'Hive → Settings → <b>Automatic summaries</b> turns the automatic assessment on cards, in emails and in the form’s explanations on or off. Routing suggestions stay either way.',
+   'Routing a bill now sends only the bill and the divisions; the site works out the assessment and the bill’s PDF itself. Resolutions (H.J.R. 1 and the like) can be routed too.']],
  ['2026-12-17','Hive: Code routing reaches every division and every address',[
    'A bill now gets a request for <b>every</b> division its Code sections route to (it stopped at four before), and a Code chapter with no division yet no longer hides the routed title above it.',
    'Routing workbook upload: addresses separated only by spaces are read one by one; divisions that only appear on shared rows keep their own people (the email directory decides when it can, otherwise you’re warned they share addresses); a division listed only with CC addresses comes through; and uploading again updates the sections an earlier upload made.']],
