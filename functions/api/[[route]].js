@@ -420,7 +420,7 @@ const hiveLogLine = (what, level) => (level === "full" || level === "finance" ? 
 // …and "Tax Commission (Ann Smith)", the name a division typed into its answer, becomes "Tax Commission".
 const hiveLogRow = (l, level) => (level === "full" || level === "finance" ? l : { ...l, by: String(l.by || "").replace(/\s*\(.*\)$/, ""), what: hiveLogLine(l.what, level) });
 // The routing table: what's been uploaded or set by hand, plus every Utah Code title and chapter it doesn't list yet
-// (lib/utah-code.js), with no division, so nothing in the Code is missing from it.
+// (lib/utah-code.js), with no division, so no title of the Code is missing from it.
 async function codeRoutes(db) {
   const s = await db.prepare("SELECT v FROM settings WHERE k = 'hive_coderoutes'").first();
   const o = obj(s && s.v);

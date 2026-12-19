@@ -33,7 +33,7 @@ function wrapScore(S){
   const pct=dec.length?Math.round(won.length/dec.length*100):0;
   return `<div class="card"><div class="score-hd"><div class="score-big"><b>${dec.length?pct+'%':'—'}</b><span>of decided positions went the office’s way</span></div>
     <div class="stat3"><div><span>Positions taken</span><b>${rows.length}</b></div><div><span>Decided</span><b>${dec.length}</b></div><div><span>Went our way</span><b>${won.length}</b></div><div><span>Still pending</span><b>${rows.length-dec.length}</b></div></div>
-    <button class="btn" id="scoreCsv">Download .csv</button></div>
+    <button class="btn" id="scoreCsv">${ic('download')}Download Excel file</button></div>
    ${Object.keys(byDept).length?`<h3 style="font-family:var(--sans);font-size:17px">By department</h3>${Object.entries(byDept).map(([d,x])=>`<div class="fh-dep"><span><b>${esc(d==='none'?'No department':deptName(d))}</b></span><div class="bar" style="--c:${d==='none'?'var(--muted)':deptColor(d)}"><i style="width:${Math.round(x.w/x.n*100)}%"></i></div><span class="small">${x.w} of ${x.n} (${Math.round(x.w/x.n*100)}%)</span></div>`).join('')}`:''}
    <div class="tablewrap" style="margin-top:16px"><table class="compact"><thead><tr><th>Bill</th><th>Title</th><th>Office position</th><th>Outcome</th><th>Matched?</th></tr></thead><tbody>${rows.sort((a,b)=>SORTS.num(a.b,b.b)).map(r=>`<tr><td><a class="billnum" href="${billHref(r.b)}">${esc(shortNum(r.b.num))}</a></td><td class="serif">${esc(r.b.title)}</td><td><span class="pos" style="--c:${posColor(posOf(r.b))}">${esc(posName(posOf(r.b)))}</span></td><td>${r.o?`<span class="pill ${r.o.k}">${esc(r.o.l)}</span>`:'<span class="muted">Pending</span>'}</td><td>${r.matched===null?'—':r.matched?'<b style="color:var(--green)">Yes</b>':'<b style="color:var(--maroon)">No</b>'}</td></tr>`).join('')||'<tr><td colspan="5">No positions taken this session.</td></tr>'}</tbody></table></div>
    <p class="small muted">“Went our way” means a supported bill passed or an opposed bill died. Neutral positions aren’t counted. Useful for the annual report and the budget request.</p></div>`;
@@ -126,8 +126,10 @@ function pagePacket(session,num){
 
 function wrapBind(){
   app.querySelectorAll('[data-wrapv]').forEach(b=>b.onclick=()=>{WRAPVIEW=b.dataset.wrapv;history.replaceState(null,'','#postsession-'+WRAPVIEW);route(true)});
-  on('scoreCsv','onclick',()=>{const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;const rows=scoreRows(UI.session);const lines=[['Bill','Title','Position','Outcome','Matched','Departments'].map(q).join(',')].concat(rows.map(r=>[shortNum(r.b.num),r.b.title,posName(posOf(r.b)),r.o?r.o.l:'Pending',r.matched===null?'':r.matched?'Yes':'No',deptsOf(r.b).map(deptName).join('; ')].map(q).join(',')));
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}));a.download=`scorecard-${UI.session}.csv`;document.body.appendChild(a);a.click();a.remove()});
+  on('scoreCsv','onclick',()=>{const rows=scoreRows(UI.session);
+    xlsxDownload(`Session scorecard ${UI.session}.xlsx`,{sheet:`Scorecard ${UI.session}`,head:['Bill','Title','Position','Outcome','Matched','Departments'],
+      rows:rows.map(r=>[shortNum(r.b.num),r.b.title,posName(posOf(r.b)),r.o?r.o.l:'Pending',r.matched===null?'':r.matched?'Yes':'No',deptsOf(r.b).map(deptName).join('; ')]),
+      foot:'Attorney Work Product / Attorney-Client Communication'});toast(`Downloaded ${plural(rows.length,'bill')}`)});
   const save=async items=>{try{await api('impl',{items});IMPL=null;route(true)}catch(e){toast(e.message)}};
   app.querySelectorAll('[data-impladd]').forEach(b=>b.onclick=()=>save([{key:b.dataset.impladd,item:'New item: describe what has to be done',status:'todo',due:(((CONFIG.sessions||{})[UI.session]||{deadlines:[]}).deadlines.find(x=>/effective date/i.test(x[2]))||[''])[0]}]));
   // One item per division from its Hive answer, plus one for hiring any new FTEs it named.

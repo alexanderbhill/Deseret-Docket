@@ -7,7 +7,7 @@ const CHANGES=[
    'Bill text opens as the Legislature’s PDF instead of unformatted XML. Coming back from a bill puts you where you were in the list, the watch list has a Hide button, and the table no longer scrolls into empty space.',
    'Menus, checkboxes and sorts show their result right away, without skipping cards or leaving the page.',
    'Downloads are Excel files with the site’s colors, alternating rows and columns wide enough to read. Answered has <b>Open in Excel</b> for the new Hive workbook (Hive → Settings).',
-   'Hive: icons on every tab, <b>Add sections</b> (several at once), <b>Remove</b> on Needs attention, <b>Pause reminders</b> on Waiting, a leaderboard that rewards answering everything quickly (with a share button), and settings that start folded up. The Hive sends only to the sections in its routing table, which now lists every Utah Code title and chapter.',
+   'Hive: icons on every tab, <b>Add sections</b> (several at once), <b>Remove</b> on Needs attention, <b>Pause reminders</b> on Waiting, a leaderboard that rewards answering everything quickly (with a share button), and settings that start folded up. The Hive sends only to the sections in its routing table, which now lists every Utah Code title.',
    'Waggle: icons instead of emojis, a tidier Phone list, interns always go to floor time, and no more floor time defaults or “What kind of day.”',
    'Admin → <b>Office divisions</b> adds or removes the divisions people can pick for their accounts. Accounts show names and emails.',
    'The weekday data update had been stopping before it could publish; it now finishes even when one part is slow.']],

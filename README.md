@@ -131,7 +131,7 @@ on the Admin page.
    Note Rules sheet adds whole Code titles and chapters the first sheet doesn't list (rules marked "ok" only). A bill
    matches the most specific row a Code section it changes falls under (`63G-2-201` under `63G-2`, then title `63G`).
    Bills with no matching row fall back to the AI or keyword suggestion. `POST /api/hive/coderoutes`.
-   Every Utah Code title and chapter is in the table (`lib/utah-code.js`, from le.utah.gov's Code index); the ones nobody
+   Every Utah Code title (53, 53E and 53F separately) is in the table (`lib/utah-code.js`, from le.utah.gov's Code index); the ones nobody
    has given a division yet show under **Only rows with no division** and don't route anything until someone does.
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press
    Enter. Everything queued in one sitting goes out as one email per division when the POC leaves the

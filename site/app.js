@@ -521,6 +521,20 @@ const FLT=lsGet('docket-flt-v5',null)||{show:null,dept:[],desig:[],pri:[],div:[]
 FLT.pos=FLT.pos||'';
 let PAGE=1;
 const saveFLT=()=>lsSet('docket-flt-v5',FLT);
+// The Bills page's filters, sort and page live in its address too (#bills?show=office&div=cv-tax&sort=title.1&page=2),
+// so a filtered list can be shared and Back returns to the same view. Anything not in a shared link goes back to the default.
+const BURL_LIST=['dept','div','desig','pri'], BURL_TEXT=['show','pos','find','sponsor','sug'];
+function billsURL(){const q=new URLSearchParams();
+  for(const k of BURL_TEXT)if(FLT[k])q.set(k,FLT[k]);for(const k of BURL_LIST)if((FLT[k]||[]).length)q.set(k,FLT[k].join(','));
+  const so=FLT.sort||{};if(so.col&&(so.col!=='num'||so.dir!==1))q.set('sort',`${so.col}.${so.dir}`);if(PAGE>1)q.set('page',PAGE);
+  const s=q.toString();return '#bills'+(s?'?'+s:'')}
+let BURL_LAST='';
+function billsFromURL(qs){if(qs===BURL_LAST)return;BURL_LAST=qs;const q=new URLSearchParams(qs);
+  for(const k of BURL_TEXT)FLT[k]=q.get(k)||(k==='show'?(typeof billDefault==='function'?billDefault():null):'');
+  for(const k of BURL_LIST)FLT[k]=(q.get(k)||'').split(',').filter(Boolean);
+  const [col,dir]=String(q.get('sort')||'num.1').split('.');FLT.sort={col:col||'num',dir:+dir===-1?-1:1};
+  PAGE=Math.max(1,parseInt(q.get('page'),10)||1);saveFLT()}
+function syncBillsURL(){const u=billsURL();if(location.hash!==u){BURL_LAST=u.slice(u.indexOf('?')+1);if(u==='#bills')BURL_LAST='';history.replaceState(history.state,'',u)}}
 // Bills page default view. Every bill and bill file unless the person picked their own default (gear menu on the Bills
 // page, saved to their account as the billView pref). Guests always get the default. Show starts there on every visit.
 FLT.show=null;
@@ -1256,7 +1270,9 @@ function route(soft){
   // and buttons don't hold it up: picking a sort or ticking a box shows its result right away.
   if(soft&&(openMS||(typingIn(document.activeElement)&&app.contains(document.activeElement))||document.querySelector('dialog[open]'))) return;
   closeMS();
-  const h=decodeURIComponent(location.hash.slice(1))||'updates'; const parts=h.split('-'); const view=parts[0];
+  const rawH=location.hash.slice(1), qi=rawH.indexOf('?');
+  const h=decodeURIComponent(qi<0?rawH:rawH.slice(0,qi))||'updates'; const parts=h.split('-'); const view=parts[0];
+  if(view==='bills'&&!parts[1]&&qi>=0)billsFromURL(rawH.slice(qi+1));
   const y=scrollY; let html;
   if(view==='updates') html=pageUpdates();
   else if(view==='bills'){if(parts[1]==='settings'){html=pageBillSettings()}else{if(parts[1]&&showOptions().some(o=>o[0]===parts[1])){Object.assign(FLT,{show:parts[1],find:'',dept:[],div:[],desig:[],pri:[],pos:'',sponsor:'',sug:''});PAGE=1;saveFLT();location.replace('#bills');return}html=pageBills()}}
@@ -1279,6 +1295,7 @@ function route(soft){
   else if(view==='bill') html=pageBill(parts[1],parts.slice(2).join('-'));
   else html=shell('',`<div class="card"><h2>Not found</h2></div>`);
   app.innerHTML=html; bind();
+  if(view==='bills'&&!parts[1])syncBillsURL();
   // Fold-outs marked data-keep stay open (or closed) when the page redraws.
   app.querySelectorAll('details[data-keep]').forEach(d=>{if(KEEPOPEN.has(d.dataset.keep))d.open=true;d.addEventListener('toggle',()=>{d.open?KEEPOPEN.add(d.dataset.keep):KEEPOPEN.delete(d.dataset.keep)})});
   if(soft) scrollTo(0,y);
@@ -1415,8 +1432,8 @@ let lastPull=0;
 // Coming back to the Bills list (from a bill, say) puts you where you were, down the page and across the table.
 let BILLSPOS=null;
 window.addEventListener('hashchange',e=>{let old='';try{old=new URL(e.oldURL).hash}catch(_){}
-  if(/^#bills$/.test(old)){const w=document.querySelector('#app .tablewrap');BILLSPOS={y:scrollY,x:w?w.scrollLeft:0}}});
-window.addEventListener('hashchange',()=>{route();if(location.hash==='#bills'&&BILLSPOS){const p=BILLSPOS;scrollTo(0,p.y);requestAnimationFrame(()=>requestAnimationFrame(()=>{scrollTo(0,p.y);const w=document.querySelector('#app .tablewrap');if(w)w.scrollLeft=p.x}))}else scrollTo(0,0);if(ME&&Date.now()-lastPull>10000){lastPull=Date.now();pullOffice(true)}});
+  if(/^#bills(\?|$)/.test(old)){const w=document.querySelector('#app .tablewrap');BILLSPOS={y:scrollY,x:w?w.scrollLeft:0}}});
+window.addEventListener('hashchange',()=>{route();if(/^#bills(\?|$)/.test(location.hash)&&BILLSPOS){const p=BILLSPOS;scrollTo(0,p.y);requestAnimationFrame(()=>requestAnimationFrame(()=>{scrollTo(0,p.y);const w=document.querySelector('#app .tablewrap');if(w)w.scrollLeft=p.x}))}else scrollTo(0,0);if(ME&&Date.now()-lastPull>10000){lastPull=Date.now();pullOffice(true)}});
 
 /* ===================== START ===================== */
 (async()=>{

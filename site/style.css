@@ -1793,3 +1793,4 @@ details.nf-drop>summary{list-style:none;cursor:pointer;display:inline-flex}detai
 .org-list{display:grid;gap:4px;margin:8px 0 8px 18px}.org-row{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 8px;border-radius:6px}.org-row:nth-child(even){background:var(--row-alt)}
 .org-row.off>span:first-child{color:var(--muted);text-decoration:line-through}.org-add{margin-left:18px}
 .org-act{display:inline-flex;gap:6px;align-items:center}
+.bee-lunch>.bee-evh{align-items:flex-start;margin-bottom:4px}.bee-lunch>.bee-evh h2{margin:0 auto 0 0;padding-top:2px}.bee-lunch>.bee-evh .field label{margin-top:0}
