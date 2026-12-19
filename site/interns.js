@@ -19,7 +19,7 @@ function internBtnHTML(l){
   const who=list.length>1?'interns':'intern';
   return `<details class="lp-intern"><summary class="btn primary">${ic('user')}Contact ${pron(l).p} ${who}</summary>
    <div class="lp-int-box">${list.map(x=>`<div class="lp-int"><div><b>${esc(x.name||'Intern')}</b><div class="tiny muted">Intern for ${esc(legTitle(l))}</div></div>
-     <div class="lp-int-b">${x.email?`<a class="btn sm" href="mailto:${esc(x.email)}">${ic('mail')}${esc(x.email)}</a>`:''}${x.phone?`<a class="btn sm" href="${esc(telHref(x.phone))}">📞 ${esc(x.phone)}</a>`:''}${x.email?`<button type="button" class="btn sm" data-intcopy="${esc(x.email)}">Copy email</button>`:''}</div></div>`).join('')}
+     <div class="lp-int-b">${x.email?`<a class="btn sm" href="mailto:${esc(x.email)}">${ic('mail')}${esc(x.email)}</a>`:''}${x.phone?`<a class="btn sm" href="${esc(telHref(x.phone))}">${ic('phone')}${esc(x.phone)}</a>`:''}${x.email?`<button type="button" class="btn sm" data-intcopy="${esc(x.email)}">Copy email</button>`:''}</div></div>`).join('')}
     ${isAdmin()?`<p class="tiny" style="margin:8px 0 0"><button type="button" class="linkbtn tiny" data-intedit="${esc(l.id)}">Edit intern contact</button></p>`:''}</div></details>`;
 }
 function internDialog(id){

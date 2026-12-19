@@ -35,15 +35,18 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 ## Where the settings live
 
 - **Admin:** account requests, accounts and permissions (including which parts of the Hive an intern can see, and who
-  can download the bill list), invitations, extra names for "Assigned to".
+  can download the bill list), invitations, and **Office divisions** (add a division to a department or take one off the
+  lists; settings key `org_divs`, applied by `lib/orgdivs.js` on the server and `applyOrgDivs` in `site/app.js`).
 - **Bills → View settings (everyone signed in):** the gear button picks which view the Bills page opens to (saved as the
   `billView` pref; every bill and bill file by default, which guests always get).
 - **Bills → Settings (admins):** the shared bill tracker workbook, importing the office's Excel tracker, association
   positions, and the Session wrap-up switch.
 - **Budget → Settings (admins):** the office budget request.
-- **Hive → Settings:** who gets each division's requests (directors on CC), custom divisions, Code-to-division routing,
-  the Outbox, and (admins) the FiNS email intake.
-- **Waggle → Settings:** who gets the interns' reports, floor time and rooms, and (admins) the Legislature's intern list.
+- **Hive → Settings** (each tile starts folded up): the Outbox, automatic summaries, the suggestion accuracy meter (hide it or
+  start it over), the **Hive workbook** (a SharePoint Share link and the columns to fill in; `sync_tracker.py` writes it
+  four times a day), Code-to-division routing, **Sections and their emails**, and (admins) the FiNS email intake.
+- **Waggle → Settings:** who gets the interns' reports, where interns watch floor time, and (admins) the Legislature's intern list.
+  Floor times change daily, so each day's plan has its own; interns always go to floor time.
 
 ## What's in this repository
 
@@ -66,7 +69,9 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 - `intel_update.py` – newspaper mentions and sentiment, plus `data/ag.json` (the AG's office in the news, its press releases and AG Brown's op-eds); runs after each data update
 - `media_avail.py` – transcribes and summarizes House/Senate media availabilities (`.github/workflows/media.yml`)
 - `update_docket.py` – downloads bills, bill files, fiscal notes, text changes, transcripts, COBI budget
-  data and appropriations meetings
+  data and appropriations meetings. Legislators, committees, votes, earlier sessions and the budget each run with a time
+  limit (`phase`): one that hangs or fails keeps the last update's file, so the bill data always publishes. Bill text
+  links point at the Legislature's PDFs, not the XML the site reads.
 - `send_alerts.py` – writes the email alerts
 - `.github/workflows/update.yml` – the weekday data update
 - `.github/workflows/email.yml` – sends due emails every 15 minutes
@@ -112,8 +117,10 @@ on the Admin page.
 ## Hive in short
 
 1. An admin turns on **Can open the Hive** for the point of contact (Admin → Edit).
-2. Under Hive → **Settings**, add who gets requests for each division (Send and CC; directors go on CC), or let it fall
-   back to approved accounts in that section.
+2. The Hive sends only to the sections its **Code-to-division routing** table names (plus sections added by hand under
+   **Sections and their emails**), in one A-to-Z list; it doesn't use the office's departments, and it never falls back to
+   accounts in a section (`contactsFor(…, { accounts: false })`). Each section's Send and CC people are set from the
+   routing workbook or under Sections and their emails.
    **Code-to-division routing** (settings key `hive_coderoutes`) is the first thing the Inbox looks at to suggest a
    division. Upload the office's routing workbook (Bill Routing by Division with Emails) or add rows by hand. The
    **first sheet** is the routing table: its heading row is found under any title lines, the Code reference column by
@@ -124,12 +131,14 @@ on the Admin page.
    Note Rules sheet adds whole Code titles and chapters the first sheet doesn't list (rules marked "ok" only). A bill
    matches the most specific row a Code section it changes falls under (`63G-2-201` under `63G-2`, then title `63G`).
    Bills with no matching row fall back to the AI or keyword suggestion. `POST /api/hive/coderoutes`.
+   Every Utah Code title and chapter is in the table (`lib/utah-code.js`, from le.utah.gov's Code index); the ones nobody
+   has given a division yet show under **Only rows with no division** and don't route anything until someone does.
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press
    Enter. Everything queued in one sitting goes out as one email per division when the POC leaves the
    dashboard, signs out, presses **Send now**, or after 10 idle minutes.
 4. Divisions answer from the email: **No impact** (none of: state fiscal impact, regulatory burden on business, new
    duties or caseload), **Probable impact** or **Wrong section** (who should get it). The links work without signing in, so anyone
-   with the email can answer for that section; the email asks people not to forward it. Each card's automatic assessment covers each of those kinds of impact separately (`kinds` on the card's
+   with the email can answer for that section; the email says so. Each card's automatic assessment covers each of those kinds of impact separately (`kinds` on the card's
    `ai`), with the specific provision, fiscal note line or Code section behind it.
    The **Probable impact** form has two parts. **Regulatory impact**: FiNS's regulatory burden question, Burden Estimate
    and Impact Explanation (up to 8,000 characters). **State fiscal impact**: yes or no. Yes opens **Personnel** (each new
@@ -178,26 +187,32 @@ on the Admin page.
    Inbox cards, in request emails and in the explanations filled in on the Probable impact form. Routing suggestions
    don't change.
 
-In the Inbox, **⚑ Leave out** (key `L`) takes a bill out of the fiscal note process: the card is flagged (status
-`excluded`), nobody is emailed, and it's listed under **⚑ Left out** (⚑ in the Bills page column) until **Put back**.
+In the Inbox, **Leave out** (key `L`) takes a bill out of the fiscal note process: the card is flagged (status
+`excluded`), nobody is emailed, and it's listed under **Left out** (a flag in the Bills page column) until **Put back**.
+**Add sections** on a card adds several sections at once. On **Needs attention**, **Remove** takes a row off
+(`POST /api/hive/drop`); with nothing else on the card, the bill goes back to the Inbox. On **Waiting**, **Pause
+reminders** stops a bill's automatic reminders for 1, 3 or 7 days or until turned back on (`POST /api/hive/pause`,
+`rem_pause` on `hive_cards`). The **Leaderboard** ranks sections by the share of their requests they answer times a speed
+factor (answering everything in an hour beats answering half in ten minutes), gives them names like Queen Bee and Busy
+Bee, and **Share the standings** makes a picture to text or email.
 
-**Answered** opens on the bills a division said would affect the state's finances (also: not in FiNS yet, no fiscal
-impact, all), so whoever enters answers in FiNS can check **Entered in FiNS** from that list. Everyone who can see
+**Answered** opens on every answered bill (also: fiscal impact, not in FiNS yet, no fiscal impact), and **Open in Excel**
+opens the Hive workbook. Everyone who can see
 Answered can switch the filter.
 
 Hive's Inbox and status lists have a **Sort** menu (oldest first by default) and the Inbox has **From Legislature** (only
 cards from the le.utah.gov data update). **Who gets requests** has one **Executive** entry: a request for any Executive section
-goes to it (`hiveUnit` in `lib/hive.js`); people keep their Executive titles on their accounts. **Answered → Download .csv**
+goes to it (`hiveUnit` in `lib/hive.js`); people keep their Executive titles on their accounts. **Answered → Download Excel file**
 (full Hive or the intern "status" panel) exports every division response for the last 24 hours, 7 days, the session or
 custom dates (`POST /api/hive/responses`), logged in `hive_log` under `_export`.
 
-### FiNS email intake (experiment)
+### FiNS email intake
 
 Hive → Settings → **FiNS email intake** (admins). When the office's FiNS notifications go to the `FINS_MAILBOX` shared mailbox, the
 15-minute email job reads new mail there (`lib/fins.js`). Each "FiNS | FN: … Unnumbered Fiscal Note is Now Public"
 email, and each "Input for Fiscal Note" email (body: "… has been assigned for a Fiscal Note"), becomes a Hive card right away
 (marked **From FiNS email**), before the next Legislature data update. Both kinds for the same bill make one card with both
-emails in `meta.emails`; the intake log shows which kind each was (`fins_mail.kind`). Every other email is logged and skipped. Turn it on, check now, or paste an email to test on the Admin tab.
+emails in `meta.emails`; the intake log shows which kind each was (`fins_mail.kind`). Every other email is logged and skipped. Turn it on or check now on the Admin tab.
 
 ## Email updates
 
@@ -238,7 +253,7 @@ Deployments → pick an earlier deployment → **Rollback to this deployment**.
   card on the Updates page with the link, the last sync and a preview.
 - **Sync:** `sync_tracker.py` runs as the last step of each weekday data update (four times a day, right after the
   Legislature data), using the `MS_*` secrets above.
-- **Downloads:** only admins, and accounts an admin gives "Can download the bill list", see the Download .csv buttons. Files are named `Draft <session> Bill Tracker <date>.csv` and end with the Attorney Work Product line.
+- **Downloads:** only admins, and accounts an admin gives "Can download the bill list", see the Download Excel file buttons. Files are named `Draft <session> Bill Tracker <date>.xlsx` (made in the browser by `site/xlsx.js`: navy heading row, alternating rows, column widths that fit, frozen heading, filters) and end with the Attorney Work Product line. The shared workbooks get the same look when `sync_tracker.py` writes them.
 
 ## Departments that aren't bill designations
 

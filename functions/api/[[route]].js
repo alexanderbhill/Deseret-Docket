@@ -39,6 +39,8 @@
 import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, siteConfig, permSections, routeUnits, unitConfig, assessCard, hiveOpts, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
 import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
+import { orgDivs } from "../../lib/orgdivs.js";
+import { UTAH_CODE } from "../../lib/utah-code.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
 import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick, bdayTick, bdayCfg, saveBdayCfg, derHolders, BDAY_MODES, DER_SECTION } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
@@ -417,10 +419,16 @@ function hiveCardOut(c, level, panels) {
 const hiveLogLine = (what, level) => (level === "full" || level === "finance" ? what : String(what).replace(/^(answered \w+).*$/, "$1").replace(/\$[\d,]+(?:\.\d+)?/g, "$…"));
 // …and "Tax Commission (Ann Smith)", the name a division typed into its answer, becomes "Tax Commission".
 const hiveLogRow = (l, level) => (level === "full" || level === "finance" ? l : { ...l, by: String(l.by || "").replace(/\s*\(.*\)$/, ""), what: hiveLogLine(l.what, level) });
+// The routing table: what's been uploaded or set by hand, plus every Utah Code title and chapter it doesn't list yet
+// (lib/utah-code.js), with no division, so nothing in the Code is missing from it.
 async function codeRoutes(db) {
   const s = await db.prepare("SELECT v FROM settings WHERE k = 'hive_coderoutes'").first();
   const o = obj(s && s.v);
-  return { rows: Array.isArray(o.rows) ? o.rows : [], file: o.file || "", by: o.by || "", at: o.at || "" };
+  const rows = Array.isArray(o.rows) ? o.rows.slice() : [];
+  const have = new Set(rows.map((r) => String(r.c || "").toLowerCase()));
+  for (const [c, d] of UTAH_CODE) if (!have.has(c.toLowerCase())) rows.push({ c, d: /-/.test(c) ? d : `Title ${c} ${d}`, divs: [], src: "code" });
+  rows.sort((a, b) => String(a.c).localeCompare(String(b.c), "en", { numeric: true }));
+  return { rows, file: o.file || "", by: o.by || "", at: o.at || "" };
 }
 // Everything the Bills page's fiscal note column needs: per bill, each card (version) and each division's request.
 async function fnSummary(env, db, origin, session, level = "full") {
@@ -532,6 +540,19 @@ export async function onRequest(context) {
           preview: (Array.isArray(body.preview) ? body.preview : []).slice(0, 8).map((r) => (Array.isArray(r) ? r : []).slice(0, 30).map((x) => String(x ?? "").slice(0, 160))),
           counts: body.counts && typeof body.counts === "object" ? Object.fromEntries(Object.entries(body.counts).slice(0, 12).map(([k, n]) => [String(k).slice(0, 40), +n || 0])) : {} };
         await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('tracker_sync', ?, 'job', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(v), v.at).run();
+        return json({ ok: true });
+      }
+      if (route === "cron/hive-tracker" && method === "GET") {
+        await ensureHive(db);
+        const wb = await db.prepare("SELECT v FROM settings WHERE k = 'hive_workbook'").first();
+        const rows = (await db.prepare("SELECT r.division, r.status, r.sent_at, r.answered_at, r.answer, r.reminders, r.fin_review, c.num, c.version, c.title, c.session, c.fins_done, c.meta FROM hive_requests r JOIN hive_cards c ON c.id = r.card_id WHERE r.answered_at IS NOT NULL AND r.status IN ('impact', 'no_impact', 'wrong') ORDER BY c.session DESC, r.answered_at LIMIT 8000").all()).results || [];
+        const names = await unitNamer(env, db, url.origin);
+        return json({ cfg: obj(wb && wb.v), units: Object.fromEntries([...new Set(rows.map((r) => r.division))].map((d) => [d, names.name(d)])),
+          rows: rows.map((r) => ({ ...r, answer: obj(r.answer), meta: undefined, sponsor: obj(r.meta).sponsor || "" })) });
+      }
+      if (route === "cron/hive-tracker-status" && method === "POST") {
+        const v = { at: new Date().toISOString(), ok: !!body.ok, connected: !!body.connected, rows: Math.max(0, +body.rows || 0), error: String(body.error || "").slice(0, 400) };
+        await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_workbook_sync', ?, 'job', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(v), v.at).run();
         return json({ ok: true });
       }
       if (route === "cron/subs" && method === "GET") {
@@ -695,7 +716,7 @@ export async function onRequest(context) {
       const pr = await db.prepare("SELECT v FROM prefs WHERE username = ?").bind(user.name).first();
       const fw = await db.prepare("SELECT v FROM settings WHERE k = 'wrap_on'").first();
       const tc = canTracker(user) ? await trackerCfg(db) : null;
-      return json({ hivePanels: await hivePanelsFor(db, user), flags: { wrap: !!(fw && fw.v === "1") }, tracker: tc && tc.url ? { url: tc.url, name: tc.name } : null, user: user.name, display: user.display || "", email: user.email || "", first: user.first || "", last: user.last || "", title: user.title || "", phone: user.phone || "", role: user.role, perms: user.perms, source: user.source, section: user.section || "", names: await nameMap(env, db), staff: await staffList(env, db), people: (await allPeople(env, db)).all, prefs: pr ? obj(pr.v) : {} });
+      return json({ hivePanels: await hivePanelsFor(db, user), flags: { wrap: !!(fw && fw.v === "1") }, tracker: tc && tc.url ? { url: tc.url, name: tc.name } : null, user: user.name, display: user.display || "", email: user.email || "", first: user.first || "", last: user.last || "", title: user.title || "", phone: user.phone || "", role: user.role, perms: user.perms, source: user.source, section: user.section || "", names: await nameMap(env, db), staff: await staffList(env, db), orgDivs: await orgDivs(db), people: (await allPeople(env, db)).all, prefs: pr ? obj(pr.v) : {} });
     }
     if (!user) return bad("Sign in required", 401);
 
@@ -1037,7 +1058,7 @@ export async function onRequest(context) {
           cards: cards.map((c) => hiveCardOut(c, level, panels)),
           requests: reqs.map((r) => hiveReqOut(r, level)),
           stats: allReqs, contacts: {}, sectionEmails: {},
-          mailReady: mailReady(env), mailVia: mailVia(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] },
+          mailReady: mailReady(env), mailVia: mailVia(env), finsConnected: finsReady(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] },
           panels, level, maxAuto: MAX_AUTO_REMINDERS,
         };
         // Division contact lists and section emails: full Hive access only.
@@ -1047,6 +1068,12 @@ export async function onRequest(context) {
           out.contacts = Object.fromEntries(crow.map((r) => [r.division, contactSet(r.emails)]));
           out.sectionEmails = users.reduce((m, u) => { (m[hiveUnit(u.section)] = m[hiveUnit(u.section)] || []).push(u.email); return m; }, {});
           out.email = await emailCfg(db);
+        }
+        if (level === "full" || level === "finance" || panels.includes("status")) {
+          const wb = await db.prepare("SELECT v, by, at FROM settings WHERE k = 'hive_workbook'").first();
+          const sy = await db.prepare("SELECT v FROM settings WHERE k = 'hive_workbook_sync'").first();
+          const w = obj(wb && wb.v);
+          out.workbook = level === "full" ? { ...w, by: wb ? wb.by : "", at: wb ? wb.at : "", sync: sy ? obj(sy.v) : null } : { url: w.url || "" };
         }
         return json(out);
       }
@@ -1115,12 +1142,53 @@ export async function onRequest(context) {
       }
       if (route === "hive/opts" && method === "POST") {
         const cur = await hiveOpts(db);
-        const next = { ...cur, ...(typeof body.summaries === "boolean" ? { summaries: body.summaries } : {}) };
+        const next = { ...cur, ...(typeof body.summaries === "boolean" ? { summaries: body.summaries } : {}), ...(typeof body.hideAcc === "boolean" ? { hideAcc: body.hideAcc } : {}),
+          ...(typeof body.accFrom === "string" && (body.accFrom === "" || !isNaN(Date.parse(body.accFrom))) ? { accFrom: body.accFrom ? new Date(body.accFrom).toISOString() : "" } : {}) };
         await db.batch([db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_opts', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(next), user.name, t),
-          ...(next.summaries !== cur.summaries ? [logFn(db, "_settings", user.name, `automatic summaries turned ${next.summaries ? "on" : "off"}`)] : [])]);
+          ...(next.summaries !== cur.summaries ? [logFn(db, "_settings", user.name, `automatic summaries turned ${next.summaries ? "on" : "off"}`)] : []),
+          ...(next.hideAcc !== cur.hideAcc ? [logFn(db, "_settings", user.name, `accuracy meter ${next.hideAcc ? "hidden" : "shown"}`)] : []),
+          ...(next.accFrom !== cur.accFrom ? [logFn(db, "_settings", user.name, next.accFrom ? "accuracy meter started over" : "accuracy meter counts every bill again")] : [])]);
         return json({ ok: true, opts: next });
       }
       if (route === "hive/flush" && method === "POST") return json(await flushQueue(env, db, url.origin, user.name));
+      // Needs attention → Remove: the row goes away; with nothing else open or answered on the card, the bill goes back
+      // to the Inbox (a FiNS card turns back into a new card; any other card is removed so the Inbox offers it again).
+      if (route === "hive/drop" && method === "POST") {
+        const id = String(body.id || ""), rid = String(body.req || "");
+        if (!ID_RE.test(id) || !/^[a-f0-9]{8,40}$/.test(rid)) return bad("Bad row");
+        const r = await db.prepare("SELECT id, division, status FROM hive_requests WHERE id = ? AND card_id = ?").bind(rid, id).first();
+        if (!r) return json({ ok: true, already: true });
+        if (!["wrong", "nocontact"].includes(r.status)) return bad("Only rows that need attention can be removed.", 409);
+        await db.batch([db.prepare("DELETE FROM hive_requests WHERE id = ?").bind(rid), logFn(db, id, user.name, `removed the ${r.status === "wrong" ? "wrong-section" : "no-contact"} row for ${r.division}`), touch()]);
+        const left = ((await db.prepare("SELECT status FROM hive_requests WHERE card_id = ? AND status <> 'rerouted'").bind(id).all()).results || []);
+        if (!left.length) {
+          await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id),
+            db.prepare("UPDATE hive_cards SET status = 'new', divisions = '[]', updated_at = ? WHERE id = ? AND src = 'fins'").bind(t, id), logFn(db, id, user.name, "back in the Inbox")]);
+          return json({ ok: true, inbox: true });
+        }
+        await settleCard(db, id);
+        return json({ ok: true, inbox: false });
+      }
+      // Pause a bill's automatic reminders: for a number of days, or until someone turns them back on ({ days: 0 } resumes).
+      if (route === "hive/pause" && method === "POST") {
+        const id = String(body.id || "");
+        if (!ID_RE.test(id)) return bad("Bad card");
+        const days = body.days === "off" ? "off" : Math.max(0, Math.min(60, Math.round(+body.days || 0)));
+        const until = days === "off" ? "off" : days ? new Date(Date.now() + days * 864e5).toISOString() : null;
+        await db.batch([db.prepare("UPDATE hive_cards SET rem_pause = ?, updated_at = ? WHERE id = ?").bind(until, t, id),
+          logFn(db, id, user.name, until === "off" ? "automatic reminders paused until turned back on" : until ? `automatic reminders paused for ${days} day${days === 1 ? "" : "s"}` : "automatic reminders back on"), touch()]);
+        return json({ ok: true, until });
+      }
+      // The Hive's shared Excel workbook: the Share link, the sheet and which columns. Written by sync_tracker.py.
+      if (route === "hive/workbook" && method === "POST") {
+        const u = String(body.url || "").trim();
+        if (u && !/^https:\/\/[a-z0-9.-]+\.(sharepoint\.com|onedrive\.live\.com|1drv\.ms|office\.com)\//i.test(u)) return bad("Paste the workbook’s Share link from SharePoint or OneDrive.");
+        const fields = (Array.isArray(body.fields) ? body.fields : []).map(String).filter((f) => /^[a-z]{2,12}$/.test(f)).slice(0, 40);
+        const v = { url: u.slice(0, 600), sheet: String(body.sheet || "Hive").replace(/[\\/?*[\]:]/g, "").trim().slice(0, 31) || "Hive", scope: body.scope === "fiscal" ? "fiscal" : "all", fields };
+        await db.batch([db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_workbook', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(v), user.name, t),
+          logFn(db, "_settings", user.name, u ? "Hive workbook link saved" : "Hive workbook link removed")]);
+        return json({ ok: true });
+      }
       if (route === "hive/reroute" && method === "POST") {
         const id = String(body.id || ""), div = hiveUnit(String(body.division || ""));
         if (!ID_RE.test(id) || !DIV_RE.test(div) || !(await routeUnits(env, db, url.origin)).has(div)) return bad("Pick a division.");
@@ -1773,6 +1841,34 @@ export async function onRequest(context) {
     }
 
     // ---------------- admins
+    // Admin → Office divisions: add a division to a department, or take one off the lists (and bring it back).
+    if (route === "orgdivs" && method === "POST") {
+      if (user.role !== "admin") return bad("Only an admin can do that.", 403);
+      const cfg = await (await env.ASSETS.fetch(new Request(url.origin + "/config.json"))).json().catch(() => ({ departments: [], divisions: [] }));
+      const cur = await orgDivs(db);
+      const t = new Date().toISOString();
+      if (body.action === "add") {
+        const name = String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 80), dept = String(body.dept || "");
+        if (!name) return bad("Give the division a name.");
+        if (!(cfg.departments || []).some((d) => d.id === dept)) return bad("Pick a department.");
+        if ([...(cfg.divisions || []), ...cur.add].some((d) => String(d.name).toLowerCase() === name.toLowerCase() && d.dept === dept)) return bad("That department already has a division with that name.");
+        if (cur.add.length >= 80) return bad("That's the most divisions this list holds (80).");
+        const id = `od-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "div"}-${frand(2)}`;
+        cur.add.push({ id, dept, name });
+      } else if (body.action === "hide" || body.action === "show") {
+        const id = String(body.id || "");
+        if (![...(cfg.divisions || []), ...cur.add].some((d) => d.id === id)) return bad("That division isn't on the list.", 404);
+        if (["ex-cdag", "ex-der", "ex-intern", "ex-lead-intern", "ex-executive"].includes(id)) return bad("That section is built in and can't be taken off.");
+        cur.hide = body.action === "hide" ? [...new Set([...cur.hide, id])] : cur.hide.filter((x) => x !== id);
+      } else if (body.action === "delete") {
+        const id = String(body.id || "");
+        const inUse = await db.prepare("SELECT username FROM users WHERE section = ? LIMIT 1").bind(id).first();
+        if (inUse) return bad("Someone's account is in that division. Take it off the list instead, or move them first.", 409);
+        cur.add = cur.add.filter((d) => d.id !== id); cur.hide = cur.hide.filter((x) => x !== id);
+      } else return bad("Unknown action");
+      await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('org_divs', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(cur), user.name, t).run();
+      return json({ ok: true, orgDivs: cur });
+    }
     if (route === "users" || route === "people") {
       if (user.role !== "admin") return bad("Only an admin can do that.", 403);
       if (route === "people" && method === "POST") {

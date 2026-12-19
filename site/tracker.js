@@ -29,7 +29,7 @@ function trkPreview(sy){
 function trackerHTML(dl=''){
   if(!ME||!(isAdmin()||ME.tracker))return '';
   const T=trkLoad();
-  const dlBtn=dl?`<button class="btn" id="csvAll">${ic('download')}Download .csv</button>`:'';
+  const dlBtn=dl?`<button class="btn" id="csvAll">${ic('download')}Download Excel file</button>`:'';
   if(!T||T.loading)return `<div class="card trk-card"><h2>${ic('file')}Bill tracker</h2><p>Loading…</p>${dl}${dl?`<div class="trk-btns">${dlBtn}</div>`:''}</div>`;
   const c=(T&&!T.error&&T.cfg)||{};
   if(T.error||!c.url){

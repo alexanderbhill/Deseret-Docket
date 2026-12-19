@@ -19,7 +19,7 @@ function wishPage(){
   const L=all.filter(it=>(!WISHSES||it.session===WISHSES)&&(!OUTMINE||wishMine(it))&&(!OUTOPEN||outIsOpen(it)));
   const reviews=outOf('review');
   const row=it=>{const rv=reviews.filter(r=>r.wish===it.id);const b=it.bill&&BYKEY[it.bill];
-    return `<tr class="wish-row" data-wish="${esc(it.id)}" tabindex="0"><td>${it.priority?'<span class="wish-pri" title="Priority">★</span>':''}</td><td><b>${esc(it.team||'')}</b>${it.division?`<div class="tiny muted">${esc(divName(it.division))}</div>`:''}</td>
+    return `<tr class="wish-row" data-wish="${esc(it.id)}" tabindex="0"><td>${it.priority?`<span class="wish-pri" title="Priority">${ic('star')}</span>`:''}</td><td><b>${esc(it.team||'')}</b>${it.division?`<div class="tiny muted">${esc(divName(it.division))}</div>`:''}</td>
      <td><b class="wish-sum">${esc(it.summary)}</b>${it.todo?` <span class="pill warn">${esc(it.todo)}</span>`:''}${it.details?`<div class="small muted out-clip">${esc(it.details)}</div>`:''}</td>
      <td>${wishPill(it)}${!b&&typeof intMatches==='function'&&intMatches(it).length?' <span class="pill gold" title="A bill file looks like this idea. See Interim → Overview.">Possible bill file</span>':''}${rv.length?`<div class="tiny muted">${plural(rv.length,'draft review')}</div>`:''}${b?`<div>${outBill(it.bill)}</div>`:''}</td>
      <td class="small"><div class="out-clip">${esc(it.next||'')}</div></td><td class="small">${esc(it.poc||'')}${it.sponsor?`<div>${outLegChip(it.sponsor)}</div>`:''}</td></tr>`};
@@ -39,7 +39,7 @@ function wishOverview(){
   const pri=all.filter(x=>x.priority).sort((a,b)=>wishStep(a.status)-wishStep(b.status)).slice(0,6);
   return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2>Wish list</h2><a class="btn sm" href="#interim-wish">All ideas →</a></div>
    <div class="wish-pipe">${WISH_STEPS.map(([k,l],i)=>`<div class="s${i}"><b>${all.filter(x=>x.status===k).length}</b><span>${esc(l)}</span></div>`).join('')}</div>
-   ${pri.length?`<h4 class="out-sub">Priorities</h4><div class="rows">${pri.map(it=>`<div class="row wish-row" data-wish="${esc(it.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto;cursor:pointer"><div class="what" style="font-size:14.5px"><span class="wish-pri">★</span> ${esc(it.summary)}<span class="sub">${[it.team,it.todo,it.next].filter(Boolean).map(esc).join(' · ')}</span></div><div class="r">${wishPill(it)}</div></div>`).join('')}</div>`:''}</div>`;
+   ${pri.length?`<h4 class="out-sub">Priorities</h4><div class="rows">${pri.map(it=>`<div class="row wish-row" data-wish="${esc(it.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto;cursor:pointer"><div class="what" style="font-size:14.5px"><span class="wish-pri">${ic('star')}</span> ${esc(it.summary)}<span class="sub">${[it.team,it.todo,it.next].filter(Boolean).map(esc).join(' · ')}</span></div><div class="r">${wishPill(it)}</div></div>`).join('')}</div>`:''}</div>`;
 }
 // ---------- one idea, in full
 function wishOpen(id){
@@ -47,7 +47,7 @@ function wishOpen(id){
   const rv=outOf('review').filter(r=>r.wish===it.id).sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''));
   const step=wishStep(it.status), b=it.bill&&BYKEY[it.bill];
   let dlg=$('wishDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='wishDlg';dlg.className='rev-dlg';document.body.appendChild(dlg)}
-  dlg.innerHTML=`<div class="demo-top"><div><span class="kicker">${esc((WISH_LISTS.find(x=>x[0]===(it.list||'office'))||WISH_LISTS[0])[1])}${it.priority?' · ★ Priority':''}${it.session?' · '+esc(sessName(it.session)):''}</span><h2>${esc(it.summary)}</h2>
+  dlg.innerHTML=`<div class="demo-top"><div><span class="kicker">${esc((WISH_LISTS.find(x=>x[0]===(it.list||'office'))||WISH_LISTS[0])[1])}${it.priority?' · Priority':''}${it.session?' · '+esc(sessName(it.session)):''}</span><h2>${esc(it.summary)}</h2>
      <div class="small muted">${[it.team,it.division?divName(it.division):'',it.poc?'POC '+it.poc:''].filter(Boolean).map(esc).join(' · ')}</div></div>
      <div style="display:flex;gap:6px"><button type="button" class="btn sm" data-outedit="${esc(it.id)}">Edit</button><button type="button" class="btn sm" id="wishX">Close</button></div></div>
    <ol class="wish-steps">${WISH_STEPS.map(([k,l],i)=>`<li class="${it.status==='parked'?'':i<step?'done':i===step?'on':''}"><button type="button" data-wstep="${k}" title="Set to “${esc(l)}”">${esc(l)}</button></li>`).join('')}</ol>

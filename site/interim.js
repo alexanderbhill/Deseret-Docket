@@ -39,7 +39,7 @@ function pageInterim(sub){
   const view=(sub||'').split('-')[0];
   const head=`<div class="card out-head"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div style="flex:1;min-width:260px"><h2>Interim</h2>
      <p class="desc">Between sessions: the office’s wish list and its language, bills people say are coming, and what the interim committees are studying. When a bill file opens that looks like one of them, it shows up here to link in one click. Anything can go to the divisions through Draft review.</p></div>
-    <div class="out-add"><button class="btn primary" data-outnew="rumor">${ic('news')}Heard about a bill</button><button class="btn" data-outnew="wish">⭐ Add a wish list idea</button><a class="btn" href="#interim-study">${ic('calendar')}Track a study item</a></div></div>
+    <div class="out-add"><button class="btn primary" data-outnew="rumor">${ic('news')}Heard about a bill</button><button class="btn" data-outnew="wish">${ic('star')}Add a wish list idea</button><a class="btn" href="#interim-study">${ic('calendar')}Track a study item</a></div></div>
    <nav class="out-nav" aria-label="Interim">${INT_TABS.map(([k,l])=>`<a href="#interim${k?'-'+k:''}" class="${view===k?'on':''}" ${view===k?'aria-current="page"':''}>${l}</a>`).join('')}</nav>
    ${['wish','rumors','study'].includes(view)?`<div class="out-filt"><label class="check"><input type="checkbox" id="intMine" ${OUTMINE?'checked':''}><span>Only mine</span></label><label class="check"><input type="checkbox" id="intOpen" ${OUTOPEN?'checked':''}><span>Hide finished</span></label></div>`:''}</div>`;
   if(!L)return shell('interim',head+`<div class="card"><p>${OUT&&OUT.error?esc(OUT.error):'Loading…'}</p></div>`);

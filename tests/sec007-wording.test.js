@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { requestEmail } from "../lib/hive.js";
 import { reviewEmail } from "../lib/review.js";
 
-const W = "Please don't forward this email. Anyone with these links can answer for your section.";
+const W = "Anyone with these links can answer for your section.";
 const card = { id: "2027GS/HB0001/Introduced", session: "2027GS", num: "HB0001", version: "Introduced", title: "T", ai: "{}", meta: "{}" };
 
 test("Hive request emails (HTML and text) carry the new wording, not the old claim", () => {
@@ -13,6 +13,7 @@ test("Hive request emails (HTML and text) carry the new wording, not the old cla
     assert.ok(m.html.includes(W.replace("'", "'")), "HTML");
     assert.ok(m.text.includes(W), "text");
     assert.doesNotMatch(m.html + m.text, /To or CC line, can respond/);
+    assert.doesNotMatch(m.html + m.text, /forward this email/i);
   }
 });
 

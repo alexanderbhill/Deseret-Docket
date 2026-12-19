@@ -178,6 +178,10 @@ def docs_of(d):
                 url = LE + url
             fn = doc.get("fileName", "")
             ext = fn.rsplit(".", 1)[-1].upper() if "." in fn else ("PDF" if url.lower().endswith(".pdf") else "")
+            # The Legislature posts each version's text as XML for computers and the same text as a PDF at the same
+            # address; people get the PDF.
+            if ext == "XML" and re.match(r"^https://le\.utah\.gov/Session/\d{4}/bills/[a-z]+/[A-Z0-9]+\.xml$", url, re.I):
+                url, ext = url[:-4] + ".pdf", "PDF"
             items.append([f"{doc.get('shortDesc', doc.get('fileType', 'Document'))} {ext}".strip(), fmt_date(doc.get("fileDate")), url])
         items.sort(key=lambda x: x[1])
         groups.append([label, items])
@@ -985,7 +989,8 @@ def diff(old, new, stamp):
     new_vers_urls = set()
     for g in new.get("docs", []):
         for i in g[1]:
-            if i[2] not in old_docs and not i[0].lower().endswith("xml") and not i[0].startswith("Fiscal Note"):
+            if (i[2] not in old_docs and i[2][:-4] + ".xml" not in old_docs and not i[0].lower().endswith("xml")
+                    and not re.match(r"^(Introduced|Enrolled|Substitute #\d+) PDF$", i[0]) and not i[0].startswith("Fiscal Note")):
                 out.append([stamp, "New document", f"{i[0]} ({g[0]})."])
     return out
 
@@ -1400,6 +1405,44 @@ def build_session(token, session, out, prev, stamp):
     return {"id": session, "count": len(bl), "textFiles": len(chunks), "txFiles": len(tchunks), "files": nfiles}
 
 
+def phase(name, minutes, fn, fallback=None):
+    """Run one optional part of the update with a time limit. The core bill data never waits on these: if a part
+    hangs (a Legislature or video server that stops answering mid-download) or fails, the last run's file is kept
+    and the update publishes anyway. Since Nov. 20, 2026 one of these parts kept every update running past the
+    hour GitHub allows, so nothing published."""
+    import threading
+    box = {}
+    def run():
+        try:
+            box["v"] = fn()
+        except Exception as e:  # noqa: BLE001
+            box["e"] = e
+    t0 = time.time()
+    th = threading.Thread(target=run, daemon=True, name=name)
+    th.start()
+    th.join(minutes * 60)
+    took = round(time.time() - t0)
+    if th.is_alive():
+        print(f"  {name}: still running after {minutes} min; keeping the last update's copy", file=sys.stderr, flush=True)
+    elif "e" in box:
+        print(f"  {name} failed after {took} s: {box['e']}", file=sys.stderr, flush=True)
+    else:
+        print(f"  {name}: done in {took} s", file=sys.stderr, flush=True)
+        return True
+    if fallback:
+        fallback()
+    return False
+
+
+def keep_prev(prev, out, *names):
+    def go():
+        import shutil
+        for n in names:
+            if prev and os.path.exists(os.path.join(prev, n)):
+                shutil.copy(os.path.join(prev, n), os.path.join(out, n))
+    return go
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("token"); ap.add_argument("out")
@@ -1408,33 +1451,44 @@ def main():
     a = ap.parse_args()
     stamp = datetime.now(MT).isoformat()[:16]
     sessions = [build_session(a.token, s.strip(), a.out, a.prev, stamp) for s in a.sessions.split(",") if s.strip()]
-    leg = legislators(a.token)
-    if leg is None and a.prev and os.path.exists(os.path.join(a.prev, "legislators.json")):
-        leg = json.load(open(os.path.join(a.prev, "legislators.json")))
-    if leg:
-        json.dump(leg, open(os.path.join(a.out, "legislators.json"), "w"), separators=(",", ":"))
-    com = committees(a.token)
-    if com is None and a.prev and os.path.exists(os.path.join(a.prev, "committees.json")):
-        com = json.load(open(os.path.join(a.prev, "committees.json")))
-    if com:
-        json.dump(com, open(os.path.join(a.out, "committees.json"), "w"), separators=(",", ":"))
-    try:
-        build_votes(a.out, a.prev, [s["id"] for s in sessions], leg)
-    except Exception as e:
-        print(f"  votes failed: {e}", file=sys.stderr)
-        if a.prev and os.path.exists(os.path.join(a.prev, "votes.json")):
-            import shutil; shutil.copy(os.path.join(a.prev, "votes.json"), os.path.join(a.out, "votes.json"))
-    try:
-        build_history(a.token, a.out, a.prev, [s["id"] for s in sessions])
-    except Exception as e:
-        print(f"  history failed: {e}", file=sys.stderr)
-        if a.prev and os.path.exists(os.path.join(a.prev, "history.json")):
-            import shutil; shutil.copy(os.path.join(a.prev, "history.json"), os.path.join(a.out, "history.json"))
+    print(f"  bills done: {', '.join(f'{x['id']} {x['count']}' for x in sessions)}", file=sys.stderr, flush=True)
+    box = {}
+
+    def do_legs():
+        leg = legislators(a.token)
+        if leg:
+            json.dump(leg, open(os.path.join(a.out, "legislators.json"), "w"), separators=(",", ":"))
+        box["leg"] = leg
+    if not phase("legislators", 3, do_legs, keep_prev(a.prev, a.out, "legislators.json")) or not box.get("leg"):
+        keep_prev(a.prev, a.out, "legislators.json")()
+    leg = box.get("leg")
+    if not leg and os.path.exists(os.path.join(a.out, "legislators.json")):
+        leg = json.load(open(os.path.join(a.out, "legislators.json")))
+
+    def do_coms():
+        com = committees(a.token)
+        if com:
+            json.dump(com, open(os.path.join(a.out, "committees.json"), "w"), separators=(",", ":"))
+        else:
+            keep_prev(a.prev, a.out, "committees.json")()
+    phase("committees", 3, do_coms, keep_prev(a.prev, a.out, "committees.json"))
+    ids = [x["id"] for x in sessions]
+    phase("votes", 6, lambda: build_votes(a.out, a.prev, ids, leg), keep_prev(a.prev, a.out, "votes.json"))
+    phase("history", 8, lambda: build_history(a.token, a.out, a.prev, ids), keep_prev(a.prev, a.out, "history.json"))
     if not a.no_budget:
-        build_budget(a.token, a.out, a.prev)
-    elif a.prev and os.path.exists(os.path.join(a.prev, "budget.json")):
-        import shutil
-        shutil.copy(os.path.join(a.prev, "budget.json"), os.path.join(a.out, "budget.json"))
+        phase("budget", 12, lambda: build_budget(a.token, a.out, a.prev), keep_prev(a.prev, a.out, "budget.json"))
+    else:
+        keep_prev(a.prev, a.out, "budget.json")()
+    # A part that ran out of time could have left a half-written file; put the last update's back instead.
+    for n in ("legislators.json", "committees.json", "votes.json", "history.json", "budget.json"):
+        p = os.path.join(a.out, n)
+        if os.path.exists(p):
+            try:
+                json.load(open(p))
+            except Exception:
+                print(f"  {n} was incomplete; keeping the last update's copy", file=sys.stderr, flush=True)
+                os.remove(p)
+                keep_prev(a.prev, a.out, n)()
     json.dump({"updated": datetime.now(MT).isoformat(timespec="minutes"), "sessions": sessions},
               open(os.path.join(a.out, "index.json"), "w"), indent=1)
     # list which published files changed, so a publish can send only those
@@ -1447,7 +1501,10 @@ def main():
     removed = [f for f in old_files if f not in new_files]
     with open(os.path.join(a.out, "CHANGED.txt"), "w") as fh:
         fh.write("\n".join([f"data/{f}" for f in changed] + [f"REMOVE data/{f}" for f in removed]) + "\n")
-    print(f"{len(changed)} data files changed, {len(removed)} removed (see CHANGED.txt)")
+    print(f"{len(changed)} data files changed, {len(removed)} removed (see CHANGED.txt)", flush=True)
+    sys.stderr.flush()
+    # A part that timed out may still have threads waiting on the network; don't let them hold the job open.
+    os._exit(0)
 
 
 if __name__ == "__main__":

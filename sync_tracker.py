@@ -163,10 +163,152 @@ def write_workbook(token, share_url, sheet, head, rows):
         chunk = allrows[start:start + 400]
         addr = f"A{start + 1}:{col_letter(width)}{start + len(chunk)}"
         http("PATCH", f"{ws}/range(address='{addr}')", {"values": chunk}, auth)
+    format_sheet(ws, auth, head, allrows)
+
+
+# Column widths in points, from the longest text in each column (capped so long notes wrap instead of running on).
+def col_widths(allrows):
+    out = []
+    for i in range(len(allrows[0]) if allrows else 0):
+        longest = max((len(str(r[i])) if i < len(r) else 0) for r in allrows[:600])
+        out.append(max(60, min(380, int(longest * 6.2) + 18)))
+    return out
+
+
+def format_sheet(ws, auth, head, allrows):
+    """The site's look: a navy heading row with white bold text, alternating light rows, columns wide enough to read,
+    long text wrapped, and the heading row frozen. A formatting step that fails never fails the sync."""
+    width, n = len(head), len(allrows)
+    last = col_letter(width)
+    steps = [
+        ("PATCH", f"{ws}/range(address='A1:{last}1')/format/fill", {"color": "#002147"}),
+        ("PATCH", f"{ws}/range(address='A1:{last}1')/format/font", {"bold": True, "color": "#FFFFFF"}),
+        ("PATCH", f"{ws}/range(address='A1:{last}{max(n, 1)}')/format", {"wrapText": True, "verticalAlignment": "Top"}),
+        ("POST", f"{ws}/freezePanes/freezeRows", {"count": 1}),
+        ("POST", f"{ws}/range(address='A1:{col_letter(40)}20000')/conditionalFormats/clearAll", {}),
+    ]
+    for i, w in enumerate(col_widths(allrows)):
+        c = col_letter(i + 1)
+        steps.append(("PATCH", f"{ws}/range(address='{c}:{c}')/format", {"columnWidth": w}))
+    for m, u, b in steps:
+        try:
+            http(m, u, b, auth)
+        except RuntimeError as e:
+            print(f"  formatting step skipped: {str(e)[:120]}")
+    # Alternating row colors, as on the website (a rule, so it follows the rows however many there are).
+    if n > 1:
+        try:
+            cf = http("POST", f"{ws}/range(address='A2:{last}{n}')/conditionalFormats/add", {"type": "custom"}, auth)
+            base = f"{ws}/range(address='A2:{last}{n}')/conditionalFormats/{urllib.parse.quote(cf['id'])}/custom"
+            http("PATCH", f"{base}/rule", {"formula": "=MOD(ROW(),2)=0"}, auth)
+            http("PATCH", f"{base}/format/fill", {"color": "#F1ECE0"}, auth)
+        except (RuntimeError, KeyError) as e:
+            print(f"  row colors skipped: {str(e)[:120]}")
+
+
+# ---------------------------------------------------------------- the Hive workbook (Hive → Settings → Hive workbook)
+HIVE_FIELDS = [("bill", "Bill number"), ("version", "Version"), ("title", "Short title"), ("sponsor", "Sponsor"), ("division", "Section"),
+               ("who", "Who answered"), ("sent", "Date sent"), ("answered", "Date answered"), ("response", "Response"),
+               ("reg", "Changes regulatory burden"), ("burden", "Burden level"), ("regwhy", "Regulatory impact explanation"),
+               ("fiscal", "State fiscal impact"), ("positions", "Positions"), ("fte", "Total FTE"), ("other", "Other expenses"),
+               ("ongoing", "Ongoing total"), ("onetime", "One-time total"), ("secs", "Code sections"), ("why", "Fiscal impact explanation"),
+               ("comments", "Comments"), ("reminders", "Reminders sent"), ("fins", "Entered in FiNS"), ("review", "Reviewed by Finance")]
+BURDEN = {"high-dec": "High decrease", "med-dec": "Medium decrease", "low-dec": "Low decrease", "none": "No impact",
+          "low-inc": "Low increase", "med-inc": "Medium increase", "high-inc": "High increase"}
+POSITIONS = {"aag": "AAG", "investigator": "Investigator", "paralegal": "Paralegal", "legal-assistant": "Legal Assistant", "other": "Other"}
+
+
+def mt(iso):
+    """An ISO time as Mountain time, like 2027-01-20 3:05 PM."""
+    if not iso:
+        return ""
+    from datetime import datetime, timezone, timedelta
     try:
-        http("PATCH", f"{ws}/range(address='A1:{col_letter(width)}1')/format/font", {"bold": True}, auth)
-    except RuntimeError:
-        pass
+        d = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return str(iso)
+    try:
+        from zoneinfo import ZoneInfo
+        d = d.astimezone(ZoneInfo("America/Denver"))
+    except Exception:
+        d = d.astimezone(timezone(timedelta(hours=-7)))
+    return d.strftime("%Y-%m-%d %I:%M %p").replace(" 0", " ")
+
+
+def hive_rows(j, data_dir):
+    cfg, units = j.get("cfg") or {}, j.get("units") or {}
+    want = [k for k, _ in HIVE_FIELDS if not cfg.get("fields") or k in cfg["fields"]]
+    titles = {}
+    for r in j.get("rows") or []:
+        ses = r.get("session") or ""
+        if ses not in titles:
+            titles[ses] = {b["n"]: b for b in load_json(os.path.join(data_dir, ses, "bills.json"), [])}
+    rows = []
+    for r in j.get("rows") or []:
+        a = r.get("answer") or {}
+        form = a.get("form") or {}
+        anyq = form.get("any") or a.get("any") or {}
+        st = a.get("state") or form.get("state")
+        exp = form.get("exp") or {}
+        fiscal = (st or {}).get("yes") == "yes" if st else (exp.get("yes") == "yes" or bool((a.get("fte") or {}).get("yes")))
+        wrong = r["status"] == "wrong"
+        resp = "Wrong section" if wrong else "Probable impact" if r["status"] == "impact" else "No impact"
+        has_form = not wrong and bool(anyq or st)
+        ppl = (a.get("fte") or {}).get("list") or []
+        b = titles.get(r.get("session"), {}).get(r.get("num"), {})
+        sugg = a.get("suggest")
+        comments = (". ".join(x for x in [(f"Should go to {units.get(sugg, sugg)}" if sugg and sugg != "unknown" else "Not sure where it should go" if sugg == "unknown" else ""), a.get("note", "")] if x)
+                    if wrong else a.get("notes", ""))
+        done, rev = str(r.get("fins_done") or ""), str(r.get("fin_review") or "")
+        v = {
+            "bill": short_num(r.get("num")), "version": r.get("version", ""), "title": b.get("t") or r.get("title", ""), "sponsor": b.get("sp") or r.get("sponsor", ""),
+            "division": units.get(r["division"], r["division"]), "who": a.get("by", ""), "sent": mt(r.get("sent_at")), "answered": mt(r.get("answered_at")),
+            "response": resp, "reg": ({"yes": "Yes", "no": "No"}.get(anyq.get("reg"), "") if has_form else ""),
+            "burden": BURDEN.get(anyq.get("burden"), anyq.get("burden", "")) if has_form and anyq.get("reg") == "yes" else "",
+            "regwhy": anyq.get("why", "") if has_form and anyq.get("reg") == "yes" else "",
+            "fiscal": "" if wrong else ("Yes" if fiscal else "No"),
+            "positions": "; ".join(f"{POSITIONS.get(p.get('pos'), p.get('pos', ''))}{' (' + p['title'] + ')' if p.get('title') else ''}, {round(float(p.get('fte') if p.get('fte') is not None else 1), 3)} FTE" for p in ppl),
+            "fte": round(sum(float(p.get("fte") if p.get("fte") is not None else 1) for p in ppl), 3) if ppl else "",
+            "other": "; ".join(f"{o.get('desc', '')}: ${round(float(o.get('amt') or 0)):,} {'one-time' if o.get('kind') == 'one-time' else 'ongoing'}" for o in ((st or {}).get("other") or [])),
+            "ongoing": round(float(a.get("on") or 0)) if fiscal else "", "onetime": round(float(a.get("one") or 0)) if fiscal else "",
+            "secs": ((st or {}).get("secs") or exp.get("secs") or "") if fiscal else "", "why": ((st or {}).get("why") or exp.get("why") or a.get("covers") or "") if fiscal else "",
+            "comments": comments, "reminders": r.get("reminders") or 0,
+            "fins": f"Yes ({mt(done.split('|')[0])})" if done else "No", "review": f"Yes ({mt(rev.split('|')[0])})" if rev else ("No" if fiscal else ""),
+        }
+        if cfg.get("scope") == "fiscal" and not fiscal:
+            continue
+        rows.append([v[k] for k in want])
+    head = [l for k, l in HIVE_FIELDS if k in want]
+    return head, rows
+
+
+def sync_hive(site, key, data_dir):
+    try:
+        j = site_api(site, key, "cron/hive-tracker")
+    except Exception as e:
+        print(f"Couldn't reach the site for the Hive workbook: {e}")
+        return
+    cfg = j.get("cfg") or {}
+    if not cfg.get("url"):
+        print("Hive workbook: no link saved yet.")
+        return
+    head, rows = hive_rows(j, data_dir)
+    status = {"ok": False, "connected": False, "rows": len(rows), "error": ""}
+    try:
+        token = graph_token()
+        if token:
+            status["connected"] = True
+            write_workbook(token, cfg["url"], cfg.get("sheet") or "Hive", head, rows)
+            status["ok"] = True
+        else:
+            status["error"] = "The Microsoft 365 connection (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET) isn't set up yet."
+    except Exception as e:
+        status["error"] = str(e)[:380]
+    print(f"Hive workbook: {len(rows)} rows; " + ("written." if status["ok"] else status["error"]))
+    try:
+        site_api(site, key, "cron/hive-tracker-status", status)
+    except Exception as e:
+        print(f"Couldn't report the Hive workbook sync: {e}")
 
 
 def main():
@@ -203,6 +345,7 @@ def main():
         site_api(site, key, "cron/tracker-status", status)
     except Exception as e:
         print(f"Couldn't report the sync to the site: {e}")
+    sync_hive(site, key, data_dir)
 
 
 if __name__ == "__main__":

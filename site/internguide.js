@@ -46,7 +46,7 @@ function internGuideHTML(opts={}){
 <section class="ig-card" id="ig-role">
  <h2>Your role: intelligence for the state’s legal team</h2>
  <p class="ig-desc">You are an analyst. The Attorney General’s Office is the state’s legal team, and during the session its attorneys decide what to support, what to warn about, and what to prepare for based on what you report. The Legislature moves fast: bills are substituted, amended, circled, and voted on in minutes, sometimes in two rooms at once. Your job is to gather that intelligence as it happens, make sense of it, and get it to the office without drawing attention to yourself or the office.</p>
- <p class="ig-desc">Suggestions, ideas, and feedback are always welcome, about this guide, Waggle, or how the office works. And as you do this work, you have the chance to dig deeper into the topics you’re interested in and explore the areas of law and policy you care about.</p>
+ <p class="ig-desc">Suggestions, ideas, and feedback are always welcome. And as you do this work, you have the chance to dig deeper into the topics you’re interested in and explore the areas of law and policy you care about.</p>
  <div class="ig-g2">
   <div class="ig-box"><h3>Observe: what isn’t said into the microphone</h3><p class="small">Much of what matters happens off the record. Note:</p><ul class="small">
    <li>Two legislators talking off to the side</li><li>A legislator leaving their seat to talk to another</li><li>Legislators leaving suddenly</li><li>Body language, reactions, and who huddles with whom</li><li>Anything else noteworthy that isn’t spoken into the mic</li></ul></div>
@@ -78,8 +78,8 @@ function internGuideHTML(opts={}){
  <h2>Lunch</h2>
  <p class="ig-desc">Food options on Capitol Hill are limited, so plan ahead.</p>
  <div class="ig-g2">
-  <div class="ig-box"><h3>🥪 Bring your own</h3><p class="small">The easiest option. Bring a lunch from home and keep it in the office fridge.</p></div>
-  <div class="ig-box"><h3>🏛️ On the Capitol complex</h3><ul class="small"><li><b>Vending machines</b> on the first floor of the Capitol. Your access card gets you into the room.</li><li><b>The café in the Senate Building</b>, which sells premade food.</li></ul><p class="small" style="margin-top:8px">Those are the only options on the Capitol complex.</p></div>
+  <div class="ig-box"><h3>${ic('utensils')}Bring your own</h3><p class="small">The easiest option. Bring a lunch from home and keep it in the office fridge.</p></div>
+  <div class="ig-box"><h3>${ic('capitol')}On the Capitol complex</h3><ul class="small"><li><b>Vending machines</b> on the first floor of the Capitol. Your access card gets you into the room.</li><li><b>The café in the Senate Building</b>, which sells premade food.</li></ul><p class="small" style="margin-top:8px">Those are the only options on the Capitol complex.</p></div>
  </div>
  <p class="small" style="margin-top:14px">The office will have snacks, but don’t rely on them for a meal.</p>
 </section>
@@ -147,7 +147,7 @@ function internGuideHTML(opts={}){
 // Waggle → Intern guide
 function beeGuidePage(){return `<div class="card ig-wrap">${internGuideHTML()}</div>`}
 // The prominent link at the top of Waggle for interns.
-function igBanner(){return isInternMe()?`<a class="ig-banner" href="#waggle-guide"><span class="ig-bi" aria-hidden="true">📘</span><span><b>Your intern guide</b><span class="small">Your role, a day at the Capitol, reports, the code of conduct, and who to call.</span></span><span class="btn primary sm">Open the guide</span></a>`:''}
+function igBanner(){return isInternMe()?`<a class="ig-banner" href="#waggle-guide"><span class="ig-bi" aria-hidden="true">${ic('book')}</span><span><b>Your intern guide</b><span class="small">Your role, a day at the Capitol, reports, the code of conduct, and who to call.</span></span><span class="btn primary sm">Open the guide</span></a>`:''}
 
 // The pop-up the first time an intern signs in after approval.
 function showGuidePopup(){

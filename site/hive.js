@@ -9,10 +9,12 @@ let FH=null, FHVIEW='inbox', FHI=0, FHFILTER='all', AIDATA={};
 // Inbox: the divisions picked for each card, by card id (kept while you move between cards), the card on screen,
 // whether a Queue or Leave out is on its way to the server, and a short pause after one so a double press of Enter
 // doesn't act on the next card before you've seen it.
-let FHSELS={}, FHCUR=null, FHN=0, FHBUSY=false, FHCOOL=0;
+let FHSELS={}, FHCUR=null, FHN=0, FHBUSY=false, FHCOOL=0, FHADDOPEN=false;
+// Hive → Settings: which tiles are open (they start folded up).
+const FHSETOPEN=new Set();
 function fhSel(id,ai){const s=FHSELS[id]||(FHSELS[id]={divs:[],touched:false});if(!s.touched)s.divs=((ai&&ai.divs)||[]).slice();return s}
 // Answered list: which bills to show (fiscal impact first, so whoever enters answers in FiNS sees those) and Finance review's tab.
-let FHANS=lsGet('docket-fh-ans','fiscal'), FHFIN='todo';
+let FHANS=lsGet('docket-fh-ans2','all'), FHFIN='todo';
 // Sort for the Inbox and the status lists. Oldest first by default (the bill that has waited longest is at the top);
 // each browser remembers a different choice.
 let FHSORT=lsGet('docket-fh-sort','old');
@@ -51,6 +53,7 @@ const NEED_LABEL={likely:'Likely impact',unlikely:'Probably no impact',unsure:'N
 const NEED_CLS={likely:'warn',unlikely:'muted',unsure:'ink'};
 
 // ---------- cards: one per bill version
+const fhVerPill=v=>v&&!/^introduced$/i.test(String(v).trim())?`<span class="pill ink">${esc(v)}</span>`:'';
 const verOf=b=>(b.version||'Introduced').replace(/[^A-Za-z0-9 .\-]/g,'').slice(0,40)||'Introduced';
 const cardId=b=>`${b.session}/${b.num}/${verOf(b)}`;
 // A card that came in by FiNS email before the data update has the bill: enough of a bill to show and route.
@@ -61,7 +64,10 @@ function candidates(){
   const fins=new Map(finsCards().map(c=>[c.id,c]));
   const fromData=(BILLS[S]||[]).filter(b=>!b.file&&!have.has(cardId(b))).map(b=>{
     const prev=(FH.cards||[]).filter(c=>c.num===b.num&&c.session===b.session&&c.status!=='new').sort((x,y)=>(y.routed_at||'').localeCompare(x.routed_at||''))[0];
-    const fc=fins.get(cardId(b));if(fc)fins.delete(fc.id);
+    // The Legislature's data wins as soon as it has the bill: a FiNS email card for any version of it folds into
+    // this card (shown with the le.utah.gov summary, sponsor and documents), instead of staying a separate early card.
+    let fc=fins.get(cardId(b));if(!fc)fc=[...fins.values()].find(c=>c.session===b.session&&c.num===b.num)||null;
+    for(const c of [...fins.values()])if(c.session===b.session&&c.num===b.num)fins.delete(c.id);
     return {b,ai:autoAssess(b),prev,fins:fc||null};
   });
   // FiNS emails for bills the data update hasn't brought in yet
@@ -112,7 +118,8 @@ function pageHive(){
   const out=cards.filter(c=>c.status==='excluded');
   const finTodo=finReqs().filter(r=>!r.fin_review);
   const qDivs=new Set(q.map(r=>r.division)).size, qBills=new Set(q.map(r=>r.card_id)).size;
-  const views=[['inbox','Inbox',inbox.length,'inbox'],['waiting','Waiting',waiting.length,'status'],['attention','Needs attention',attention.length,'status'],['answered','Answered',answered.length,'status'],['out','⚑ Left out',out.length,'inbox'],['finance','Finance review',finTodo.length,'finance'],['board','Leaderboard','','board'],['settings','Settings','','admin']].filter(v=>v[3]==='admin'?fhAll():v[0]==='answered'?fhSee('status')||fhFin():fhSee(v[3]));
+  const FHTABIC={inbox:'inbox',waiting:'hourglass',attention:'alert',answered:'check',out:'flag',finance:'dollar',board:'trophy',settings:'gear'};
+  const views=[['inbox','Inbox',inbox.length,'inbox'],['waiting','Waiting',waiting.length,'status'],['attention','Needs attention',attention.length,'status'],['answered','Answered',answered.length,'status'],['out','Left out',out.length,'inbox'],['finance','Finance review',finTodo.length,'finance'],['board','Leaderboard','','board'],['settings','Settings','','admin']].filter(v=>v[3]==='admin'?fhAll():v[0]==='answered'?fhSee('status')||fhFin():fhSee(v[3]));
   if(!views.some(v=>v[0]===FHVIEW)&&views.length) FHVIEW=views[0][0];
   let body='';
   if(FHVIEW==='inbox') body=fhInbox(inbox);
@@ -127,11 +134,12 @@ function pageHive(){
    <div class="card fh-head"><div class="fh-title"><div><h2>Hive</h2><p class="desc">Route each new bill and substitute to the divisions that should estimate its impact. Divisions answer by email; their answers land here.</p>${fhAll()?'':fhFin()?'<p class="small rev-banner">Finance: every answer that says a bill would affect the state’s finances, in full. Mark each one reviewed, and check <b>Entered in FiNS</b> on Answered once it’s in FiNS.</p>':'<p class="small rev-banner">You can look at the parts of the Hive an admin turned on for you. Only the Executive Team and the point of contact can route or remind.</p>'}${walkBtn('hive')}</div>${fhSee('accuracy')?fhAccuracy():''}</div>
     ${q.length?`<div class="fh-queue" role="status"><b>${plural(qBills,'bill')} queued for ${plural(qDivs,'division')}.</b> <span>One email per division goes out when you leave the Hive, sign out, or after 10 idle minutes.</span><button class="btn sm primary" id="fhSend">Send now</button></div>`:''}
     ${!fhAll()?'':FH.email&&!FH.email.on?`<div class="fh-note"><b>Send emails is off</b> (Admin → Email), so nothing is sent: messages are saved to the <a href="#hive" data-fhview="settings">Outbox</a>. Everything else works, including the answer links.</div>`:FH.mailReady?'':`<div class="fh-note">Email isn’t connected yet, so messages are saved to the <a href="#hive" data-fhview="settings">Outbox</a> instead of being sent. Everything else works, including the answer links.</div>`}
-    <nav class="fh-tabs" aria-label="Hive views">${views.map(([k,l,n])=>`<button type="button" data-fhview="${k}" class="${FHVIEW===k?'on':''}" aria-pressed="${FHVIEW===k}">${l}${n!==''?` <span class="n">${n}</span>`:''}</button>`).join('')}</nav></div>
+    <nav class="fh-tabs" aria-label="Hive views">${views.map(([k,l,n])=>`<button type="button" data-fhview="${k}" class="${FHVIEW===k?'on':''}" aria-pressed="${FHVIEW===k}">${ic(FHTABIC[k]||'list')}${l}${n!==''?` <span class="n">${n}</span>`:''}</button>`).join('')}</nav></div>
    ${body}`);
 }
 function fhAccuracy(){
-  const routed=(FH.cards||[]).filter(c=>!['cleared','new','excluded'].includes(c.status)&&c.ai&&(c.ai.divs||[]).length);
+  const o=FH.opts||{};if(o.hideAcc)return '';
+  const routed=(FH.cards||[]).filter(c=>!['cleared','new','excluded'].includes(c.status)&&c.ai&&(c.ai.divs||[]).length&&(!o.accFrom||String(c.routed_at||c.sent_at||'')>=o.accFrom));
   if(!routed.length) return `<div class="acc"><div class="acc-l">Suggestion accuracy</div><div class="small muted">Shows up once bills have been routed.</div></div>`;
   const miss=c=>!c.kept_ai||reqsOf(c.id).some(r=>r.status==='wrong'||r.status==='rerouted');
   const hits=routed.filter(c=>!miss(c)).length, pct=Math.round(hits/routed.length*100);
@@ -141,13 +149,15 @@ function fhAccuracy(){
 // Hive routing has a single Executive entry (ex-executive, "Executive", no title); the other Executive sections are
 // titles on people's accounts, not places to send requests. Interns never get requests.
 // The permanent Hive sections (config.json → hiveSections) come next, under their own heading.
-const fhDivs=()=>[...CONFIG.divisions.filter(d=>d.dept!=='executive'||d.id==='ex-executive'),...hiveSecs(),...FH_CUSTOM];
-const fhGroups=()=>[...CONFIG.departments,...(hiveSecs().length?[{id:HIVE_PERM,name:(CONFIG.hiveSections||{}).name||'Other sections'}]:[]),...(FH_CUSTOM.length?[{id:'custom',name:'Custom'}]:[])];
-function fhOpts(skip,cur){return fhGroups().map(d=>`<optgroup label="${esc(d.name)}">${fhDivs().filter(x=>x.dept===d.id&&!(skip||[]).includes(x.id)).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}
+const fhAllUnits=()=>[...CONFIG.divisions.filter(d=>d.dept!=='executive'||d.id==='ex-executive'),...hiveSecs(),...FH_CUSTOM];
+// The Hive doesn't use the office's departments and divisions: it sends only to the sections the Code routing table
+// names (Settings → Code-to-division routing), plus the sections added there by hand. One flat list, A to Z.
+const fhDivs=()=>{const ids=new Set([...codeRows().flatMap(r=>r.divs||[]),...hiveSecs().map(d=>d.id),...FH_CUSTOM.map(d=>d.id)]);
+  return fhAllUnits().filter(d=>ids.has(d.id)).sort((a,b)=>a.name.localeCompare(b.name))};
+function fhOpts(skip,cur,all){return (all?fhAllUnits().slice().sort((a,b)=>a.name.localeCompare(b.name)):fhDivs()).filter(x=>!(skip||[]).includes(x.id)).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}
 function divChips(sel,ai){
-  const opts=fhOpts(sel);
   return `<div class="fh-divs">${sel.map(d=>`<span class="chip fh-chip" data-full="${esc((c=>c.send.length?`To: ${c.send.map(x=>x.n||x.e).join(', ')}${c.cc.length?' · CC: '+c.cc.map(x=>x.n||x.e).join(', '):''}`:'No contacts yet: add them under Settings')(fhContact(d)))}"><span class="dot" style="--c:${msColor('divisions',d)}"></span>${esc(divName(d))}${(ai.divs||[]).includes(d)?' <span class="tiny muted">suggested</span>':''}<button type="button" data-fhrm="${esc(d)}" aria-label="Remove ${esc(divName(d))}">×</button></span>`).join('')||'<span class="small muted">No division chosen yet.</span>'}
-   <select id="fhAdd" aria-label="Add a division"><option value="">+ Add a division</option>${opts}</select></div>`;
+   <details class="fh-addp" id="fhAddP"><summary class="btn sm">${ic('plus')}Add sections</summary><div class="fh-addpop"><input type="search" id="fhAddQ" placeholder="Find a section" aria-label="Find a section"><div class="fh-addlist">${fhDivs().filter(x=>!sel.includes(x.id)).map(x=>`<label class="check"><input type="checkbox" value="${esc(x.id)}" data-fhpick><span>${esc(x.name)}</span></label>`).join('')||'<p class="small muted">Every section is already on this card.</p>'}</div><button type="button" class="btn sm primary" id="fhAddGo" disabled>Add</button></div></details></div>`;
 }
 function fhInbox(list){
   const filt=fhSortSel()+`<div class="seg" role="group" aria-label="Show">${[['all','All new'],['fins','From FiNS'],['leg','From Legislature'],['likely','Likely impact'],['subs','New substitutes'],['office','Office list']].map(([k,l])=>`<button type="button" data-fhf="${k}" class="${FHFILTER===k?'on':''}" aria-pressed="${FHFILTER===k}">${l}</button>`).join('')}</div>`;
@@ -159,14 +169,14 @@ function fhInbox(list){
   return `<div class="card"><div class="fh-bar">${filt}<span class="small muted">${FHI+1} of ${list.length} · keys: <kbd>Enter</kbd> queue · <kbd>L</kbd> leave out · <kbd>→</kbd> skip · <kbd>←</kbd> back</span></div>
    <div class="fh-stack"><div class="fh-ghost g2"></div><div class="fh-ghost g1"></div>
    <article class="fh-card" aria-labelledby="fhT">
-    <div class="fh-top"><a class="billnum" href="${billHref(b)}">${esc(shortNum(b.num))}</a><span class="pill ink">${esc(verOf(b))}</span>${fins?`<span class="pill solid" title="${esc(((fins.meta||{}).emails||[]).map(e=>e.kind==='input'?'Input for Fiscal Note':'Fiscal Note is Now Public').join(' + ')||'The Legislature’s fiscal note system emailed the office about this bill')}">From FiNS email${((fins.meta||{}).emails||[]).length>1?` (${((fins.meta||{}).emails||[]).length})`:''}</span>`:''}${prev?`<span class="pill warn">New substitute: needs a fresh look</span>`:''}${onOffice(b)?'<span class="pill muted">Office list</span>':''}<span class="grow"></span><span class="small muted">${(()=>{const t=inboxSince(FHCUR);const d=t&&new Date(t.length<=10?t+'T12:00':t);return d&&!isNaN(d)?`Waiting since ${esc(fmtMD(d))} · `:''})()}${esc(b.sponsor.replace(/^(Rep|Sen)\.\s*/,''))}</span></div>
+    <div class="fh-top"><a class="billnum" href="${billHref(b)}">${esc(shortNum(b.num))}</a>${fhVerPill(verOf(b))}${fins?`<span class="pill solid" title="${esc(((fins.meta||{}).emails||[]).map(e=>e.kind==='input'?'Input for Fiscal Note':'Fiscal Note is Now Public').join(' + ')||'The Legislature’s fiscal note system emailed the office about this bill')}">From FiNS email${((fins.meta||{}).emails||[]).length>1?` (${((fins.meta||{}).emails||[]).length})`:''}</span>`:''}${prev?`<span class="pill warn">New substitute: needs a fresh look</span>`:''}${onOffice(b)?'<span class="pill muted">Office list</span>':''}<span class="grow"></span><span class="small muted">${(()=>{const t=inboxSince(FHCUR);const d=t&&new Date(t.length<=10?t+'T12:00':t);return d&&!isNaN(d)?`Waiting since ${esc(fmtMD(d))} · `:''})()}${esc(b.sponsor.replace(/^(Rep|Sen)\.\s*/,''))}</span></div>
     <div class="fh-body"><h3 id="fhT">${esc(b.title)}</h3>
     <p class="serif">${esc(ai.sum||b.description||'No summary yet.')}</p>
     ${fm?`<div class="fh-prev small"><b>FiNS email</b>${fm.received?` · ${fmtLong(new Date(fm.received))}`:''}${fm.sponsor?` · Sponsor: ${esc(fm.sponsor)}`:''}${fm.analyst?` · Analyst: ${esc(fm.analyst)}`:''}${fm.attorney?` · Drafting attorney: ${esc(fm.attorney)}`:''} · <a href="${esc(fm.url||'#')}" target="_blank" rel="noopener">Bill on le.utah.gov</a></div>`:''}
     ${fhSummaries()?`<div class="fh-ai ${ai.need}"><div><span class="pill ${NEED_CLS[ai.need]}">${NEED_LABEL[ai.need]}</span> <b>${ai.src==='ai'?'AI assessment':'Automatic assessment'}</b> <span class="tiny muted">${ai.conf}% confident</span></div>${(ai.kinds||[]).length?`<ul class="fh-kinds small">${ai.kinds.map(k=>`<li><span class="pill tiny ${NEED_CLS[k.level]}">${LEVEL_LABEL[k.level]}</span> <b>${esc((IMPACT_KINDS.find(x=>x[0]===k.k)||[,''])[1])}</b>: ${esc(k.why)}</li>`).join('')}</ul>`:`<div class="small">${esc(ai.why)}.</div>`}</div>`:''}
     ${prev?`<div class="fh-prev small"><b>Earlier version (${esc(prev.version)}):</b> ${pr.length?pr.map(r=>`${esc(divName(r.division))}: ${fhAnswerText(r)}`).join(' · '):esc(prev.status==='cleared'?'No request was needed.':prev.status==='excluded'?'Left out of the fiscal note process.':'Not answered yet.')}</div>`:''}
     <span class="flabel" style="margin-top:14px">Send to</span>${ai.route&&ai.route.src==='code'?`<div class="tiny muted" style="margin-bottom:4px">Suggested by the Code routing table: ${esc(codeRoute(b).codes.slice(0,4).map(r=>`${r.c} ${r.d}`).join('; '))}</div>`:codeRows().length&&(b.secs||[]).length?`<div class="tiny muted" style="margin-bottom:4px">None of its Code sections (${esc(b.secs.slice(0,4).join(', '))}${b.secs.length>4?'…':''}) are in the routing table, so this comes from the bill’s subject and wording.</div>`:''}${divChips(sel.divs,ai)}</div>
-    <div class="fh-actions"><button class="btn" data-fhgo="-1" ${FHI?'':'disabled'}>← Back</button><span class="grow"></span><button class="btn" data-fhgo="1" ${FHI<list.length-1?'':'disabled'}>Skip →</button>${fhAll()?`<button class="btn" id="fhOut" ${busy} title="Take this bill out of the fiscal note process. It’s flagged and kept under ⚑ Left out until you put it back. (L)">⚑ Leave out</button><button class="btn primary" id="fhQueue" ${sel.divs.length&&!FHBUSY?'':'disabled'}>${FHBUSY?'Saving…':`Queue for ${plural(sel.divs.length,'division')}`}</button>`:''}</div>
+    <div class="fh-actions"><button class="btn" data-fhgo="-1" ${FHI?'':'disabled'}>← Back</button><span class="grow"></span><button class="btn" data-fhgo="1" ${FHI<list.length-1?'':'disabled'}>Skip →</button>${fhAll()?`<button class="btn" id="fhOut" ${busy} title="Take this bill out of the fiscal note process. It’s flagged and kept under Left out until you put it back. (L)">${ic('flag')}Leave out</button><button class="btn primary" id="fhQueue" ${sel.divs.length&&!FHBUSY?'':'disabled'}>${FHBUSY?'Saving…':`Queue for ${plural(sel.divs.length,'division')}`}</button>`:''}</div>
    </article></div></div>`;
 }
 const BURDEN_LABEL={'high-dec':'↓↓↓ High Decrease','med-dec':'↓↓ Medium Decrease','low-dec':'↓ Low Decrease',none:'— No Impact','low-inc':'↑ Low Increase','med-inc':'↑↑ Medium Increase','high-inc':'↑↑↑ High Increase'};
@@ -186,9 +196,15 @@ function fhAnswerText(r){
 function fhList(cards,desc,extra){
   const rows=fhSortCards(cards);
   return `<div class="card"><div class="fh-bar">${fhSortSel()}${extra||''}</div><p class="desc">${desc}</p>${rows.length?`<div class="fh-rows">${rows.map(c=>{const rs=reqsOf(c.id).filter(r=>r.status!=='rerouted');const tot=cardTotal(c.id);const last=rs.map(r=>r.last_reminded_at).filter(Boolean).sort().pop();const b=BYKEY[`${c.session}/${c.num}`];
-    return `<div class="fh-row"><div><a class="billnum" href="${b?billHref(b):'#'}">${esc(shortNum(c.num))}</a> <span class="pill ink">${esc(c.version)}</span><div class="serif">${esc(c.title)}</div><div class="tiny muted">Routed by ${esc(c.poc===ME.user?'you':c.poc)}${c.sent_at?' · sent '+fmtLong(new Date(c.sent_at)):''}</div></div>
+    return `<div class="fh-row"><div><a class="billnum" href="${b?billHref(b):'#'}">${esc(shortNum(c.num))}</a> ${fhVerPill(c.version)}<div class="serif">${esc(c.title)}</div><div class="tiny muted">Routed by ${esc(c.poc===ME.user?'you':c.poc)}${c.sent_at?' · sent '+fmtLong(new Date(c.sent_at)):''}</div></div>
      <div class="fh-reqs">${rs.map(r=>`<div><span class="dot" style="--c:${msColor('divisions',r.division)}"></span> ${esc(divName(r.division))}: ${fhAnswerText(r)}</div>`).join('')}${tot?`<div class="fh-total">Other expenses: ${money(tot)}</div>`:''}</div>
-     <div class="fh-rbtns">${rs.some(r=>r.status==='pending')&&fhAll()?`<button class="btn sm primary fh-bell" data-fhbell="${esc(c.id)}" title="Email a reminder now to every division that hasn’t answered${last?`; last reminder ${fmtLong(new Date(last))}`:''}" aria-label="Send a reminder for ${esc(shortNum(c.num))}">🔔 Remind</button>`:''}${last?`<span class="tiny muted">${esc(fhLastRem(rs))}</span>`:''}${c.status==='answered'&&fhFin()?`<label class="check tiny" style="margin:0"><input type="checkbox" data-fhfins="${esc(c.id)}" ${c.fins_done?'checked':''}><span>Entered in FiNS</span></label>`:c.fins_done?'<span class="pill pass tiny">Entered in FiNS</span>':''}${fhSee('log')||fhFin()?`<button class="btn sm" data-fhlog="${esc(c.id)}">History</button>`:''}</div></div>`}).join('')}</div>`:'<p class="empty">Nothing here.</p>'}</div>`;
+     <div class="fh-rbtns">${rs.some(r=>r.status==='pending')&&fhAll()?fhPauseCtl(c):''}${rs.some(r=>r.status==='pending')&&fhAll()?`<button class="btn sm primary fh-bell" data-fhbell="${esc(c.id)}" title="Email a reminder now to every division that hasn’t answered${last?`; last reminder ${fmtLong(new Date(last))}`:''}" aria-label="Send a reminder for ${esc(shortNum(c.num))}">${ic('bell')}Remind</button>`:''}${last?`<span class="tiny muted">${esc(fhLastRem(rs))}</span>`:''}${c.status==='answered'&&fhFin()?`<label class="check tiny" style="margin:0"><input type="checkbox" data-fhfins="${esc(c.id)}" ${c.fins_done?'checked':''}><span>Entered in FiNS</span></label>`:c.fins_done?'<span class="pill pass tiny">Entered in FiNS</span>':''}${fhSee('log')||fhFin()?`<button class="btn sm" data-fhlog="${esc(c.id)}">History</button>`:''}</div></div>`}).join('')}</div>`:'<p class="empty">Nothing here.</p>'}</div>`;
+}
+// Automatic reminders for one bill can be paused for a while, or until someone turns them back on.
+const fhPaused=c=>c.rem_pause&&(c.rem_pause==='off'||c.rem_pause>new Date().toISOString());
+function fhPauseCtl(c){
+  if(fhPaused(c))return `<span class="pill muted" title="Automatic reminders are paused for this bill">${ic('bell')}Paused${c.rem_pause==='off'?'':` until ${esc(fmtMD(new Date(c.rem_pause)))}`}</span><button class="btn sm" data-fhpause="${esc(c.id)}|0">Turn reminders back on</button>`;
+  return `<select class="fh-pausesel" data-fhpausesel="${esc(c.id)}" aria-label="Pause automatic reminders for ${esc(shortNum(c.num))}"><option value="">Pause reminders…</option><option value="1">For 1 day</option><option value="3">For 3 days</option><option value="7">For a week</option><option value="off">Until I turn them back on</option></select>`;
 }
 // A division's answer says the bill affects the state's finances: the State Fiscal Impact question, or (older answers)
 // dollar amounts or FTEs.
@@ -200,7 +216,9 @@ function fhAnswered(answered){
   const fis=answered.filter(cardFiscal), non=answered.filter(c=>!cardFiscal(c));
   const list=FHANS==='fiscal'?fis:FHANS==='none'?non:FHANS==='notfins'?fis.filter(c=>!c.fins_done):answered;
   const seg=`<div class="seg" role="group" aria-label="Show">${[['fiscal','Fiscal impact',fis.length],['notfins','Fiscal impact, not in FiNS yet',fis.filter(c=>!c.fins_done).length],['none','No fiscal impact',non.length],['all','All answered',answered.length]].map(([k,l,n])=>`<button type="button" data-fhans="${k}" class="${FHANS===k?'on':''}" aria-pressed="${FHANS===k}">${l} <span class="n">${n}</span></button>`).join('')}</div>`;
-  return fhList(list,`Every division asked has answered. ${FHANS==='none'?'These have no state fiscal impact (some may still have a regulatory one).':FHANS==='all'?'':'These are the bills a division said would affect the state’s finances. Check <b>Entered in FiNS</b> once the office’s answer is in.'}${fhSee('status')||fhFin()?` <button type="button" class="btn sm" id="fhCsv">${ic('download')}Download .csv</button>`:''}`,seg);
+  const wb=FH.workbook||{};
+  const xl=wb.url?`<a class="btn sm primary" href="${esc(wb.url)}" target="_blank" rel="noopener">${ic('external')}Open in Excel</a>`:fhAll()?`<button type="button" class="btn sm primary" data-fhview="settings" data-fhopen="Hive workbook" title="Add the Hive workbook’s Share link under Settings">${ic('external')}Open in Excel</button>`:'';
+  return fhList(list,`${FHANS==='none'?'These have no state fiscal impact (some may still have a regulatory one).':FHANS==='all'?'':'These are the bills a division said would affect the state’s finances. Check <b>Entered in FiNS</b> once the office’s answer is in.'}${fhSee('status')||fhFin()?` <span class="fh-xl">${xl}<button type="button" class="btn sm" id="fhCsv">${ic('download')}Download Excel file</button></span>`:xl?` <span class="fh-xl">${xl}</span>`:''}`,seg);
 }
 // ---------- Finance review: every division answer that says a bill affects the state's finances.
 const finReqs=()=>(FH.requests||[]).filter(reqFiscal).sort((a,b)=>String(b.answered_at||'').localeCompare(String(a.answered_at||'')));
@@ -225,7 +243,7 @@ function fhFinItem(r){
   const older=[['State revenue',F.rev||a.rev],['State expenditure',F.exp||a.exp]].filter(([,x])=>x&&(x.yes||cols(x)));
   const secs=st.secs||fs.secs||(F.exp||{}).secs||'';const lines=a.lines||st.lines||fs.lines||(F.exp||{}).lines||'';
   const row=(k,v)=>v?`<dt>${k}</dt><dd>${v}</dd>`:'';
-  return `<div class="fh-fin"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline"><a class="billnum" href="${b?billHref(b):'#'}">${esc(shortNum(c.num||''))}</a> <span class="pill ink">${esc(c.version||'')}</span> <span class="serif" style="flex:1">${esc(c.title||'')}</span>${leg?`<a class="small" href="${esc(leg)}" target="_blank" rel="noopener">Bill on le.utah.gov</a>`:''}</div>
+  return `<div class="fh-fin"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline"><a class="billnum" href="${b?billHref(b):'#'}">${esc(shortNum(c.num||''))}</a> ${fhVerPill(c.version||'')} <span class="serif" style="flex:1">${esc(c.title||'')}</span>${leg?`<a class="small" href="${esc(leg)}" target="_blank" rel="noopener">Bill on le.utah.gov</a>`:''}</div>
      <div class="small muted" style="margin:2px 0 6px">${esc(divName(r.division))} answered${a.by?` (${esc(a.by)})`:''}${r.answered_at?` ${esc(fmtLong(new Date(r.answered_at)))} ${esc(fmtTime(new Date(r.answered_at)))}`:''}</div>
      <dl class="kv small">${row('Any impact',`State fiscal impact: <b>${st.yes==='yes'||a.fiscal?'Yes':'No'}</b> · Regulatory burden: <b>${any.reg==='yes'?'Yes':any.reg==='no'?'No':'—'}</b>`)}
       ${any.reg==='yes'?row('Burden estimate',esc(BURDEN_LABEL[any.burden]||any.burden||'—'))+row('Regulatory explanation',`<span style="white-space:pre-wrap">${esc(any.why||'')}</span>`):''}
@@ -238,11 +256,11 @@ function fhFinItem(r){
      ${a.notes?`<details class="small" open><summary>Notes</summary><p style="white-space:pre-wrap">${esc(a.notes)}</p></details>`:''}
      <div style="margin-top:6px">${can?`<label class="check tiny" style="margin:0"><input type="checkbox" data-fhfinrev="${esc(r.id)}" ${r.fin_review?'checked':''}><span>Reviewed by Finance</span></label>`:''}${r.fin_review?` <span class="tiny muted">${esc(fmtMD(new Date(rv[0])))}${rv[1]?' by '+esc(pn(rv[1])):''}</span>`:''}</div></div>`;
 }
-// ⚑ Left out: bills taken out of the fiscal note process from the Inbox. Put back returns the card to the Inbox.
+// Left out: bills taken out of the fiscal note process from the Inbox. Put back returns the card to the Inbox.
 function fhLeftOut(cards){
   const rows=fhSortCards(cards);
-  return `<div class="card"><div class="fh-bar">${fhSortSel()}</div><p class="desc">Bills you took out of the fiscal note process with <b>⚑ Leave out</b>. Nobody is emailed about them. <b>Put back</b> returns one to the Inbox.</p>
-   ${rows.length?`<div class="fh-rows">${rows.map(c=>{const b=BYKEY[`${c.session}/${c.num}`];return `<div class="fh-row"><div><span class="pill warn">⚑ Left out</span> <a class="billnum" href="${b?billHref(b):'#'}">${esc(shortNum(c.num))}</a> <span class="pill ink">${esc(c.version)}</span><div class="serif">${esc(c.title)}</div><div class="tiny muted">Left out by ${esc(c.poc===ME.user?'you':pn(c.poc))}${c.updated_at?' · '+fmtLong(new Date(c.updated_at)):''}</div></div><div></div>
+  return `<div class="card"><div class="fh-bar">${fhSortSel()}</div><p class="desc">Bills you took out of the fiscal note process with <b>Leave out</b>. Nobody is emailed about them. <b>Put back</b> returns one to the Inbox.</p>
+   ${rows.length?`<div class="fh-rows">${rows.map(c=>{const b=BYKEY[`${c.session}/${c.num}`];return `<div class="fh-row"><div><span class="pill warn">${ic('flag')}Left out</span> <a class="billnum" href="${b?billHref(b):'#'}">${esc(shortNum(c.num))}</a> ${fhVerPill(c.version)}<div class="serif">${esc(c.title)}</div><div class="tiny muted">Left out by ${esc(c.poc===ME.user?'you':pn(c.poc))}${c.updated_at?' · '+fmtLong(new Date(c.updated_at)):''}</div></div><div></div>
     <div class="fh-rbtns">${fhAll()?`<button class="btn sm primary" data-fhback="${esc(c.id)}">Put back</button>`:''}${fhSee('log')?`<button class="btn sm" data-fhlog="${esc(c.id)}">History</button>`:''}</div></div>`}).join('')}</div>`:'<p class="empty">Nothing left out.</p>'}</div>`;
 }
 // "Reminded Dec 4 by Jane Doe" / "Automatic reminder Dec 4"
@@ -250,32 +268,73 @@ function fhLastRem(rs){const r=rs.filter(x=>x.last_reminded_at).sort((a,b)=>b.la
   return r.last_reminder_kind==='auto'||(!r.last_reminder_kind&&r.last_reminder_by==='system')?`Automatic reminder ${fmtMD(new Date(r.last_reminded_at))}`:`Reminded ${fmtMD(new Date(r.last_reminded_at))}${r.last_reminder_by?' by '+pn(r.last_reminder_by):''}${r.last_reminder_kind==='manual-add'?' (extra)':''}`}
 function fhAttention(cards){
   if(!cards.length) return `<div class="card"><p class="empty">Nothing needs attention.</p></div>`;
-  return `<div class="card"><div class="fh-bar">${fhSortSel()}</div><p class="desc">A division said a bill was sent to the wrong place, or there’s nobody to email for a division. Confirm where it should go and send it on.</p><div class="fh-rows">${fhSortCards(cards).map(c=>{const rs=reqsOf(c.id).filter(r=>r.status==='wrong'||r.status==='nocontact');
+  return `<div class="card"><div class="fh-bar">${fhSortSel()}</div><p class="desc">A section said a bill was sent to the wrong place, or there’s nobody to email for a section. Confirm where it should go and send it on, or <b>Remove</b> the row to put the bill back in the Inbox.</p><div class="fh-rows">${fhSortCards(cards).map(c=>{const rs=reqsOf(c.id).filter(r=>r.status==='wrong'||r.status==='nocontact');
     return rs.map(r=>{const sug=r.answer&&r.answer.suggest&&r.answer.suggest!=='unknown'?r.answer.suggest:'';
-     return `<div class="fh-row attn"><div><b>${esc(shortNum(c.num))}</b> <span class="pill ink">${esc(c.version)}</span><div class="serif">${esc(c.title)}</div></div>
-      <div>${r.status==='wrong'?`<div><b>${esc(divName(r.division))}</b> says it was sent to the wrong place${sug?` and should go to <b>${esc(divName(sug))}</b>`:''}.</div>${r.answer.note?`<div class="small">“${esc(r.answer.note)}”${r.answer.by?` (${esc(r.answer.by)})`:''}</div>`:''}`:`<div><b>${esc(divName(r.division))}</b> has nobody to email. <button class="linkbtn" data-fhview="settings">Add a contact</button>, then resend.</div>`}</div>
-      ${fhAll()?`<div class="fh-rbtns"><select data-fhto="${esc(r.id)}" aria-label="Send to">${fhOpts([],sug||r.division)}</select><button class="btn sm primary" data-fhreroute="${esc(c.id)}|${esc(r.id)}">Send</button></div>`:'<div></div>'}</div>`}).join('')}).join('')}</div></div>`;
+     return `<div class="fh-row attn"><div><b>${esc(shortNum(c.num))}</b> ${fhVerPill(c.version)}<div class="serif">${esc(c.title)}</div></div>
+      <div>${r.status==='wrong'?`<div><b>${esc(divName(r.division))}</b> says it was sent to the wrong place${sug?` and should go to <b>${esc(divName(sug))}</b>`:''}.</div>${r.answer.note?`<div class="small">“${esc(r.answer.note)}”${r.answer.by?` (${esc(r.answer.by)})`:''}</div>`:''}`:`<div><b>${esc(divName(r.division))}</b> has nobody to email. <button class="linkbtn" data-fhview="settings" data-fhopen="Sections and their emails">Add their email</button>, then resend.</div>`}</div>
+      ${fhAll()?`<div class="fh-rbtns"><select data-fhto="${esc(r.id)}" aria-label="Send to">${fhOpts([],sug||r.division)}</select><button class="btn sm primary" data-fhreroute="${esc(c.id)}|${esc(r.id)}">Send</button><button class="btn sm" data-fhdrop="${esc(c.id)}|${esc(r.id)}" title="Remove this row and put the bill back in the Inbox" aria-label="Remove this row">${ic('x')}Remove</button></div>`:'<div></div>'}</div>`}).join('')}).join('')}</div></div>`;
 }
 function median(a){if(!a.length)return null;const s=a.slice().sort((x,y)=>x-y);const m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2}
-function fhBoard(){
+// Leaderboard: how many of their requests a section answers AND how fast. Answering every bill in an hour beats
+// answering half of them in ten minutes: the score is the share answered times a speed factor.
+const FH_HR=h=>h<1?`${Math.max(1,Math.round(h*60))} min`:h<48?`${h.toFixed(h<10?1:0)} hrs`:`${(h/24).toFixed(1)} days`;
+const mtHour=iso=>{const d=new Date(iso);return +new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',hour:'numeric',hour12:false}).format(d)%24};
+function fhBoardRows(){
   const by={};
-  for(const r of FH.stats||[]){if(!r.sent_at)continue;const x=by[r.division]=by[r.division]||{h:[],n:0,ans:0,fast:0,wk:[]};x.n++;
-    if(r.answered_at&&['no_impact','impact','wrong'].includes(r.status)){const h=(new Date(r.answered_at)-new Date(r.sent_at))/36e5;x.h.push(h);x.ans++;if(h<=24)x.fast++;if(Date.now()-new Date(r.answered_at)<7*864e5)x.wk.push(h)}}
-  const rows=Object.entries(by).filter(([,x])=>x.ans).map(([d,x])=>({d,med:median(x.h),pct:Math.round(x.fast/x.n*100),ans:x.ans,n:x.n,wk:median(x.wk)})).sort((a,b)=>a.med-b.med);
-  const hrs=h=>h<1?`${Math.max(1,Math.round(h*60))} min`:h<48?`${h.toFixed(h<10?1:0)} hrs`:`${(h/24).toFixed(1)} days`;
-  const weekly=rows.filter(r=>r.wk!=null).sort((a,b)=>a.wk-b.wk)[0];
-  const medals=['🥇','🥈','🥉'];
-  // Department totals, so sections in the same department can cheer each other on.
-  const dep={};for(const r of rows){const d=(divById(r.d)||{}).dept;if(!d)continue;(dep[d]=dep[d]||[]).push(r.med)}
-  return `<div class="grid2" style="align-items:start"><div class="card"><h2>Fastest responders</h2><p class="desc">Ranked by typical (median) time from email to answer. Only the top of the board is shown.</p>
-   ${weekly?`<div class="fh-weekly">🏆 <b>This week’s winner:</b> ${esc(divName(weekly.d))}, typically answering in ${hrs(weekly.wk)}</div>`:''}
-   ${rows.length?`<ol class="fh-board">${rows.slice(0,8).map((r,i)=>`<li><span class="rk">${medals[i]||i+1}</span><span><b>${esc(divName(r.d))}</b><span class="tiny muted"> ${esc(deptName((divById(r.d)||{}).dept))}</span><div class="badges">${r.pct>=80?'<span class="bdg">Same-Day Swarm</span>':''}${r.ans>=10?'<span class="bdg">Busy Bee</span>':''}${r.med<2?'<span class="bdg">Lightning</span>':''}</div></span><span class="v">${hrs(r.med)}<span class="tiny muted">${r.pct}% within a day</span></span></li>`).join('')}</ol>`:'<p class="empty">The board fills in as divisions answer.</p>'}
-   ${rows.length>8?`<p class="small muted">Everyone else: every answer moves you up. Keep it buzzing!</p>`:''}</div>
-   <div class="card"><h2>By department</h2><p class="desc">Typical response time across each department’s divisions.</p>
-   ${Object.keys(dep).length?Object.entries(dep).map(([d,l])=>({d,m:median(l)})).sort((a,b)=>a.m-b.m).map((x,i,a)=>`<div class="fh-dep"><span><b>${esc(deptName(x.d))}</b></span><div class="bar" style="--c:${deptColor(x.d)}"><i style="width:${Math.max(6,100-(x.m/Math.max(...a.map(y=>y.m))*85)).toFixed(0)}%"></i></div><span class="small">${hrs(x.m)}</span></div>`).join(''):'<p class="empty">No answers yet.</p>'}</div></div>`;
+  for(const r of FH.stats||[]){if(!r.sent_at)continue;const x=by[r.division]=by[r.division]||{h:[],n:0,ans:0,fast:0,wk:[],wrong:0,early:0,late:0,quick:0};x.n++;
+    if(r.answered_at&&['no_impact','impact','wrong'].includes(r.status)){const h=Math.max(0,(new Date(r.answered_at)-new Date(r.sent_at))/36e5);x.h.push(h);x.ans++;
+      if(r.status==='wrong')x.wrong++;if(h<=24)x.fast++;if(h<=0.25)x.quick++;const hr=mtHour(r.answered_at);if(hr<8)x.early++;if(hr>=20)x.late++;
+      if(Date.now()-new Date(r.answered_at)<7*864e5)x.wk.push(h)}}
+  return Object.entries(by).filter(([d,x])=>x.ans&&divById(d)).map(([d,x])=>{const med=median(x.h),cov=x.ans/x.n;
+    // Speed factor: 1 for instant, 0.5 at a day, 0.25 at three days.
+    const speed=1/(1+med/24);const score=Math.round(cov*speed*100);
+    return {d,med,cov,score,pct:Math.round(x.fast/x.n*100),ans:x.ans,n:x.n,wk:median(x.wk),wrong:x.wrong,early:x.early,late:x.late,quick:x.quick}})
+   .sort((a,b)=>b.score-a.score||a.med-b.med||b.ans-a.ans);
 }
-// ---------- staff list upload: a spreadsheet of staff emails and what each person covers
-let FHSTAFF=null;
+// The names a section can earn (shown as badges).
+function fhBadges(r,i){const b=[];
+  if(i===0)b.push(['Queen Bee','Top of the board']);
+  if(r.n>=3&&r.ans===r.n)b.push(['Full Comb','Answered every request']);
+  if(r.pct>=80)b.push(['Same-Day Swarm','80% or more answered within a day']);
+  if(r.med<1)b.push(['Lightning Wings','Typically answers in under an hour']);
+  else if(r.med<4)b.push(['Quick Buzz','Typically answers in under four hours']);
+  if(r.quick)b.push(['Nectar Rush','Answered one within 15 minutes']);
+  if(r.ans>=25)b.push(['Worker Bee','25 or more answers']);else if(r.ans>=10)b.push(['Busy Bee','10 or more answers']);
+  if(r.ans>=5&&!r.wrong)b.push(['Hive Mind','Never sent one back as the wrong section']);
+  if(r.early)b.push(['Early Bird','Answered before 8 a.m.']);
+  if(r.late)b.push(['Night Owl','Answered after 8 p.m.']);
+  if(r.wk!=null&&r.wk<r.med/2)b.push(['Waggle Dancer','Twice as fast this week']);
+  return b}
+function fhBoard(){
+  const rows=fhBoardRows();
+  const weekly=rows.filter(r=>r.wk!=null).sort((a,b)=>a.wk-b.wk)[0];
+  return `<div class="card fh-boardcard"><div class="fh-boardhead"><div><h2>Leaderboard</h2><p class="desc">Ranked by how many of their requests each section answers and how fast. Answering every bill in an hour beats answering half of them in ten minutes.</p></div>${rows.length?`<button type="button" class="btn" id="fhShare">${ic('share')}Share the standings</button>`:''}</div>
+   ${weekly?`<div class="fh-weekly">${ic('trophy')}<b>This week’s fastest:</b> ${esc(divName(weekly.d))}, typically answering in ${FH_HR(weekly.wk)}</div>`:''}
+   ${rows.length?`<ol class="fh-board">${rows.map((r,i)=>`<li><span class="rk ${i<3?'m'+(i+1):''}">${i+1}</span><span><b>${esc(divName(r.d))}</b><div class="badges">${fhBadges(r,i).map(([n,t])=>`<span class="bdg" title="${esc(t)}">${esc(n)}</span>`).join('')}</div></span><span class="v"><b>${r.score}</b> pts<span class="tiny muted">${r.ans} of ${r.n} answered · typically ${FH_HR(r.med)}</span></span></li>`).join('')}</ol>`:'<p class="empty">The board fills in as sections answer.</p>'}
+   ${rows.length?`<details class="small" style="margin-top:10px"><summary>How the names are earned</summary><ul class="fh-badgekey">${[['Queen Bee','Top of the board'],['Full Comb','Answered every request (3 or more)'],['Same-Day Swarm','80% or more answered within a day'],['Lightning Wings','Typically answers in under an hour'],['Quick Buzz','Typically answers in under four hours'],['Nectar Rush','Answered one within 15 minutes'],['Busy Bee','10 or more answers'],['Worker Bee','25 or more answers'],['Hive Mind','5 or more answers and never “wrong section”'],['Early Bird','Answered before 8 a.m.'],['Night Owl','Answered after 8 p.m.'],['Waggle Dancer','Twice as fast this week as usual']].map(([n,t])=>`<li><span class="bdg">${n}</span> ${t}</li>`).join('')}</ul></details>`:''}</div>`;
+}
+// Share: a picture of the standings, to text or email (the phone's share sheet where there is one, otherwise a download).
+async function fhShareBoard(){
+  const rows=fhBoardRows().slice(0,10);if(!rows.length)return;
+  const W=900,rowH=64,top=150,H=top+rows.length*rowH+70;const cv=document.createElement('canvas');cv.width=W*2;cv.height=H*2;const g=cv.getContext('2d');g.scale(2,2);
+  g.fillStyle='#fbf8f1';g.fillRect(0,0,W,H);g.fillStyle='#002147';g.fillRect(0,0,W,110);
+  g.fillStyle='#f2c14e';g.font='600 15px system-ui,sans-serif';g.fillText('DESERET DOCKET · HIVE',40,42);
+  g.fillStyle='#fff';g.font='700 34px Georgia,serif';g.fillText('Leaderboard',40,84);
+  g.fillStyle='rgba(255,255,255,.8)';g.font='15px system-ui,sans-serif';const when=new Date();g.textAlign='right';g.fillText(`${fmtLong(when)} · ${fmtTime(when)}`,W-40,84);g.textAlign='left';
+  g.fillStyle='#5b6672';g.font='14px system-ui,sans-serif';g.fillText('Ranked by share of requests answered and how fast',40,136);
+  const medal=['#d4a72c','#a7b0ba','#b87333'];
+  rows.forEach((r,i)=>{const y=top+i*rowH;g.fillStyle=i%2?'#f1ece0':'#ffffff';g.fillRect(30,y,W-60,rowH-6);
+    g.fillStyle=medal[i]||'#002147';g.beginPath();g.arc(62,y+rowH/2-3,18,0,Math.PI*2);g.fill();g.fillStyle='#fff';g.font='700 16px system-ui,sans-serif';g.textAlign='center';g.fillText(String(i+1),62,y+rowH/2+3);g.textAlign='left';
+    g.fillStyle='#14202b';g.font='600 19px system-ui,sans-serif';let nm=divName(r.d);while(g.measureText(nm).width>470&&nm.length>4)nm=nm.slice(0,-2);if(nm!==divName(r.d))nm+='…';g.fillText(nm,96,y+26);
+    g.fillStyle='#5b6672';g.font='13.5px system-ui,sans-serif';g.fillText(fhBadges(r,i).slice(0,3).map(b=>b[0]).join(' · ')||' ',96,y+47);
+    g.textAlign='right';g.fillStyle='#002147';g.font='700 22px system-ui,sans-serif';g.fillText(`${r.score} pts`,W-50,y+28);g.fillStyle='#5b6672';g.font='13px system-ui,sans-serif';g.fillText(`${r.ans} of ${r.n} · typically ${FH_HR(r.med)}`,W-50,y+47);g.textAlign='left'});
+  g.fillStyle='#5b6672';g.font='12.5px system-ui,sans-serif';g.fillText('Attorney Work Product / Attorney-Client Communication',40,H-28);
+  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));const file=new File([blob],`Hive leaderboard ${ymd(when)}.png`,{type:'image/png'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Hive leaderboard'});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{if(navigator.clipboard&&window.ClipboardItem){await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);toast('Copied the standings as a picture. Paste it into a text or email. A copy downloaded too.')}}catch(_){}
+  const u=URL.createObjectURL(blob);const x=document.createElement('a');x.href=u;x.download=file.name;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+}
+// A division name (or a few, separated by commas) → the site's divisions, by name, short name or keyword.
 function fhMatchDivs(txt){
   const parts=String(txt||'').split(/\s*(?:[;,/|\n]|\band\b|&)\s*/i).map(x=>x.trim()).filter(Boolean);
   const norm=x=>x.toLowerCase().replace(/\(.*?\)/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -286,28 +345,6 @@ function fhMatchDivs(txt){
       ||CONFIG.divisions.find(x=>(x.keywords||[]).some(k=>norm(k)===n));
     if(d)out.add(d.id)}
   return [...out];
-}
-function fhStaffParse(rows){
-  if(!rows.length)return {err:'That file is empty.'};
-  const hdr=rows[0].map(x=>x.toLowerCase());const hasHdr=hdr.some(h=>/mail|name|cover|division|section|area|topic/.test(h));
-  const body=hasHdr?rows.slice(1):rows;
-  const col=re=>hdr.findIndex(h=>re.test(h));
-  let ec=hasHdr?col(/mail/):-1;if(ec<0)ec=(body[0]||[]).findIndex(x=>/@/.test(x));
-  if(ec<0)return {err:'No email column found. Include a column of email addresses.'};
-  let nc=hasHdr?col(/name/):-1;let cc=hasHdr?col(/cover|division|section|area|topic|practice|responsib/):-1;const rc=hasHdr?col(/^role$|send|cc|copy/):-1;
-  if(cc<0)cc=(body[0]||[]).findIndex((x,i)=>i!==ec&&i!==nc&&x);
-  const people=body.map(r=>({email:(r[ec]||'').trim(),name:nc>=0?r[nc]||'':'',cover:cc>=0?r[cc]||'':'',role:rc>=0&&/cc|copy/i.test(r[rc])?'cc':'send'})).filter(p=>/@/.test(p.email)).map(p=>({...p,divs:fhMatchDivs(p.cover)}));
-  return {people};
-}
-function fhStaffCard(){
-  const P=FHSTAFF&&FHSTAFF.people;
-  return `<div class="card"><h2>Staff list upload</h2><p class="desc">Upload a spreadsheet of staff with their email and what they cover (one row per person). Columns can be in any order; the site looks for an email column, a name column, a “covers” column (division names, separated by commas), and an optional Role column (Send or CC). You’ll see a preview before anything changes.</p>
-   <div class="filters"><div class="field"><label for="fhStaffFile">Excel or CSV file</label><input type="file" id="fhStaffFile" accept=".xlsx,.xls,.csv,.txt"></div></div>
-   ${FHSTAFF&&FHSTAFF.err?`<p class="small" style="color:var(--maroon)">${esc(FHSTAFF.err)}</p>`:''}
-   ${P?`<p class="small"><b>${plural(P.length,'person')}</b> found · ${P.filter(p=>p.divs.length).length} matched to a division. Fix any row before adding.</p>
-    <div class="tablewrap"><table class="compact"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Covers (from the sheet)</th><th>Gets requests for</th></tr></thead><tbody>${P.map((p,i)=>`<tr><td>${esc(p.name)}</td><td class="small">${esc(p.email)}</td><td><select data-fhsrole="${i}" aria-label="Role"><option value="send" ${p.role==='send'?'selected':''}>Send</option><option value="cc" ${p.role==='cc'?'selected':''}>CC</option></select></td><td class="small">${esc(p.cover)}</td><td>${p.divs.map(d=>`<span class="chip">${esc(divName(d))} <button type="button" class="linkbtn tiny" data-fhsrm="${i}|${esc(d)}" aria-label="Remove">✕</button></span>`).join(' ')}<select data-fhsadd="${i}" aria-label="Add a division"><option value="">${p.divs.length?'+ Add…':'Pick a division…'}</option>${fhOpts(p.divs)}</select></td></tr>`).join('')}</tbody></table></div>
-    <p style="margin-top:10px"><button class="btn primary" id="fhStaffApply">Add these people to “Who gets requests” and save</button> <button class="btn" id="fhStaffCancel">Cancel</button></p>
-    <p class="tiny muted">Adding keeps the addresses already listed for each division.</p>`:''}</div>`;
 }
 // ---------- Code-to-division routing: upload, preview, apply; or add rows by hand.
 // The FIRST sheet of the workbook is the routing table: the first thing the Inbox looks at to suggest where a bill goes.
@@ -331,7 +368,7 @@ function fhSplitUnit(t){t=String(t||'').trim();if(!t.endsWith(')'))return {base:
 const fhUnitNorm=x=>String(x||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();
 // A division name from the sheet → the site's division, only on an exact name match (with or without its parenthetical).
 function fhUnitMatch(base){const n=fhUnitNorm(base);if(!n)return null;
-  const d=fhDivs().find(x=>x.id===base||fhUnitNorm(x.name)===n||fhUnitNorm(fhSplitUnit(x.name).base)===n);return d?d.id:null}
+  const d=fhAllUnits().find(x=>x.id===base||fhUnitNorm(x.name)===n||fhUnitNorm(fhSplitUnit(x.name).base)===n);return d?d.id:null}
 function fhCodeParse(sheets,file){
   const main=sheets.find(sh=>sh.rows.length);if(!main)return {err:'That file is empty.'};
   // Reference sheets: names for the email addresses, and the fiscal note rules.
@@ -421,14 +458,14 @@ function fhCodeCard(){
   const q=FHCQ.toLowerCase();
   const list=R.filter(r=>(!FHCONLY||!(r.divs||[]).length)&&(!q||r.c.toLowerCase().includes(q)||(r.d||'').toLowerCase().includes(q)||(r.divs||[]).some(d=>divName(d).toLowerCase().includes(q))));
   const meta=(FH.codeRoutes||{});
-  const opts=sel=>fhOpts(sel||[]);
+  const opts=sel=>fhOpts(sel||[],'',true);
   return `<div class="card"><h2>Code-to-division routing</h2><p class="desc">The most reliable way to know where a bill goes: each Utah Code title and chapter (like <b>67-5</b>) and the division that handles it. When a bill changes a Code section under a row here, the Inbox suggests that row’s division. Bills whose Code sections aren’t listed fall back to the bill’s subject and wording.</p>
    <p class="small muted">${R.length?`${plural(R.length,'Code reference')} · ${R.filter(r=>(r.divs||[]).length).length} with a division${meta.at?` · last changed ${fmtMD(new Date(meta.at))} by ${esc(pn(meta.by||''))}${meta.file?` (${esc(meta.file)})`:''}`:''}`:'No routing table yet.'}</p>
    <div class="filters"><div class="field"><label for="fhCodeFile">Upload a spreadsheet</label><input type="file" id="fhCodeFile" accept=".xlsx,.xls,.csv,.txt"></div></div>
    <p class="tiny muted">The <b>first sheet</b> is the routing table, and it’s the first thing the Inbox looks at to suggest where a bill goes. The site finds its heading row and the column of Code references by itself, plus a Description column, a Division column (one division per line; “Division (agency)” is read as the division), and Send To and CC email columns. A division the site doesn’t have becomes a new section with its own emails. Other sheets are only references: an email directory puts names on the addresses, and a Fiscal Note Rules sheet adds whole Code titles and chapters the first sheet doesn’t list (rules marked “ok” only). You’ll see a preview first.</p>
    ${FHCODE&&FHCODE.err?`<p class="small" style="color:var(--maroon)">${esc(FHCODE.err)}</p>`:''}
    ${P?`<div class="fh-prev small"><b>${esc(FHCODE.file)}</b>${FHCODE.sheet?` (sheet “${esc(FHCODE.sheet)}”)`:''}: ${plural(P.length,'Code reference')}${FHCODE.rules?` (${FHCODE.rules} from the Fiscal Note Rules sheet)`:''}${FHCODE.named?` · names for ${plural(FHCODE.named,'email address','email addresses')} from the email directory`:''} · ${P.filter(r=>r.divs.length).length} matched to a division the site already has · ${P.filter(r=>r.send.length||r.cc.length).length} with emails${FHCODE.skipped?` · ${FHCODE.skipped} rows skipped (no Code reference)`:''}
-     ${FHCODE.unmatched.length?`<div style="margin-top:6px"><b>Division names the site doesn’t know:</b> ${FHCODE.unmatched.map(u=>`${esc(u.name)} (${plural(u.codes.length,'code')}${u.send.length||u.cc.length?`, ${FH_CUSTOM.some(d=>d.name.toLowerCase()===u.name.toLowerCase())?'updates its section, adding':'becomes a new section emailing'} ${esc(fhPeopleStr(u.send.length?u.send:u.cc))}${u.send.length?'':' (the sheet lists them only as CC, so they’ll get the requests)'}`:', no emails: pick a division for these rows after importing'})${(u.shared||[]).length?` <span style="color:var(--maroon)">⚠ always listed together with ${esc(u.shared.join(', '))}, so they share these addresses: check them under Who gets requests after importing</span>`:''}`).join('; ')}</div>`:''}
+     ${FHCODE.unmatched.length?`<div style="margin-top:6px"><b>Division names the site doesn’t know:</b> ${FHCODE.unmatched.map(u=>`${esc(u.name)} (${plural(u.codes.length,'code')}${u.send.length||u.cc.length?`, ${FH_CUSTOM.some(d=>d.name.toLowerCase()===u.name.toLowerCase())?'updates its section, adding':'becomes a new section emailing'} ${esc(fhPeopleStr(u.send.length?u.send:u.cc))}${u.send.length?'':' (the sheet lists them only as CC, so they’ll get the requests)'}`:', no emails: pick a division for these rows after importing'})${(u.shared||[]).length?` <span style="color:var(--maroon)">${ic('alert')}always listed together with ${esc(u.shared.join(', '))}, so they share these addresses: check them under Sections and their emails after importing</span>`:''}`).join('; ')}</div>`:''}
      ${P.some(r=>r.divs.length||r.txt.length)?'':'<div style="margin-top:6px">This file has no division column yet, so the references come in without divisions. Add a Division column and upload again, or pick a division for each row below.</div>'}</div>
     <div class="tablewrap" style="max-height:280px;overflow:auto"><table class="compact"><thead><tr><th>Code</th><th>Description</th><th>Division</th><th>Emails</th></tr></thead><tbody>${P.slice(0,300).map(r=>`<tr><td>${esc(r.c)}</td><td class="small">${esc(r.d)}</td><td class="small">${r.divs.map(divName).map(esc).join(', ')||(r.txt.length?`<i>${esc(r.txt.join(', '))}</i>`:'<span class="muted">—</span>')}</td><td class="tiny">${esc(fhPeopleStr(r.send))}${r.cc.length?` · CC ${esc(fhPeopleStr(r.cc))}`:''}</td></tr>`).join('')}</tbody></table></div>${P.length>300?`<p class="tiny muted">Showing 300 of ${P.length}.</p>`:''}
     <label class="check"><input type="checkbox" id="fhCodeRepl" ${FHCODE.replace?'checked':''}><span>Replace the whole routing table with this file${R.some(r=>r.src==='hand')?' (rows added by hand are kept)':''}. Unchecked: add these and update matching references.</span></label>
@@ -441,7 +478,7 @@ function fhCodeCard(){
      <div class="filters"><div class="field grow"><label for="fhCaSend">Send (To)</label><input id="fhCaSend" placeholder="Name &lt;name@agutah.gov&gt;, …"></div><div class="field grow"><label for="fhCaCc">CC <span class="tiny muted">(optional)</span></label><input id="fhCaCc" placeholder="Copied on every request"></div></div></div>
     <p><button class="btn primary">Add</button></p></form>
    ${R.length?`<h3 style="margin:18px 0 4px">The routing table</h3><div class="filters"><div class="field grow"><label for="fhCq">Find</label><input id="fhCq" value="${esc(FHCQ)}" placeholder="Code, description or division"></div><label class="check" style="align-self:end"><input type="checkbox" id="fhConly" ${FHCONLY?'checked':''}><span>Only rows with no division (${R.filter(r=>!(r.divs||[]).length).length})</span></label></div>
-    <div>${list.slice(0,FHCN).map(r=>`<div class="cr-row"><b>${esc(r.c)}</b><span class="small">${esc(r.d||'')}${r.src==='hand'?' <span class="tiny muted">(added by hand)</span>':''}</span><span>${(r.divs||[]).map(d=>`<span class="chip">${esc(divName(d))} <button type="button" class="linkbtn tiny" data-crrm="${esc(r.c)}|${esc(d)}" aria-label="Remove ${esc(divName(d))}">✕</button></span>`).join(' ')}<select data-cradd="${esc(r.c)}" aria-label="Add a division for ${esc(r.c)}"><option value="">${(r.divs||[]).length?'+ Add…':'Pick a division…'}</option>${opts(r.divs)}</select></span><button class="btn sm" data-crdel="${esc(r.c)}" aria-label="Delete ${esc(r.c)}">Delete</button></div>`).join('')}</div>
+    <div>${list.slice(0,FHCN).map(r=>`<div class="cr-row"><b>${esc(r.c)}</b><span class="small">${esc(r.d||'')}${r.src==='hand'?' <span class="tiny muted">(added by hand)</span>':''}</span><span>${(r.divs||[]).map(d=>`<span class="chip">${esc(divName(d))} <button type="button" class="linkbtn tiny" data-crrm="${esc(r.c)}|${esc(d)}" aria-label="Remove ${esc(divName(d))}">${ic('x')}</button></span>`).join(' ')}<select data-cradd="${esc(r.c)}" aria-label="Add a division for ${esc(r.c)}"><option value="">${(r.divs||[]).length?'+ Add…':'Pick a division…'}</option>${opts(r.divs)}</select></span><button class="btn sm" data-crdel="${esc(r.c)}" aria-label="Delete ${esc(r.c)}">Delete</button></div>`).join('')}</div>
     ${list.length>FHCN?`<p><button class="btn sm" id="fhCmore">Show more (${list.length-FHCN} left)</button></p>`:list.length?'':'<p class="empty">No rows match.</p>'}`:''}</div>`;
 }
 async function fhCodeApply(){
@@ -488,29 +525,48 @@ function fhOptsCard(){const on=fhSummaries();
 let FHOUT=null;
 function fhSettings(){
   if(!FHOUT){api('hive/outbox').then(j=>{FHOUT=j;route(true)}).catch(()=>{FHOUT={outbox:[]}})}
-  const groups=fhGroups().map(d=>`<h4 style="margin:16px 0 4px">${esc(d.name)}</h4>${fhDivs().filter(x=>x.dept===d.id).map(x=>{const c=fhContact(x.id);const fb=(FH.sectionEmails||{})[x.id]||[];
-    return `<div class="fh-contact2"><b>${esc(x.name)}</b><div class="field"><label for="ct-${x.id}" class="tiny">Send (To)</label><input id="ct-${x.id}" data-ct="${x.id}" value="${esc(fhPeopleStr(c.send))}" placeholder="${fb.length?esc('Using accounts in this section: '+fb.join(', ')):'Name <name@agutah.gov>, …'}"></div><div class="field"><label for="cc-${x.id}" class="tiny">CC</label><input id="cc-${x.id}" data-cc="${x.id}" value="${esc(fhPeopleStr(fhCcAll(c)))}" placeholder="Copied on every request and reminder (directors go here)"></div></div>`}).join('')}`).join('');
-  return `<div class="grid2" style="align-items:start">
+  return `<div class="fh-settings">
    <div class="card"><h2>Outbox</h2>${FH.email?`<div class="email-state ${FH.email.on?'on':'off'}" role="status"><b>Send emails: ${FH.email.on?'On':'Off'}</b> <span>${FH.email.on?'':'Nothing is sent; every email is saved here, marked “Not sent: email is turned off.”'} Allowed domains: ${esc((FH.email.domains||[]).join(', '))}.${isAdmin()?' Change it under <a href="#admin">Admin → Email</a>.':''}</span></div>`:''}<p class="desc">${FH.mailReady?`Every email the site has sent, newest first${FH.mailVia==='outlook'?' (through Outlook)':FH.mailVia==='resend'?' (through Resend)':''}.`:'Email isn’t connected yet (IT needs to connect the office’s Outlook mailbox; see docs/IT-HANDOFF.md), so emails wait here. Open one to see exactly what a division would get, and use its links to test answering.'}</p>
-    ${FHOUT&&FHOUT.outbox.length?`<div class="rows">${FHOUT.outbox.slice(0,30).map(m=>`<div class="row" style="grid-template-columns:110px minmax(0,1fr) auto"><span class="small">${fmtMD(new Date(m.at))} ${fmtTime(new Date(m.at))}</span><div class="what" style="font-size:14.5px">${esc(m.subject)}<span class="sub">to ${esc(m.to_addr)}</span></div><div class="r">${m.sent?'<span class="pill pass">Sent</span>':m.error?`<span class="pill warn" title="${esc(m.error)}">Failed</span>`:/email is turned off/.test(m.note||'')?'<span class="pill muted">Not sent: email is off</span>':/no valid recipients/.test(m.note||'')?'<span class="pill warn">Not sent: no valid recipients</span>':'<span class="pill muted">Waiting</span>'}${m.note&&/Skipped/.test(m.note)?`<span class="pill warn" title="${esc(m.note)}">Skipped ${(m.note.match(/Skipped/g)||[]).length}</span>`:''}<button class="btn sm" data-fhmail="${m.id}">Open</button></div></div>`).join('')}</div>`:'<p class="empty">No emails yet.</p>'}</div></div>
+    ${FHOUT&&FHOUT.outbox.length?`<div class="rows">${FHOUT.outbox.slice(0,30).map(m=>`<div class="row" style="grid-template-columns:110px minmax(0,1fr) auto"><span class="small">${fmtMD(new Date(m.at))} ${fmtTime(new Date(m.at))}</span><div class="what" style="font-size:14.5px">${esc(m.subject)}<span class="sub">to ${esc(m.to_addr)}</span></div><div class="r">${m.sent?'<span class="pill pass">Sent</span>':m.error?`<span class="pill warn" title="${esc(m.error)}">Failed</span>`:/email is turned off/.test(m.note||'')?'<span class="pill muted">Not sent: email is off</span>':/no valid recipients/.test(m.note||'')?'<span class="pill warn">Not sent: no valid recipients</span>':'<span class="pill muted">Waiting</span>'}${m.note&&/Skipped/.test(m.note)?`<span class="pill warn" title="${esc(m.note)}">Skipped ${(m.note.match(/Skipped/g)||[]).length}</span>`:''}<button class="btn sm" data-fhmail="${m.id}">Open</button></div></div>`).join('')}</div>`:'<p class="empty">No emails yet.</p>'}</div>
    ${fhOptsCard()}
+   ${fhAccCard()}
+   ${fhWorkbookCard()}
    ${fhCodeCard()}
-   ${fhStaffCard()}
-   ${typeof hiveAdminHTML==='function'?hiveAdminHTML():''}
-   <div class="card"><h2>Custom divisions</h2><p class="desc">For a team that isn’t on the office’s list: a task force, a working group, one person who handles a topic. Give it a name and the emails that get its requests. It shows up in the <b>+ Add a division</b> menu on every card, and divisions answer from the email the same way.${hiveSecs().length?` The sections from the routing sheet (${esc(hiveSecs().slice(0,3).map(d=>d.name).join(', '))} and the rest) are permanent now, under <b>${esc((CONFIG.hiveSections||{}).name||'Other sections')}</b>; set who gets their requests under Who gets requests.`:''}</p>
-    ${FH_CUSTOM.length?`<div class="rows">${FH_CUSTOM.map(d=>{const c=fhContact(d.id);return `<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(d.name)}<span class="sub">To: ${esc(fhPeopleStr(c.send)||'nobody yet')}${c.cc.length?' · CC: '+esc(fhPeopleStr(c.cc)):''}</span></div><div class="r"><button class="btn sm" data-fhcuedit="${esc(d.id)}">Edit</button><button class="btn sm" data-fhcudel="${esc(d.id)}">Remove</button></div></div>`}).join('')}</div>`:'<p class="empty">No custom divisions yet.</p>'}
-    <form id="fhCuForm" class="fh-cuform"><input type="hidden" id="fhCuId" value=""><div class="field"><label for="fhCuName">Division name</label><input id="fhCuName" maxlength="80" placeholder="e.g. Opioid Settlement Team" required></div>
+   ${fhSectionsCard()}
+   ${typeof hiveAdminHTML==='function'?hiveAdminHTML():''}</div>`;
+}
+// Sections: every section the routing table sends to, and who gets its requests (Send people answer; CC people are
+// copied). Sections the site doesn't have elsewhere can be added here; they show up in the routing table's menus.
+function fhSectionsCard(){
+  const list=fhDivs();
+  return `<div class="card"><h2>Sections and their emails</h2><p class="desc">Every section the Code routing table sends requests to, and who gets them: <b>Send</b> people are on the To line and answer; <b>CC</b> people (directors) are copied on the request and every reminder. Add a section for a team that isn’t in the routing table yet (a task force, a working group, one person who handles a topic), then give it Code references in the routing table above.</p>
+    ${list.length?`<div class="rows">${list.map(d=>{const c=fhContact(d.id);const cu=FH_CUSTOM.some(x=>x.id===d.id);return `<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(d.name)}<span class="sub">To: ${esc(fhPeopleStr(c.send)||'nobody yet')}${fhCcAll(c).length?' · CC: '+esc(fhPeopleStr(fhCcAll(c))):''}</span></div><div class="r"><button class="btn sm" data-fhcuedit="${esc(d.id)}">Edit</button>${cu?`<button class="btn sm" data-fhcudel="${esc(d.id)}">Remove</button>`:''}</div></div>`}).join('')}</div>`:'<p class="empty">No sections yet. Upload the routing table above.</p>'}
+    <form id="fhCuForm" class="fh-cuform"><input type="hidden" id="fhCuId" value=""><div class="field"><label for="fhCuName">Section name</label><input id="fhCuName" maxlength="80" placeholder="e.g. Opioid Settlement Team" required></div>
      <div class="field"><label for="fhCuSend">Send (To)</label><input id="fhCuSend" placeholder="Name &lt;name@agutah.gov&gt;, …" required></div>
      <div class="field"><label for="fhCuCc">CC <span class="tiny muted">(optional)</span></label><input id="fhCuCc" placeholder="Copied on every request"></div>
-     <p><button class="btn primary" id="fhCuSave">Add custom division</button> <button type="button" class="btn" id="fhCuCancel" style="display:none">Cancel</button></p></form></div>
-   <div class="card"><h2>Who gets requests</h2><p class="desc">For each division: <b>Send</b> people are on the To line; <b>CC</b> people (put the division director here) are copied on the request and every reminder. Anyone on either line can answer. Everyone whose account is in the <b>Finance</b> section, plus anyone listed under Finance here, gets an email whenever a division says a bill affects the state’s finances. Separate people with commas; “Name &lt;email&gt;” keeps their name. If Send is blank, requests go to approved accounts that work in that section.</p>${groups}<p><button class="btn primary" id="fhSaveCt">Save contacts</button></p></div>`;
+     <p><button class="btn primary" id="fhCuSave">Add section</button> <button type="button" class="btn" id="fhCuCancel" style="display:none">Cancel</button></p></form></div>`;
 }
-
+// Suggestion accuracy (the meter at the top of the Hive): hide it, or start it over from today.
+function fhAccCard(){const o=FH.opts||{};
+  return `<div class="card"><h2>Suggestion accuracy meter</h2><p class="desc">The meter at the top of the Hive: how often the suggested sections were right the first time.${o.accFrom?` It counts bills routed since ${esc(fmtLong(new Date(o.accFrom)))}.`:''}</p>
+   <label class="check"><input type="checkbox" id="fhAccShow" ${o.hideAcc?'':'checked'}><span>Show the meter</span></label>
+   <p style="margin-top:8px"><button type="button" class="btn sm" id="fhAccReset">${ic('repeat')}Start it over from today</button>${o.accFrom?` <button type="button" class="linkbtn small" id="fhAccAll">Count every bill again</button>`:''}</p></div>`}
+// The Hive's shared Excel workbook (like the Bills page's bill tracker): the Share link, and which parts of each answer go in it.
+const FH_WB_FIELDS=[['bill','Bill number'],['version','Version'],['title','Short title'],['sponsor','Sponsor'],['division','Section'],['who','Who answered'],['sent','Date sent'],['answered','Date answered'],['response','Response'],['reg','Changes regulatory burden'],['burden','Burden level'],['regwhy','Regulatory impact explanation'],['fiscal','State fiscal impact'],['positions','Positions'],['fte','Total FTE'],['other','Other expenses'],['ongoing','Ongoing total'],['onetime','One-time total'],['secs','Code sections'],['why','Fiscal impact explanation'],['comments','Comments'],['reminders','Reminders sent'],['fins','Entered in FiNS'],['review','Reviewed by Finance']];
+function fhWorkbookCard(){const w=FH.workbook||{};const on=new Set(w.fields&&w.fields.length?w.fields:FH_WB_FIELDS.map(f=>f[0]));const sy=w.sync;
+  return `<div class="card" data-fhcard="Hive workbook"><h2>Hive workbook</h2><p class="desc">The shared Excel workbook for the Hive’s answers. Paste its Share link and choose what goes in it; Deseret Docket fills in one sheet four times each weekday, right after the Legislature data update, and <b>Open in Excel</b> on Answered opens it.</p>
+   <form id="fhWbForm" class="grid2" style="gap:12px;align-items:end">
+    <div class="field" style="grid-column:1/-1"><label for="fhWbUrl">Share link to the workbook</label><input id="fhWbUrl" value="${esc(w.url||'')}" placeholder="https://agutah-my.sharepoint.com/:x:/g/personal/…" style="width:100%"></div>
+    <div class="field"><label for="fhWbSheet">Sheet Deseret Docket fills in</label><input id="fhWbSheet" value="${esc(w.sheet||'Hive')}" maxlength="31" style="width:100%"></div>
+    <div class="field"><label for="fhWbScope">Which answers</label><select id="fhWbScope" style="width:100%"><option value="all" ${w.scope!=='fiscal'?'selected':''}>Every answer</option><option value="fiscal" ${w.scope==='fiscal'?'selected':''}>Only answers with a state fiscal impact</option></select></div>
+    <fieldset style="grid-column:1/-1;border:0;padding:0;margin:0"><legend class="flabel">Columns</legend><div class="daypick">${FH_WB_FIELDS.map(([k,l])=>`<label><input type="checkbox" data-fhwbf="${k}" ${on.has(k)?'checked':''}>${esc(l)}</label>`).join('')}</div></fieldset>
+    <div style="grid-column:1/-1"><button class="btn primary">Save</button>${w.by?` <span class="tiny muted">Last changed by ${esc(pn(w.by))}, ${fmtLong(new Date(w.at))}</span>`:''}</div></form>
+   ${sy?`<p class="small" style="margin-top:10px">${sy.ok?`<span class="pill pass">Synced</span> ${plural(sy.rows||0,'answer')}, ${esc(fmtLong(new Date(sy.at)))} at ${esc(fmtTime(new Date(sy.at)))}`:`<span class="pill warn">Not written yet</span> ${esc(sy.error||'')}`}</p>`:''}</div>`}
 // ---------- binding (called from app.js bind via the hook below)
 function fhOpenDlg(html){let dlg=$('fhDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='fhDlg';document.body.appendChild(dlg)}dlg.innerHTML=html+'<div style="text-align:right;margin-top:12px"><button class="btn" id="fhDlgX">Close</button></div>';dlg.showModal();$('fhDlgX').onclick=()=>dlg.close()}
 function fhBind(){
   if(!location.hash.startsWith('#hive')) return;
-  app.querySelectorAll('[data-fhview]').forEach(b=>b.onclick=e=>{e.preventDefault();FHVIEW=b.dataset.fhview;FHOUT=null;route(true)});
+  app.querySelectorAll('[data-fhview]').forEach(b=>b.onclick=e=>{e.preventDefault();FHVIEW=b.dataset.fhview;FHOUT=null;if(b.dataset.fhopen)FHSETOPEN.add(b.dataset.fhopen);route(true)});
   app.querySelectorAll('[data-fhf]').forEach(b=>b.onclick=()=>{FHFILTER=b.dataset.fhf;FHI=0;route(true)});
   on('fhCsv','onclick',fhCsvDlg);
   on('fhOptSum','onchange',async e=>{const v=e.target.checked;e.target.disabled=true;const r=await fhAct('hive/opts',{summaries:v},`Automatic summaries ${v?'on':'off'}`);if(!r){e.target.checked=!v;e.target.disabled=false}});
@@ -519,7 +575,27 @@ function fhBind(){
   // The divisions picked on the card on screen (each card keeps its own while you move between cards).
   const curSel=()=>FHCUR?fhSel(cardId(FHCUR.b),FHCUR.ai):null;
   app.querySelectorAll('[data-fhrm]').forEach(b=>b.onclick=()=>{const s=curSel();if(!s)return;s.touched=true;s.divs=s.divs.filter(d=>d!==b.dataset.fhrm);route(true)});
-  on('fhAdd','onchange',e=>{const s=curSel(),v=e.target.value;if(!s||!v)return;s.touched=true;if(!s.divs.includes(v))s.divs.push(v);route(true)});
+  // Add sections: tick as many as you like, press Add, and they're on the card.
+  const addGo=$('fhAddGo'),addP=$('fhAddP');
+  if(addP){if(FHADDOPEN){addP.open=true;const q=$('fhAddQ');if(q)q.focus()}addP.ontoggle=()=>{FHADDOPEN=addP.open;if(addP.open){const q=$('fhAddQ');if(q)q.focus()}}}
+  app.querySelectorAll('[data-fhpick]').forEach(c=>c.onchange=()=>{if(addGo)addGo.disabled=!app.querySelector('[data-fhpick]:checked')});
+  on('fhAddQ','oninput',e=>{const q=e.target.value.toLowerCase().trim();app.querySelectorAll('[data-fhpick]').forEach(c=>{c.closest('label').style.display=q&&!c.parentNode.textContent.toLowerCase().includes(q)?'none':''})});
+  on('fhAddQ','onkeydown',e=>{if(e.key==='Enter'){e.preventDefault();const vis=[...app.querySelectorAll('[data-fhpick]')].filter(c=>c.closest('label').style.display!=='none');if(vis.length===1){vis[0].checked=true;if(addGo){addGo.disabled=false;addGo.click()}}}});
+  on('fhAddGo','onclick',()=>{const s=curSel();if(!s)return;const add=[...app.querySelectorAll('[data-fhpick]:checked')].map(c=>c.value);if(!add.length)return;s.touched=true;for(const v of add)if(!s.divs.includes(v))s.divs.push(v);FHADDOPEN=false;route(true)});
+  // Needs attention: take a row off; the bill goes back to the Inbox when nothing else is waiting on it.
+  app.querySelectorAll('[data-fhdrop]').forEach(b=>b.onclick=async()=>{const [id,rid]=b.dataset.fhdrop.split('|');if(!confirm('Remove this row and send the bill back to the Inbox?'))return;b.disabled=true;const r=await fhAct('hive/drop',{id,req:rid});if(r)toast(r.inbox?'Back in the Inbox':'Removed. Other sections still have this bill, so it stays under Waiting.');else b.disabled=false});
+  app.querySelectorAll('[data-fhpausesel]').forEach(s=>s.onchange=()=>{if(!s.value)return;const d=s.value;fhAct('hive/pause',{id:s.dataset.fhpausesel,days:d==='off'?'off':+d},d==='off'?'Automatic reminders paused until you turn them back on':`Automatic reminders paused for ${plural(+d,'day')}`)});
+  app.querySelectorAll('[data-fhpause]').forEach(b=>b.onclick=()=>{const [id,d]=b.dataset.fhpause.split('|');fhAct('hive/pause',{id,days:+d},'Automatic reminders are back on')});
+  on('fhShare','onclick',()=>fhShareBoard().catch(e=>toast('Couldn’t make the picture: '+e.message)));
+  on('fhAccShow','onchange',e=>fhAct('hive/opts',{hideAcc:!e.target.checked},e.target.checked?'Accuracy meter shown':'Accuracy meter hidden'));
+  on('fhAccReset','onclick',()=>{if(confirm('Start the accuracy meter over? It will count only bills routed from now on.'))fhAct('hive/opts',{accFrom:new Date().toISOString()},'Accuracy meter starts over today')});
+  on('fhAccAll','onclick',()=>fhAct('hive/opts',{accFrom:''},'Accuracy meter counts every bill again'));
+  on('fhWbForm','onsubmit',async e=>{e.preventDefault();const fields=[...app.querySelectorAll('[data-fhwbf]:checked')].map(x=>x.dataset.fhwbf);if(!fields.length){toast('Pick at least one column.');return}
+    await fhAct('hive/workbook',{url:$('fhWbUrl').value.trim(),sheet:$('fhWbSheet').value.trim(),scope:$('fhWbScope').value,fields},'Hive workbook saved')});
+  // Settings: every tile starts folded up; open the ones you need (they stay open while you work).
+  if(FHVIEW==='settings')app.querySelectorAll('.fh-settings>.card').forEach(card=>{const h=card.querySelector('h2');if(!h)return;const k=card.dataset.fhcard||h.textContent.trim();
+    const d=document.createElement('details');d.className=card.className+' fh-fold';if(card.id)d.id=card.id;d.dataset.fhcard=k;const sm=document.createElement('summary');sm.appendChild(h);d.appendChild(sm);while(card.firstChild)d.appendChild(card.firstChild);card.replaceWith(d);
+    d.open=FHSETOPEN.has(k);d.ontoggle=()=>{d.open?FHSETOPEN.add(k):FHSETOPEN.delete(k)}});
   on('fhQueue','onclick',()=>fhCardAct('queue'));
   on('fhOut','onclick',()=>fhCardAct('out'));
   app.querySelectorAll('[data-fhback]').forEach(b=>b.onclick=()=>{b.disabled=true;fhAct('hive/clear',{id:b.dataset.fhback,undo:true},'Back in the Inbox').then(r=>{if(!r)b.disabled=false})});
@@ -536,7 +612,7 @@ function fhBind(){
   app.querySelectorAll('[data-fhlog]').forEach(b=>b.onclick=async()=>{try{const j=await api('hive/log?id='+encodeURIComponent(b.dataset.fhlog));fhOpenDlg(`<h2>History</h2><p class="small muted">${esc(b.dataset.fhlog.replace(/\//g,' · '))}</p><table class="compact"><tbody>${j.log.map(x=>`<tr><td style="white-space:nowrap">${fmtMDY(new Date(x.at))} ${fmtTime(new Date(x.at))}</td><td>${esc(pn(x.by))}</td><td>${esc(x.what)}</td></tr>`).join('')||'<tr><td>No history.</td></tr>'}</tbody></table>`)}catch(e){toast(e.message)}});
   app.querySelectorAll('[data-fhmiss]').forEach(b=>b.onclick=()=>{const miss=(FH.cards||[]).filter(c=>!['cleared','new','excluded'].includes(c.status)&&(c.ai.divs||[]).length&&(!c.kept_ai||reqsOf(c.id).some(r=>r.status==='wrong'||r.status==='rerouted')));
     fhOpenDlg(`<h2>Where the suggestion missed</h2>${miss.length?`<table class="compact"><thead><tr><th>Bill</th><th>Suggested</th><th>Sent to</th><th>Why</th></tr></thead><tbody>${miss.map(c=>`<tr><td>${esc(shortNum(c.num))}</td><td>${esc((c.ai.divs||[]).map(divName).join(', '))}</td><td>${esc((c.divisions||[]).map(divName).join(', '))}</td><td class="small">${!c.kept_ai?'POC changed it':'Division said wrong section'}</td></tr>`).join('')}</tbody></table>`:'<p>No misses yet.</p>'}`)});
-  app.querySelectorAll('[data-fhans]').forEach(b=>b.onclick=()=>{FHANS=b.dataset.fhans;lsSet('docket-fh-ans',FHANS);route(true)});
+  app.querySelectorAll('[data-fhans]').forEach(b=>b.onclick=()=>{FHANS=b.dataset.fhans;lsSet('docket-fh-ans2',FHANS);route(true)});
   app.querySelectorAll('[data-fhfin]').forEach(b=>b.onclick=()=>{FHFIN=b.dataset.fhfin;route(true)});
   app.querySelectorAll('[data-fhfinrev]').forEach(x=>x.onchange=()=>fhAct('hive/finreview',{id:x.dataset.fhfinrev,done:x.checked},x.checked?'Marked reviewed':'Moved back to To review'));
   on('fhCodeFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{FHCODE=fhCodeParse(await fhReadAllSheets(f),f)}catch(err){FHCODE={err:err.message}}route(true)});
@@ -555,22 +631,14 @@ function fhBind(){
   app.querySelectorAll('[data-cradd]').forEach(x=>x.onchange=()=>{const r=crRow(x.dataset.cradd);if(!r||!x.value)return;fhAct('hive/coderoutes',{action:'set',row:{...r,divs:[...(r.divs||[]),x.value]}},`${r.c} → ${divName(x.value)}`)});
   app.querySelectorAll('[data-crrm]').forEach(b=>b.onclick=()=>{const [c,d]=b.dataset.crrm.split('|');const r=crRow(c);if(!r)return;fhAct('hive/coderoutes',{action:'set',row:{...r,divs:(r.divs||[]).filter(x=>x!==d)}},`Removed ${divName(d)} from ${c}`)});
   app.querySelectorAll('[data-crdel]').forEach(b=>b.onclick=()=>{const c=b.dataset.crdel;if(!confirm(`Delete ${c} from the routing table?`))return;fhAct('hive/coderoutes',{action:'delete',c},`Deleted ${c}`)});
-  on('fhStaffFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{FHSTAFF=fhStaffParse(await readSheetFile(f))}catch(err){FHSTAFF={err:err.message}}route(true)});
-  app.querySelectorAll('[data-fhsrm]').forEach(b=>b.onclick=()=>{const [i,d]=b.dataset.fhsrm.split('|');const p=FHSTAFF.people[+i];p.divs=p.divs.filter(x=>x!==d);route(true)});
-  app.querySelectorAll('[data-fhsadd]').forEach(sel=>sel.onchange=()=>{if(!sel.value)return;FHSTAFF.people[+sel.dataset.fhsadd].divs.push(sel.value);route(true)});
-  on('fhStaffCancel','onclick',()=>{FHSTAFF=null;route(true)});
-  app.querySelectorAll('[data-fhsrole]').forEach(sel=>sel.onchange=()=>{FHSTAFF.people[+sel.dataset.fhsrole].role=sel.value});
-  on('fhStaffApply','onclick',async()=>{const c={};for(const d of fhDivs()){const x=fhContact(d.id);c[d.id]={send:x.send.slice(),cc:fhCcAll(x),dir:[]}}
-    for(const p of FHSTAFF.people)for(const d of p.divs){const k=c[d]=c[d]||{send:[],cc:[]};const l=k[p.role||'send'];if(![...k.send,...k.cc].some(x=>x.e.toLowerCase()===p.email.toLowerCase()))l.push({n:p.name,e:p.email})}
-    const n=FHSTAFF.people.filter(p=>p.divs.length).length;const r=await fhAct('hive/contacts',{contacts:c},`Added ${plural(n,'person','people')} to the contacts`);if(r)FHSTAFF=null;route(true)});
   on('fhCuForm','onsubmit',async e=>{e.preventDefault();const send=fhPeopleParse($('fhCuSend').value),cc=fhPeopleParse($('fhCuCc').value),id=$('fhCuId').value;
     if(!send.length){toast('Add at least one email address for Send');return}
+    if(id&&!FH_CUSTOM.some(x=>x.id===id)){const r=await fhAct('hive/contacts',{contacts:{[id]:{send,cc,dir:[]}}},`${divName(id)} saved`);if(r)route(true);return}
     const r=await fhAct('hive/customdiv',{id,name:$('fhCuName').value,send,cc},id?'Custom division saved':`Added ${$('fhCuName').value.trim()}`);if(r)route(true)});
-  app.querySelectorAll('[data-fhcuedit]').forEach(b=>b.onclick=()=>{const d=FH_CUSTOM.find(x=>x.id===b.dataset.fhcuedit);if(!d)return;const c=fhContact(d.id);
-    $('fhCuId').value=d.id;$('fhCuName').value=d.name;$('fhCuSend').value=fhPeopleStr(c.send);$('fhCuCc').value=fhPeopleStr(c.cc);$('fhCuSave').textContent='Save changes';$('fhCuCancel').style.display='';$('fhCuName').focus()});
+  app.querySelectorAll('[data-fhcuedit]').forEach(b=>b.onclick=()=>{const d=fhDivs().find(x=>x.id===b.dataset.fhcuedit);if(!d)return;const c=fhContact(d.id);const cu=FH_CUSTOM.some(x=>x.id===d.id);
+    $('fhCuId').value=d.id;$('fhCuName').value=d.name;$('fhCuName').readOnly=!cu;$('fhCuSend').value=fhPeopleStr(c.send);$('fhCuCc').value=fhPeopleStr(fhCcAll(c));$('fhCuSave').textContent='Save changes';$('fhCuCancel').style.display='';$(cu?'fhCuName':'fhCuSend').focus()});
   on('fhCuCancel','onclick',()=>route(true));
   app.querySelectorAll('[data-fhcudel]').forEach(b=>b.onclick=async()=>{const d=FH_CUSTOM.find(x=>x.id===b.dataset.fhcudel);if(!d||!confirm(`Remove ${d.name}? Requests already sent keep their answers.`))return;await fhAct('hive/customdiv',{action:'delete',id:d.id},`Removed ${d.name}`)});
-  on('fhSaveCt','onclick',async()=>{const c={};app.querySelectorAll('[data-ct]').forEach(i=>{const k=CSS.escape(i.dataset.ct);c[i.dataset.ct]={send:fhPeopleParse(i.value),cc:fhPeopleParse((app.querySelector(`[data-cc="${k}"]`)||{}).value),dir:[]}});await fhAct('hive/contacts',{contacts:c},'Contacts saved')});
   app.querySelectorAll('[data-fhmail]').forEach(b=>b.onclick=async()=>{try{const j=await api('hive/outbox-one?id='+b.dataset.fhmail);const m=j.mail;fhOpenDlg(`<h2 style="font-size:17px">${esc(m.subject)}</h2><p class="small muted">To ${esc(m.to_addr)} · ${fmtLong(new Date(m.at))}${m.error?` · <span style="color:var(--maroon)">${esc(m.error)}</span>`:''}</p>${m.note?`<p class="small" style="white-space:pre-wrap;color:var(--maroon)">${esc(m.note)}</p>`:''}<iframe sandbox="allow-popups allow-popups-to-escape-sandbox" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:8px" srcdoc="${esc(m.html.replace(/<a /g,'<a target="_blank" '))}"></iframe>`)}catch(e){toast(e.message)}});
 }
 // Move between Inbox cards (never past either end).
@@ -579,12 +647,12 @@ function fhGo(d){const n=Math.max(0,Math.min(FHI+d,FHN-1));if(n!==FHI){FHI=n;rou
 // which works out the assessment, title and PDF itself. One at a time: the buttons and keys wait until it's saved.
 async function fhCardAct(kind){
   const x=FHCUR;if(!x||FHBUSY||!fhAll())return;
-  const key=cardId(x.b),id=x.fins?x.fins.id:key,sel=fhSel(key,x.ai),divs=sel.divs.slice();
+  const key=cardId(x.b),id=x.fins&&(x.b._fins||x.fins.id===key)?x.fins.id:key,sel=fhSel(key,x.ai),divs=sel.divs.slice();
   if(kind==='queue'&&!divs.length){toast('Pick at least one division first.');return}
   FHBUSY=true;app.querySelectorAll('#fhQueue,#fhOut').forEach(b=>b.disabled=true);
   try{
     const r=kind==='queue'?await fhAct('hive/route',{id,divisions:divs},`${shortNum(x.b.num)} queued for ${divs.map(divName).join(', ')}`)
-      :await fhAct('hive/clear',{id,out:true},`⚑ ${shortNum(x.b.num)} left out of the fiscal note process`);
+      :await fhAct('hive/clear',{id,out:true},`${shortNum(x.b.num)} left out of the fiscal note process`);
     if(r){delete FHSELS[key];FHCOOL=Date.now()+700}
   }finally{FHBUSY=false;if(location.hash.startsWith('#hive'))route(true)}
 }
@@ -617,7 +685,7 @@ function fhCsvDlg(){
    <fieldset style="border:0;padding:0;margin:0"><legend class="flabel">How far back</legend>
     ${[['24h','Last 24 hours'],['7d','Last 7 days'],['session',`This session (${esc(sessName(UI.session))})`],['custom','Custom dates']].map(([k,l],i)=>`<label class="check"><input type="radio" name="fhCsvR" value="${k}" ${i===1?'checked':''}><span>${l}</span></label>`).join('')}
     <div class="filters" id="fhCsvDates" hidden style="margin:6px 0 0 26px"><div class="field"><label for="fhCsvFrom">Start</label><input type="date" id="fhCsvFrom" value="${today}"></div><div class="field"><label for="fhCsvTo">End</label><input type="date" id="fhCsvTo" value="${today}"></div></div></fieldset>
-   <div style="display:flex;gap:8px;margin-top:14px"><button type="button" class="btn primary" id="fhCsvGo">Download .csv</button><button type="button" class="btn" id="fhCsvX">Cancel</button></div></form>`;
+   <div style="display:flex;gap:8px;margin-top:14px"><button type="button" class="btn primary" id="fhCsvGo">Download Excel file</button><button type="button" class="btn" id="fhCsvX">Cancel</button></div></form>`;
   const R=()=>(dlg.querySelector('input[name=fhCsvR]:checked')||{}).value;
   dlg.querySelectorAll('input[name=fhCsvR]').forEach(r=>r.onchange=()=>{$('fhCsvDates').hidden=R()!=='custom'});
   $('fhCsvX').onclick=()=>dlg.close();
@@ -631,19 +699,19 @@ function fhCsvDlg(){
       const now=new Date();
       const f=range==='custom'?from:range==='24h'?fhMTday(new Date(now-864e5)):range==='7d'?fhMTday(new Date(now-7*864e5)):(rows.length?fhMTday(new Date(rows[0].answered_at)):((CONFIG.sessions||{})[UI.session]||{}).start||today);
       const t=range==='custom'?to:today;
-      fhDownloadCsv(rows,`Hive responses ${f} to ${t}.csv`);dlg.close();toast(`Downloaded ${plural(rows.length,'response')}`);
+      fhDownloadCsv(rows,`Hive responses ${f} to ${t}.xlsx`);dlg.close();toast(`Downloaded ${plural(rows.length,'response')}`);
     }catch(e){toast(e.message)}};
   dlg.showModal();
 }
 function fhDownloadCsv(rows,name){
-  const q=v=>{v=v==null?'':String(v);return /[",\n\r]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
+  const q=v=>v;
   const yn=v=>v==='yes'||v===true?'Yes':v==='no'||v===false?'No':'';
   const BURD={'high-dec':'High decrease','med-dec':'Medium decrease','low-dec':'Low decrease',none:'No impact','low-inc':'Low increase','med-inc':'Medium increase','high-inc':'High increase'};
   const money0=v=>v===''||v==null?'':Math.round(+v||0);
   const head=['Bill number','Version','Short title','Sponsor','Division','Who answered','Date sent','Date answered','Response','Changes regulatory burden','Burden level','Regulatory impact explanation',
     'State fiscal impact','Positions','Total FTE','Other expenses','Ongoing total','One-time total','Personnel estimate ongoing','Personnel estimate one-time','Code sections','Fiscal impact explanation',
     'Comments','Reminders sent','Entered in FiNS','Reviewed by Finance'];
-  const lines=[head.map(q).join(',')];
+  const lines=[];
   for(const r of rows){
     const a=r.answer||{},F=a.form||{},any=F.any||a.any||{},b=BYKEY[`${UI.session}/${r.num}`];
     // Newer answers have a State Fiscal Impact section; older ones had State Expenditure.
@@ -659,8 +727,7 @@ function fhDownloadCsv(rows,name){
       form?yn(any.reg):'',form&&any.reg==='yes'?(BURD[any.burden]||any.burden||''):'',form&&any.reg==='yes'?any.why||'':'',
       r.status==='wrong'?'':fiscal?'Yes':'No',a.fteText||'',a.fte&&a.fte.yes?a.fteTotal:'',other,fiscal?money0(a.on):'',fiscal?money0(a.one):'',est?Math.round(est.on||0):'',est?Math.round(est.one||0):'',
       fiscal?((st&&st.secs)||exp.secs||''):'',fiscal?((st&&st.why)||exp.why||a.covers||''):'',
-      comments,r.reminders||0,done?`Yes (${fhMT(done.split('|')[0])}${done.split('|')[1]?', '+pn(done.split('|')[1]):''})`:'No',rev?`Yes (${fhMT(rev.split('|')[0])}${rev.split('|')[1]?', '+pn(rev.split('|')[1]):''})`:fiscal?'No':''].map(q).join(','));
+      comments,r.reminders||0,done?`Yes (${fhMT(done.split('|')[0])}${done.split('|')[1]?', '+pn(done.split('|')[1]):''})`:'No',rev?`Yes (${fhMT(rev.split('|')[0])}${rev.split('|')[1]?', '+pn(rev.split('|')[1]):''})`:fiscal?'No':'']);
   }
-  const blob=new Blob(['﻿'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});const u=URL.createObjectURL(blob);
-  const x=document.createElement('a');x.href=u;x.download=name;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+  xlsxDownload(name,{head,rows:lines,foot:'Attorney Work Product / Attorney-Client Communication',sheet:'Hive responses'});
 }

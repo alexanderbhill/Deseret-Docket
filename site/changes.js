@@ -3,9 +3,17 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-19','Cleaner Bills, a reworked Hive, and Excel files that look like the site',[
+   'Bill text opens as the Legislature’s PDF instead of unformatted XML. Coming back from a bill puts you where you were in the list, the watch list has a Hide button, and the table no longer scrolls into empty space.',
+   'Menus, checkboxes and sorts show their result right away, without skipping cards or leaving the page.',
+   'Downloads are Excel files with the site’s colors, alternating rows and columns wide enough to read. Answered has <b>Open in Excel</b> for the new Hive workbook (Hive → Settings).',
+   'Hive: icons on every tab, <b>Add sections</b> (several at once), <b>Remove</b> on Needs attention, <b>Pause reminders</b> on Waiting, a leaderboard that rewards answering everything quickly (with a share button), and settings that start folded up. The Hive sends only to the sections in its routing table, which now lists every Utah Code title and chapter.',
+   'Waggle: icons instead of emojis, a tidier Phone list, interns always go to floor time, and no more floor time defaults or “What kind of day.”',
+   'Admin → <b>Office divisions</b> adds or removes the divisions people can pick for their accounts. Accounts show names and emails.',
+   'The weekday data update had been stopping before it could publish; it now finishes even when one part is slow.']],
  ['2026-12-18','Hive: smoother Inbox, permanent routing sections, and a summaries switch',[
    'Queue and Leave out now work on the first try on every card (you no longer have to skip and come back), and a double click or a held-down Enter queues a bill only once.',
-   '<b>No request needed</b> is gone: <b>⚑ Leave out</b> (or the L key) is the one way to take a bill out, and it works again.',
+   '<b>No request needed</b> is gone: <b>Leave out</b> (or the L key) is the one way to take a bill out, and it works again.',
    'The sections from the routing sheet (Tax, Litigation, GRAMA and the rest) are permanent now, under <b>Other sections</b>. Custom divisions can still be added.',
    'Hive → Settings → <b>Automatic summaries</b> turns the automatic assessment on cards, in emails and in the form’s explanations on or off. Routing suggestions stay either way.',
    'Routing a bill now sends only the bill and the divisions; the site works out the assessment and the bill’s PDF itself. Resolutions (H.J.R. 1 and the like) can be routed too.']],
@@ -19,7 +27,7 @@ const CHANGES=[
    '<b>Admin → Email</b>: a Send emails switch (off until an admin turns it on), allowed domains and a recipient limit. Logs say whether each email was sent, saved to the Outbox or failed.',
    'Code-to-division routing reads the <b>first sheet</b> of the office’s routing workbook, with each division’s own emails; the other sheets add names and whole-title rules. The Hive’s Reset button is gone.']],
  ['2026-12-16','Hive: leave a bill out, reset a bill, no more rates or Appropriations flag',[
-   '<b>⚑ Leave out</b> on an Inbox card (or the L key) takes a bill out of the fiscal note process. It’s flagged and listed under <b>⚑ Left out</b> until someone puts it back.',
+   '<b>Leave out</b> on an Inbox card (or the L key) takes a bill out of the fiscal note process. It’s flagged and listed under <b>Left out</b> until someone puts it back.',
    '<b>Reset</b> deletes everything the Hive has for a bill (every version’s requests, answers and history) and starts it over in the Inbox.',
    'Finance’s FTE rates spreadsheet is gone: the form lists positions in FTEs and hours, and Finance prices them. The Appropriations threshold and its flags are gone too.']],
  ['2026-12-16','Hive routes by Code, a simpler impact form, Finance review, and easier email updates',[
@@ -43,7 +51,7 @@ const CHANGES=[
    'The <b>Probable impact</b> form divisions open from their email now asks the same questions as the Legislature’s fiscal note system (FiNS): any impact, the regulatory burden (with an icon for each Burden Estimate), and State Revenue and State Expenditure for the Attorney General, which must match before it can be sent. Answers are suggested from the bill, and a confirm page comes before anything is sent. The first email attaches the bill PDF.',
    'Divisions can mark <b>FTEs</b>: the position (AAG, Investigator, Paralegal, Legal Assistant or another title) and where the employee will work. Finance gets an email, and the form estimates the cost from Finance’s FY27 rates, which an admin uploads.',
    'The Executive Team gets the Hive automatically. A <b>Remind</b> button on each waiting card sends a reminder now and asks whether it replaces the next automatic one; reminders go every 24 hours, with each division’s director copied. Interns see the parts an admin turns on.',
-   'The Bills page has an <b>Office fiscal note</b> column: ✗ until the office has answered, ✓ after. Hover for who it went to, when, the answers and comments.',
+   'The Bills page has an <b>Office fiscal note</b> column: an X until the office has answered, a check mark after. Hover for who it went to, when, the answers and comments.',
    'New Executive titles (Solicitor General, the three Deputy Attorneys General, Administrator) and a <b>Finance</b> section. Beeline is now <b>Waggle</b>, with a new logo.',
    'The site shows the <b>2027</b> session; switch to 2026 under Account → Session data. Admins can import the office’s Excel bill tracker, and try reading FiNS emails straight into the Hive.']],
  ['2026-12-03','Intern guide, leadership positions, and cleanup',[
@@ -52,7 +60,7 @@ const CHANGES=[
    'Waggle: the lead intern picks who gets the compiled reports from a list of accounts (the two leadership positions are always included), and the button is now <b>Submit report</b>.',
    'Updates: the shared tracker and the .csv download share one tile, and media availabilities live only in Waggle. Budget: the warm and pushback lists are compact and open on hover or click.',
    'Phone numbers: <b>Waggle → Phone list</b> shows everyone with an account; admins can add or fix any number there or in the account form, people can add their own when they sign up or in their profile, and interns without one are asked on Waggle.',
-   'Every walk-through now opens from the same <b>✦ Walk me through it</b> button into one fixed-size window, so Back and Next never move. Use ← and → (or J and K), Home and End, 1–9 to jump, and Esc to close. New: a walk-through of the bill tracker workbook in Excel.',
+   'Every walk-through now opens from the same <b>Walk me through it</b> button into one fixed-size window, so Back and Next never move. Use ← and → (or J and K), Home and End, 1–9 to jump, and Esc to close. New: a walk-through of the bill tracker workbook in Excel.',
    'Learn marks the tiles you haven’t opened yet. Frozen table headings no longer show text scrolling underneath.']],
  ['2026-11-26','Intern contacts, and Learn tweaks',[
    'Each legislator’s profile can show a <b>Contact their intern</b> button (email, phone, copy). An admin uploads the Legislature’s intern list on the Admin tab, checks how each row matched, and imports it; one-off fixes can be made from the profile. Guests never see intern contacts.',

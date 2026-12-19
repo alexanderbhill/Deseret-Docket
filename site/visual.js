@@ -42,6 +42,23 @@ const ICONS={
   download:'M12 4v11M7 10l5 5 5-5M5 20h14',
   phone:'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
   parking:'M5 3h14v18H5zM10 17V7h3a3 3 0 0 1 0 6h-3',
+  inbox:'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5',
+  hourglass:'M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9',
+  alert:'M12 3l10 18H2zM12 10v5M12 18v.01',
+  plus:'M12 5v14M5 12h14',
+  sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  sunset:'M3 18h18M5 21h14M7 18a5 5 0 0 1 10 0M12 4v4M4.9 9.9l1.4 1.4M19.1 9.9l-1.4 1.4M9 6l3-2 3 2',
+  clipboard:'M9 4h6v3H9zM8 5H5v16h14V5h-3M8 11h8M8 15h6',
+  hand:'M8 13V5a1.5 1.5 0 0 1 3 0v6M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5.5a1.5 1.5 0 0 1 3 0V14c0 4-3 7-6.5 7S5 18.5 5 16l-1.5-3a1.5 1.5 0 0 1 2.6-1.5L8 14',
+  star:'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
+  utensils:'M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 1-3 4-3 7h3v11',
+  swap:'M4 8h14l-4-4M20 16H6l4 4',
+  send:'M3 11l18-8-8 18-2-8zM11 13l10-10',
+  capitol:'M3 21h18M5 21v-8M9 21v-8M15 21v-8M19 21v-8M3 13h18M5 11c0-4 3-7 7-7s7 3 7 7M12 4V2',
+  pin2:'M9 3h6l-1 6 3 3H7l3-3zM12 12v9',
+  minus:'M5 12h14',
+  gift:'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-2-4-6-4-6-1.5S10 7 12 7zM12 7c2-4 6-4 6-1.5S14 7 12 7z',
+  handshake:'M3 11l4-4 4 2 3-2 4 1 3 3M3 11l5 5c1 1 2 1 3 0M8 13l3 3M11 11l4 4c1 1 2 1 3 0l3-4',
 };
 // Icons that need more than one stroked path: Waggle's dotted figure eight, and the older
 // bee-on-a-dotted-path icon.
@@ -60,9 +77,9 @@ const H2ICON={'Today’s updates':'bell','Hearings':'calendar','New bill files':
   'Has this bill run before?':'repeat','Votes':'ballot','News & sentiment':'news','Accounts':'users','Association positions':'users','Session wrap-up':'wrap',
   'How the budget is shaping up':'chart','General budget':'chart','Committee budget':'layers','Legislator requests':'user','What’s being said in appropriations meetings':'mic','Where the money talk is':'dollar',
   'Office budget request':'dollar','What we asked for vs. what we’re getting':'chart','Session wrap-up page':'wrap','Your account':'user','Change your password':'gear',
-  'By department':'building','Fastest responders':'trophy','Outbox':'mail','Where the suggestion missed':'search','Who gets requests':'users','History':'clock',
+  'By department':'building','Fastest responders':'trophy','Outbox':'mail','Where the suggestion missed':'search','Sections and their emails':'users','Leaderboard':'trophy','Hive workbook':'table','Suggestion accuracy meter':'chart','Office divisions':'building','Our role':'scale','History':'clock',
   'Governor watch':'scale','Implementation tracker':'list','My season':'trophy','Collisions':'merge','Money':'dollar','Office':'building','Sponsor':'user','Team notes':'pencil','What it does':'file','What the office would have to do':'scale',
-  'People for “Assigned to”':'users','Media availabilities':'mic','Legislature in the news':'news','Where the money goes':'dollar','Staff list upload':'table'};
+  'Media availabilities':'mic','Legislature in the news':'news','Where the money goes':'dollar'};
 // Icons for the kinds of change on the Updates page.
 function changeIcon(k){k=k||'';return /hearing|agenda|meeting/i.test(k)?'calendar':/sub|text|version|amend/i.test(k)?'diff':/fiscal/i.test(k)?'dollar':/AG/.test(k)?'scale':/vote|pass|read|floor|circl|rules|calendar/i.test(k)?'ballot':/sponsor/i.test(k)?'user':/governor|sign|veto|law/i.test(k)?'check':/new bill|numbered/i.test(k)?'file':/discuss|transcript|video/i.test(k)?'mic':'bell'}
 function iconHeads(html){

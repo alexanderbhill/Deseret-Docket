@@ -31,24 +31,24 @@ jobs:
           LEG_TOKEN: ${{ secrets.LEG_TOKEN }}
         run: |
           mkdir -p site/data
-          python3 -I update_docket.py "$LEG_TOKEN" new-data --prev site/data
+          timeout 45m python3 -I -u update_docket.py "$LEG_TOKEN" new-data --prev site/data
           rm -f new-data/CHANGED.txt
 
       - name: News mentions and sentiment
         run: |
-          python3 -I intel_update.py new-data --prev site/data || echo "Extras failed; the bill data still publishes."
+          timeout 10m python3 -I -u intel_update.py new-data --prev site/data || echo "Extras failed; the bill data still publishes."
 
       # Outreach → Interim: the study items the Legislature chose for each interim committee (re-read only
       # when site/config.json points at a new year's list)
       - name: Interim study items
         run: |
-          pip install -q pdfplumber && python3 -I build_interim.py new-data --prev site/data || echo "Study items failed; the bill data still publishes."
+          pip install -q pdfplumber && timeout 5m python3 -I -u build_interim.py new-data --prev site/data || echo "Study items failed; the bill data still publishes."
 
       # Hive: one small file per bill with what the automatic assessment needs, so the server works it out itself
       # when a bill is routed (nothing downloaded)
       - name: Hive bill files
         run: |
-          python3 -I tools/build_hive.py new-data || echo "Hive bill files failed; the site reads bills.json instead."
+          timeout 5m python3 -I -u tools/build_hive.py new-data || echo "Hive bill files failed; the site reads bills.json instead."
 
       - name: Swap in the new data
         run: |
@@ -74,4 +74,4 @@ jobs:
           MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
           MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
         run: |
-          python3 -I sync_tracker.py site/data || echo "Tracker sync failed; the site data still published."
+          timeout 8m python3 -I -u sync_tracker.py site/data || echo "Tracker sync failed; the site data still published."

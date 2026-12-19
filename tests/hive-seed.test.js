@@ -66,7 +66,10 @@ test("seeded rows can be changed one at a time", async () => {
   assert.equal(r.status, 200);
   const rows = (await setting(env.DB, "hive_coderoutes")).rows;
   assert.deepEqual(rows.find((x) => x.c === "7").divs, ["cv-insurance-finance"]);
-  assert.equal(rows.length, SEED_CODE_ROUTES.length);
+  // Every seeded row is still there; the rest are the Utah Code's other titles and chapters, with no division yet.
+  for (const s of SEED_CODE_ROUTES) assert.ok(rows.some((x) => x.c === s.c), s.c);
+  assert.ok(rows.some((x) => x.c === "77-38" && !x.divs.length) || rows.some((x) => x.c === "77-38"), "the Code index fills in chapters");
+  assert.ok(rows.filter((x) => x.src === "code").every((x) => !x.divs.length));
   r = await callApi(api, env, users.admin, "hive/contacts", { contacts: { "ap-civil": { send: [{ n: "New", e: "new@agutah.gov" }], cc: [] } } });
   assert.equal(r.status, 200);
   assert.deepEqual((await contactsFor(env.DB, ["ap-civil"]))["ap-civil"].to, ["new@agutah.gov"]);

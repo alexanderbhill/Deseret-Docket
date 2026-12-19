@@ -13,17 +13,16 @@
 import { COOKIE, USER_COOKIE, findUser, checkPassword, makeSession, sessionUser, ITER, pbkdf2 } from "../lib/auth.js";
 import { landingPage } from "../lib/landing.js";
 import { msSignIn, msLogin, msCallback } from "../lib/msauth.js";
-import { flushQueue } from "../lib/hive.js";
+import { flushQueue, siteConfig } from "../lib/hive.js";
 import { ensureUsersTable, hashPassword, parseEnvAdmins, cleanPhone, setPhoneOp } from "../lib/auth.js";
 
 
 async function sectionList(env, origin) {
   // The same division list the rest of the site uses, grouped by department.
   try {
-    const r = await env.ASSETS.fetch(new Request(origin + "/config.json"));
-    const c = await r.json();
+    const c = await siteConfig(env, origin);
     const dept = Object.fromEntries((c.departments || []).map((d) => [d.id, d.name]));
-    return (c.divisions || []).map((d) => ({ id: d.id, name: d.name, group: dept[d.dept] || "Other" }));
+    return (c.divisions || []).filter((d) => !d.hidden).map((d) => ({ id: d.id, name: d.name, group: dept[d.dept] || "Other" }));
   } catch { return []; }
 }
 async function loginPage(env, url, message, status = 200, next = "/", disabled = false, extra = {}) {
@@ -63,7 +62,7 @@ export async function onRequest(context) {
     if (url.pathname === "/auth/login") return msLogin(env, url, safeNext(url.searchParams.get("next") || "/"));
     try {
       return await msCallback(env, url, request, {
-        siteConfig: async () => (await env.ASSETS.fetch(new Request(url.origin + "/config.json"))).json(),
+        siteConfig: () => siteConfig(env, url.origin),
         fail: (msg) => loginPage(env, url, msg, 401),
       });
     } catch (e) { return loginPage(env, url, "Microsoft sign-in didn't work. Try again, or ask an admin.", 500); }

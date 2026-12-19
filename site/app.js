@@ -53,7 +53,20 @@ const deptColor=id=>(CONFIG.departments.find(d=>d.id===id)||{}).color||'var(--mu
 // Executive (and any department with "designate": false) is used for accounts, Hive and the org chart, never as a bill designation.
 const billDepts=()=>CONFIG.departments.filter(d=>d.designate!==false);
 // A division with "designate": false (Administration → Finance) is for accounts and Hive routing only, like Executive.
-const billDivs=()=>{const ok=new Set(billDepts().map(d=>d.id));return CONFIG.divisions.filter(d=>ok.has(d.dept)&&d.designate!==false)};
+const billDivs=()=>{const ok=new Set(billDepts().map(d=>d.id));return CONFIG.divisions.filter(d=>ok.has(d.dept)&&d.designate!==false&&!d.hidden)};
+// Admin → Office divisions: divisions an admin added (with ids that start od-) and ones taken off the lists. A hidden
+// division keeps its name wherever it's already used; it just isn't offered.
+let ORGDIVS={add:[],hide:[]},BASEDIVS=null;
+function applyOrgDivs(o){ORGDIVS=o||{add:[],hide:[]};if(!CONFIG)return;if(!BASEDIVS)BASEDIVS=CONFIG.divisions.slice();const hide=new Set(ORGDIVS.hide||[]),have=new Set(BASEDIVS.map(d=>d.id)),depts=new Set(CONFIG.departments.map(d=>d.id));
+  CONFIG.divisions=[...BASEDIVS.map(d=>hide.has(d.id)?{...d,hidden:true}:{...d,hidden:false}),...(ORGDIVS.add||[]).filter(d=>depts.has(d.dept)&&!have.has(d.id)).map(d=>({...d,keywords:[],codes:[],added:true,hidden:hide.has(d.id)}))]}
+const ORG_FIXED=['ex-executive','ex-cdag','ex-der','ex-intern','ex-lead-intern'];
+function adminOrgHTML(){
+  const depts=CONFIG.departments;
+  return `<div class="card" id="orgCard"><h2>Office divisions</h2><p class="desc">The sections people can list on their accounts (and that the Bills page offers). Add one a department is missing, or take one off the lists; anything already set to it keeps its name.</p>
+   ${depts.map(d=>`<details class="org-dept" data-keep="org-${esc(d.id)}"><summary><span class="dot" style="--c:${d.color}"></span><b>${esc(d.name)}</b> <span class="tiny muted">${plural(CONFIG.divisions.filter(x=>x.dept===d.id&&!x.hidden).length,'division')}</span></summary>
+    <div class="org-list">${CONFIG.divisions.filter(x=>x.dept===d.id).map(x=>`<div class="org-row ${x.hidden?'off':''}"><span>${esc(x.name)}${x.added?' <span class="pill muted">Added</span>':''}${x.hidden?' <span class="pill warn">Off the list</span>':''}</span><span class="org-act">${ORG_FIXED.includes(x.id)?'<span class="tiny muted">Built in</span>':x.hidden?`<button type="button" class="btn sm" data-org="show|${esc(x.id)}">Put back</button>`:`<button type="button" class="btn sm" data-org="hide|${esc(x.id)}">Take off the list</button>`}${x.added&&!ORG_FIXED.includes(x.id)?`<button type="button" class="btn sm danger" data-org="delete|${esc(x.id)}">Delete</button>`:''}</span></div>`).join('')}</div>
+    <form class="org-add filters" data-orgdept="${esc(d.id)}"><div class="field grow"><label class="tiny" for="orgN-${esc(d.id)}">Add a division to ${esc(d.name)}</label><input id="orgN-${esc(d.id)}" maxlength="80" placeholder="Division name"></div><button class="btn sm primary">${ic('plus')}Add</button></form></details>`).join('')}</div>`;
+}
 // Hive custom divisions (added under Hive → Settings) are looked up here too.
 let FH_CUSTOM=[];
 // Permanent Hive sections (config.json → hiveSections): routing units that aren't divisions on the office's list.
@@ -605,7 +618,7 @@ function pageBills(){
     <div class="field grow"><label for="fFind">${ic('search')}Find</label><input type="search" id="fFind" value="${esc(FLT.find)}" placeholder="HB 101, title, sponsor, committee, note…"></div>
     ${legislatorFilter()}
     ${colMenu()}${typeof freezeMenu==='function'?freezeMenu():''}
-    ${canCsv()?`<button type="button" class="btn" id="csvBtn" title="Download the bills shown as “${esc(trackerFile())}.csv”">Download .csv</button>`:''}
+    ${canCsv()?`<button type="button" class="btn" id="csvBtn" title="Download the bills shown as “${esc(trackerFile())}.xlsx”">${ic('download')}Download Excel file</button>`:''}
     ${ME?`<button type="button" class="btn ${WATCHOPEN?'primary':''}" id="watchToggle" aria-expanded="${WATCHOPEN}">Watch list${W.terms.length+W.codes.length?` (${W.terms.filter(x=>x.on).length+W.codes.filter(x=>x.on).length})`:''}</button>`:''}
    </form>
    ${FLT.sug&&divById(FLT.sug)?`<p class="small">Showing bills for <b>${esc(divName(FLT.sug))}</b>: assigned to it by the office or suggested by the bill text. <button class="linkbtn" id="clearSug">Show all divisions</button></p>`:''}
@@ -618,18 +631,17 @@ function pageBills(){
 
 /* ===================== CSV (matches the office spreadsheet) ===================== */
 function csvFor(rows){
-  const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+  const q=v=>v;
   const office=!!ME;
   const head=[...(office?['Position']:[]),'Bill #','Status','Bill/Topic Title','Summary',...(office?['Department','Division']:[]),'Committee','House','Senate','Last Action and Location','Fiscal Impact',...(office?CONFIG.designations.map(d=>d.name):[]),...(office&&canSee('priority')?['Office Priority']:[]),...(office?['Assigned To']:[]),...(office&&canSee('note')?['Notes']:[]),'AG Office Action','Next Hearing','Link'];
   const spon=(b,h)=>b.spH===h?`${b.sponsor.replace(/^(Rep|Sen)\.\s*/,'')} (chief sponsor)`:b.flH===h?`${b.floor.replace(/^(Rep|Sen)\.\s*/,'')} (floor sponsor)`:'';
   const fis=b=>{if(b.file)return '';const f=b.fn;if(!f)return 'No fiscal note yet';if(f.none)return 'No direct cost to the state';const c=fnCost(b);const p=[];if(c&&c.on)p.push(`${money(Math.abs(c.on))} ongoing`);if(c&&c.one)p.push(`${money(Math.abs(c.one))} one-time`);return p.join('; ')||'No General Fund impact'};
-  const lines=[head.map(q).join(',')];
+  const lines=[];
   for(const b of rows){const h=nextHearing(b);
     lines.push([...(office?[posName(posOf(b))]:[]),b.file?fileStatus(b):shortNum(b.num),(outcome(b)||{}).l||'',b.title,b.description||'',...(office?[deptsOf(b).map(deptName).join('; '),divsOf(b).map(divName).join('; ')]:[]),committeeOf(b),spon(b,'H'),spon(b,'S'),`${b.act||''}${b.own?' — '+b.own:''}${b.date?' ('+fmtMDY(b.date)+')':''}`,fis(b),
       ...(office?CONFIG.designations.map(d=>{const x=cposOf(b)[d.id];return x?(x.pos==='tagged'?'X':posName(x.pos)):''}):[]),...(office&&canSee('priority')?[priName(priOf(b))]:[]),...(office?[assignOf(b).map(pn).join('; ')]:[]),...(office&&canSee('note')?[noteOf(b)]:[]),agActOf(b)||(b.agd.length?'From the bill text: '+b.agd.map(x=>x[1]).join(' | '):''),
-      h?`${fmtMDY(h.d)} ${fmtTime(h.d)} ${h.committee}`:'',location.origin+'/'+billHref(b)].map(q).join(','))}
-  lines.push('',q('Attorney Work Product / Attorney-Client Communication'));
-  return '﻿'+lines.join('\r\n');
+      h?`${fmtMDY(h.d)} ${fmtTime(h.d)} ${h.committee}`:'',location.origin+'/'+billHref(b)])}
+  return {head,rows:lines,foot:'Attorney Work Product / Attorney-Client Communication',sheet:`Draft ${UI.session} Bill Tracker`};
 }
 // Downloading the bill list as a spreadsheet: admins, and accounts an admin gives "Can download the bill list".
 // Every file is named "Draft …" and ends with the work-product line.
@@ -637,8 +649,7 @@ const canCsv=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.csv));
 const trackerFile=()=>`Draft ${sessName(UI.session)} Bill Tracker ${ymd(new Date())}`;
 function downloadCSV(rows,name){
   if(!canCsv())return;
-  const blob=new Blob([csvFor(rows)],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
+  xlsxDownload(name,csvFor(rows));
   toast(`Downloaded ${plural(rows.length,'bill')}`);
 }
 
@@ -703,12 +714,12 @@ function pageUpdates(){
    ${typeof updatesExtras==='function'?updatesExtras():''}
    ${(FILES[S]||[]).length?`<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div style="flex:1;min-width:240px"><h2>New bill files</h2><p class="desc">${newFiles.length?'Bill requests opened in the last 7 days. ':'No new bill requests in the last 7 days. '}Until a bill is numbered, the Legislature publishes only its title and sponsor.</p></div>
     <a class="btn primary" href="#bills" data-goshow="files" data-goclear="1">${ic('table')}All ${(FILES[S]||[]).length.toLocaleString()} unnumbered bill files on the Bills tab</a></div>
-    <div class="rows">${newFiles.slice(0,60).map(b=>`<div class="row"><a class="k" href="${billHref(b)}">${ic('file')}Bill file</a><div class="what">${esc(b.title)}<span class="sub">${esc(b.sponsor)} · ${esc(b.act)}</span></div><div class="r">${b.sug.slice(0,1).map(x=>`<span class="pill muted">${esc(divName(x))}</span>`).join('')}<span class="small muted">${fmtMD(pd(b.seen))}</span></div></div>`).join('')}</div>
-    ${newFiles.length>60?`<p class="small"><a href="#bills" data-goshow="files" data-goclear="1">See all ${newFiles.length}</a></p>`:''}</div>`:''}
+    ${newFiles.length?`<details class="nf-drop" data-keep="newfiles"><summary class="btn">${ic('file')}Show the ${plural(newFiles.length,'new bill file')}</summary><div class="rows" style="margin-top:10px">${newFiles.slice(0,60).map(b=>`<div class="row"><a class="k" href="${billHref(b)}">${ic('file')}Bill file</a><div class="what">${esc(b.title)}<span class="sub">${esc(b.sponsor)} · ${esc(b.act)}</span></div><div class="r">${b.sug.slice(0,1).map(x=>`<span class="pill muted">${esc(divName(x))}</span>`).join('')}<span class="small muted">${fmtMD(pd(b.seen))}</span></div></div>`).join('')}</div>
+    ${newFiles.length>60?`<p class="small"><a href="#bills" data-goshow="files" data-goclear="1">See all ${newFiles.length}</a></p>`:''}</details>`:''}</div>`:''}
    <div class="grid2" style="align-items:start">
     <div>${ME?`<div class="card"><h2>Get updates by email</h2><p class="desc">Turn on the emails you want and pick when they arrive. </p><p style="margin:4px 0 10px">${walkBtn('alerts')}</p>${(()=>{const m=mySubLoad();if(!m)return '<p class="small muted">Loading your email settings…</p>';if(!m.email)return '<p class="small">Your account doesn’t have an email yet. Add one under <a href="#account">Your account → Your profile</a>, then come back here.</p>';return emailForm(false,m)})()}</div>`:`<div class="card"><h2>Get updates by email</h2><p class="desc">Email alerts are for signed-in accounts. <a href="/login">Sign in</a> or ask for an account to choose yours. <button type="button" class="linkbtn demo-btn" data-demo="alerts">▶ See what the emails look like</button></p></div>`}
 </div>
-    <div>${(()=>{const dl=canCsv()?`<div class="trk-dl"><h3>${ic('download')}Download the tracker</h3><p class="small">The office list (${plural(csvRows.length,'bill')}) as <b>${esc(trackerFile())}.csv</b>, with the same columns as the office’s Excel tracker: bill, title, summary, department, division, committee, House and Senate sponsors, last action, fiscal impact, one column for each designation, office priority, assignments, and notes. Opens in Excel, Numbers, or Google Sheets; to download a filtered set, use the Bills tab.</p></div>`:'';const t=typeof trackerHTML==='function'?trackerHTML(dl):'';return t||(dl?`<div class="card trk-card">${dl}<div class="trk-btns"><button class="btn primary" id="csvAll">${ic('download')}Download .csv</button></div></div>`:'')})()}
+    <div>${(()=>{const dl=canCsv()?`<div class="trk-dl"><h3>${ic('download')}Download the tracker</h3><p class="small">The office list (${plural(csvRows.length,'bill')}) as <b>${esc(trackerFile())}.xlsx</b>, with the same columns as the office’s Excel tracker: bill, title, summary, department, division, committee, House and Senate sponsors, last action, fiscal impact, one column for each designation, office priority, assignments, and notes. Opens in Excel, Numbers, or Google Sheets; to download a filtered set, use the Bills tab.</p></div>`:'';const t=typeof trackerHTML==='function'?trackerHTML(dl):'';return t||(dl?`<div class="card trk-card">${dl}<div class="trk-btns"><button class="btn primary" id="csvAll">${ic('download')}Download Excel file</button></div></div>`:'')})()}
      ${typeof legNewsHTML==='function'?legNewsHTML():''}</div>
    </div>`);
 }
@@ -922,13 +933,15 @@ function talkChart(B){
    ${rows.map(([k,x])=>`<div class="talk-row"><div class="small"><b>${comInfo(k)}</b><div class="sub">${plural(x.mt,'meeting')}${x.rfa?' · '+plural(x.rfa,'request'):''}</div></div><div class="bar" style="height:14px;--c:${/criminal/i.test(k)?'var(--c1)':'var(--c4)'}"><i style="width:${(x.n/max*100).toFixed(1)}%"></i></div><div class="small" style="text-align:right"><b>${x.n}</b> money mentions</div><div>${x.p+x.q>=3?toneMeter(Math.round((x.p-x.q)/(x.p+x.q)*100)/100,x.p+x.q):'<span class="tiny muted">Not enough talk</span>'}</div></div>`).join('')}</div>`;
 }
 
+// Bill text: the Legislature's XML file is for computers; the same text is posted as a PDF at the same address.
+function docPdf(i){const m=/^(https:\/\/le\.utah\.gov\/Session\/\d{4}\/bills\/[a-z]+\/[A-Z0-9]+)\.xml$/i.exec(i[2]||'');return m?[String(i[0]).replace(/\s*XML$/i,' PDF'),i[1],m[1]+'.pdf']:i}
 /* ===================== WATCH LIST ===================== */
 function watchCard(){
   if(!ME) return '';
   const S=UI.session; const canW=ME&&(isAdmin()||P().watch);
   const row=(x,i,kind)=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)"><input type="checkbox" id="wl-${kind}-${i}" ${x.on?'checked':''} data-toggle="${kind}:${i}"><label class="serif" style="flex:1;font-size:17px;${x.on?'':'color:var(--muted);text-decoration:line-through'}" for="wl-${kind}-${i}">${esc(x.t)}</label><button class="linkbtn small" data-remove="${kind}:${i}">Remove</button></div>`;
   const count=allRows(S).filter(b=>matchesFor(b).length).length;
-  return `<div class="card" id="watchCard"><h2>Watch list</h2><p class="desc">Every bill’s full text is checked against the words and Utah Code chapters below, and matches are flagged on the Bills tab. ${ME?(canW?`The office shares one watch list${WATCHMETA&&WATCHMETA.by?` (last changed by ${esc(WATCHMETA.by)})`:''}.`:'Your account can see the office’s watch list but not change it.'):'As a guest, your changes last until you leave the page and aren’t saved.'}</p>
+  return `<div class="card" id="watchCard"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><h2>Watch list</h2><button type="button" class="btn sm" id="watchHide" aria-label="Hide the watch list">${ic('x')}Hide</button></div><p class="desc">Every bill’s full text is checked against the words and Utah Code chapters below, and matches are flagged on the Bills tab. ${ME?(canW?`The office shares one watch list${WATCHMETA&&WATCHMETA.by?` (last changed by ${esc(WATCHMETA.by)})`:''}.`:'Your account can see the office’s watch list but not change it.'):'As a guest, your changes last until you leave the page and aren’t saved.'}</p>
    ${textReady(S)?'':`<p class="small muted">Still loading bill text (${TEXTSTATE[S].loaded} of ${TEXTSTATE[S].total}). Until then, matches use titles and summaries.</p>`}
    <div class="grid2"><div><h3>Words and phrases</h3><p class="small muted">Matches whole words in any capitalization, even across line breaks.</p>${W.terms.map((x,i)=>row(x,i,'terms')).join('')||'<p class="small muted">Nothing yet.</p>'}
     <form class="filters" id="addTerm" style="margin-top:12px"><div class="field grow"><input id="termIn" placeholder="e.g. deceptive trade practice" aria-label="Add a word or phrase"></div><button class="btn">Add</button></form></div>
@@ -1006,19 +1019,18 @@ function pageAdmin(){
     <td style="white-space:nowrap"><button class="btn sm primary" data-approve="${esc(r.id)}">Approve…</button> <button class="btn sm danger" data-deny="${esc(r.id)}">Deny</button></td></tr>`).join('')}</tbody></table></div></div>`:''}
    <div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><h2>Accounts</h2><p class="desc">Admins see and change everything. For everyone else, choose what they can change, whether they see the office priority and notes, and which bills they can see. By default new accounts can’t see priorities.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="inviteUser">${ic('mail')}Invite someone</button><button class="btn" id="addUser">Add an account</button></div></div>
    ${(ADMIN.invites||[]).length?`<div class="invites"><span class="flabel">Invitations waiting to be used</span>${ADMIN.invites.map(v=>`<div class="inv"><span>${ic('mail')}<b>${esc((v.first+' '+v.last).trim())}</b> · ${esc(v.email)}${v.section?' · '+esc(sectionName(v.section)):''} <span class="tiny muted">${v.role==='admin'?'Admin · ':''}sent by ${esc(v.created_by)}, link works until ${fmtMD(new Date(v.expires_at))}</span></span><span style="white-space:nowrap"><button class="btn sm" data-invdraft="${esc(v.token)}">Email again</button> <button class="btn sm danger" data-invrevoke="${esc(v.token)}">Cancel</button></span></div>`).join('')}</div>`:''}
-   <div class="tablewrap" style="border:0"><table class="users" style="min-width:760px"><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Can change</th><th>Priority</th><th>Hive</th><th>Bills</th><th></th></tr></thead><tbody>
-   ${ADMIN.admins.map(a=>`<tr><td><b>${esc(a)}</b></td><td class="muted">—${(ADMIN.adminPhones||{})[a]?`<div class="sub">${esc(ADMIN.adminPhones[a])}</div>`:''}</td><td>Admin</td><td>Everything</td><td>Visible</td><td>Yes</td><td>All bills</td><td class="small muted" style="white-space:nowrap">Set in Cloudflare <button class="btn sm" data-adminphone="${esc(a)}">Phone</button></td></tr>`).join('')}
-   ${ADMIN.users.map(u=>`<tr style="${u.disabled?'opacity:.55':''}"><td><b>${esc(u.username)}</b>${u.ms?' <span class="pill ink" title="Signs in with their office Microsoft account; name, email and title come from Microsoft">Microsoft</span>':''}${u.disabled?' <span class="pill muted">Disabled</span>':''}</td><td>${esc(u.name||'—')}<div class="sub">${u.title?esc(u.title)+' · ':''}${esc(u.email||'')}${u.section?' · '+esc(sectionName(u.section)):''}${u.phone?' · '+esc(u.phone):' · <span title="No phone number yet">no phone</span>'}</div></td><td>${u.role==='admin'?'Admin':'Member'}</td>
+   <div class="tablewrap" style="border:0"><table class="users" style="min-width:760px"><thead><tr><th>Name</th><th>Role</th><th>Can change</th><th>Priority</th><th>Hive</th><th>Bills</th><th></th></tr></thead><tbody>
+   ${ADMIN.admins.map(a=>`<tr><td><b>${esc(a)}</b>${(ADMIN.adminPhones||{})[a]?`<div class="sub">${esc(ADMIN.adminPhones[a])}</div>`:''}</td><td>Admin</td><td>Everything</td><td>Visible</td><td>Yes</td><td>All bills</td><td class="small muted" style="white-space:nowrap">Set in Cloudflare <button class="btn sm" data-adminphone="${esc(a)}">Phone</button></td></tr>`).join('')}
+   ${ADMIN.users.map(u=>`<tr style="${u.disabled?'opacity:.55':''}"><td><b>${esc(u.name||u.username)}</b>${u.disabled?' <span class="pill muted">Disabled</span>':''}<div class="sub">${u.title?esc(u.title)+' · ':''}${esc(u.email||'')}${u.section?' · '+esc(sectionName(u.section)):''}${u.phone?' · '+esc(u.phone):' · <span title="No phone number yet">no phone</span>'}</div></td><td>${u.role==='admin'?'Admin':'Member'}</td>
      <td class="small">${u.role==='admin'?'Everything':u.perms.edit&&u.perms.fields.length?esc(u.perms.fields.map(f=>FIELD_LABEL[f]).join(', ')):'View only'}</td><td>${u.role==='admin'||u.perms.seePriority?'Visible':'Hidden'}</td><td>${u.role==='admin'||u.perms.hive?'Yes':isExecSection(u.section)?'Yes <span class="tiny muted">(Executive)</span>':'No'}</td><td class="small">${u.role==='admin'?'All bills':scopeTxt(u.perms)}</td>
      <td style="white-space:nowrap"><button class="btn sm" data-edituser="${esc(u.username)}">Edit</button> <button class="btn sm" data-useract="${u.disabled?'enable':'disable'}|${esc(u.username)}">${u.disabled?'Enable':'Disable'}</button> <button class="btn sm danger" data-useract="delete|${esc(u.username)}">Delete</button></td></tr>`).join('')}
    </tbody></table></div></div>
    ${typeof adminEmailHTML==='function'?adminEmailHTML():''}
-   <div class="card"><h2>People for “Assigned to”</h2><p class="desc">Everyone with an account is already in the list, by name (${esc(ADMIN.people.all.filter(n=>!ADMIN.people.extra.includes(n)).map(pn).join(', ')||'nobody yet')}). Add anyone else here, one name per line.</p>
-    <textarea id="peopleIn" aria-label="Extra people, one per line">${esc(ADMIN.people.extra.join('\n'))}</textarea><p><button class="btn primary" id="savePeople">Save names</button></p></div>
+   ${adminOrgHTML()}
    <dialog id="userDlg"></dialog>`);
 }
 const sectionName=id=>id==='other'?'Other / not listed':divName(id)||id||'';
-function sectionSelect(cur){return `<select id="uSection" style="width:100%"><option value="">—</option>${CONFIG.departments.map(d=>`<optgroup label="${esc(d.name)}">${CONFIG.divisions.filter(x=>x.dept===d.id).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}<option value="other" ${cur==='other'?'selected':''}>Other / not listed</option></select>`}
+function sectionSelect(cur){return `<select id="uSection" style="width:100%"><option value="">—</option>${CONFIG.departments.map(d=>`<optgroup label="${esc(d.name)}">${CONFIG.divisions.filter(x=>x.dept===d.id&&(!x.hidden||x.id===cur)).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}<option value="other" ${cur==='other'?'selected':''}>Other / not listed</option></select>`}
 function userForm(u,req,inv){
   let p=u?(u.role==='admin'?{edit:true,fields:Object.keys(FIELD_LABEL),seePriority:true,seeNotes:true,watch:true,hive:true,csv:true,tracker:true,outreach:true,interim:true,waggle:true,scope:'all',departments:[],bills:[]}:u.perms):{edit:true,fields:['position','departments','divisions','designations','note','assignees','agAction'],seePriority:false,seeNotes:true,watch:true,hive:false,interim:false,scope:'all',departments:[],bills:[]};
   if(!u&&req&&isInternSection(req.section))p={...internPreset(req.section)};
@@ -1050,7 +1062,7 @@ function permsHTML(p,u){
     <label class="check"><input type="checkbox" id="pWatch" ${p.watch?'checked':''}><span>Can change the watch list</span></label>
     <label class="check"><input type="checkbox" id="pHive" ${p.hive?'checked':''}><span>Can open the Hive (fiscal note dashboard)<span class="tiny muted"> · automatic for the Executive Team</span></span></label>
     <div id="pHivePartsBox" class="perm-sub" ${p.hive?'hidden':''}><span class="tiny muted">Without full Hive access, they can still look at (but not change):</span>${HIVE_PART_LABELS.map(([k,l])=>`<label class="check"><input type="checkbox" data-hp="${k}" ${(p.hivePanels||[]).includes(k)?'checked':''}><span>${l}</span></label>`).join('')}</div>
-    <label class="check"><input type="checkbox" id="pCsv" ${p.csv?'checked':''}><span>Can download the bill list as a spreadsheet (.csv)</span></label>
+    <label class="check"><input type="checkbox" id="pCsv" ${p.csv?'checked':''}><span>Can download the bill list as an Excel file</span></label>
     <label class="check"><input type="checkbox" id="pOutreach" ${p.outreach?'checked':''}><span>Can use Outreach (meetings with legislators, asks, testimony, amendments, draft review)</span></label>
     <label class="check"><input type="checkbox" id="pInterim" ${(p.interim===undefined?p.outreach:p.interim)?'checked':''}><span>Can use Interim (wish list, rumor bills, interim study items)</span></label>
     <label class="check"><input type="checkbox" id="pTracker" ${p.tracker?'checked':''}><span>Can see the shared bill tracker workbook (link and preview on the Updates page)</span></label>
@@ -1220,7 +1232,7 @@ function billSecs(b,m,hs){
   add('text','textchanges','Latest text changes',changesCard(b));
   add('text','watch','Where the watch list appears',`<section><h2>Where the watch list appears</h2>${m.length?`<p class="small muted">${plural(m.length,'place')} in ${esc(b.version||'the bill')}.</p><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Term</th><th>Where</th><th>Text</th></tr></thead><tbody>${m.slice(0,200).map(x=>`<tr><td><b>${esc(x.term)}</b>${x.inDef?' <span class="pill muted">definition</span>':''}${x.struck?' <span class="pill warn">struck</span>':''}</td><td>${esc(x.where)}</td><td>${x.code?esc(x.raw):snippet(x.raw,x.term)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="small muted">None of the watch list’s words or code chapters appear in this bill.</p>'}</section>`);
   add('text','collisions','Bill collisions',X.collisions);
-  add('text','docs','Documents',`<section class="docs"><h2>Documents</h2>${b.docs.map(g=>`<b>${esc(g[0])}</b><ul>${g[1].map(i=>{const d=pd(i[1]);return `<li><a href="${esc(i[2])}" target="_blank" rel="noopener">${esc(i[0])}</a>${d?', '+MONTHS[d.getMonth()]+' '+d.getDate():''}</li>`}).join('')}</ul>`).join('')||'<p class="small muted">None yet.</p>'}</section>`);
+  add('text','docs','Documents',`<section class="docs"><h2>Documents</h2>${b.docs.map(g=>`<b>${esc(g[0])}</b><ul>${g[1].map(i=>{i=docPdf(i);const d=pd(i[1]);return `<li><a href="${esc(i[2])}" target="_blank" rel="noopener">${esc(i[0])}</a>${d?', '+MONTHS[d.getMonth()]+' '+d.getDate():''}</li>`}).join('')}</ul>`).join('')||'<p class="small muted">None yet.</p>'}</section>`);
   add('history','status','Status and actions',`<section><h2>Status and actions</h2><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Date</th><th>Action</th><th>Location</th><th>Vote</th></tr></thead><tbody>${b.hist.map(h=>{const d=pd(h[0]);return `<tr><td>${d?fmtMDY(d):''}</td><td>${esc(h[1])}</td><td>${esc(h[2])}</td><td>${esc(h[3])}</td></tr>`}).join('')}</tbody></table></div></section>`);
   if(typeof billTabBody==='function'){
     const keep=BILLTAB;BILLTAB='history';const hh=billTabBody(b);BILLTAB='media';const mm=billTabBody(b);BILLTAB=keep;
@@ -1234,9 +1246,15 @@ function billSecs(b,m,hs){
 
 /* ===================== ROUTER ===================== */
 let booted=false;
+const KEEPOPEN=new Set();
+const typingIn=el=>!!el&&(el.tagName==='TEXTAREA'||el.isContentEditable||(el.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|reset|file|range|color|image)$/i.test(el.type||'')));
+// A changed menu, checkbox or radio gives up focus, so the page can redraw with the change at once.
+document.addEventListener('change',e=>{const t=e.target;if(t&&(t.tagName==='SELECT'||(t.tagName==='INPUT'&&/^(checkbox|radio)$/i.test(t.type||''))))t.blur()},true);
 function route(soft){
   if(!INDEX) return;
-  if(soft&&(openMS||(document.activeElement&&['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&app.contains(document.activeElement))||document.querySelector('dialog[open]'))) return;
+  // A quiet refresh waits while someone is typing (so their text isn't lost) or has a dialog open. Menus, checkboxes
+  // and buttons don't hold it up: picking a sort or ticking a box shows its result right away.
+  if(soft&&(openMS||(typingIn(document.activeElement)&&app.contains(document.activeElement))||document.querySelector('dialog[open]'))) return;
   closeMS();
   const h=decodeURIComponent(location.hash.slice(1))||'updates'; const parts=h.split('-'); const view=parts[0];
   const y=scrollY; let html;
@@ -1261,6 +1279,8 @@ function route(soft){
   else if(view==='bill') html=pageBill(parts[1],parts.slice(2).join('-'));
   else html=shell('',`<div class="card"><h2>Not found</h2></div>`);
   app.innerHTML=html; bind();
+  // Fold-outs marked data-keep stay open (or closed) when the page redraws.
+  app.querySelectorAll('details[data-keep]').forEach(d=>{if(KEEPOPEN.has(d.dataset.keep))d.open=true;d.addEventListener('toggle',()=>{d.open?KEEPOPEN.add(d.dataset.keep):KEEPOPEN.delete(d.dataset.keep)})});
   if(soft) scrollTo(0,y);
   const titles={features:'What Deseret Docket does',about:'About',hive:'Hive',waggle:'Waggle',outreach:'Outreach',interim:'Interim',learn:'Learn the Legislature',postsession:'Session wrap-up',packet:'Prep packet',updates:'Updates',bills:'Bills',hearings:'Hearings',legislators:'Legislators',budget:'Budget',watchlist:'Watch list',account:'Account',admin:'Admin',email:'Email settings',bill:view==='bill'?(parts[2]==='F'?'Bill file':shortNum(parts.slice(2).join('-'))):''};
   document.title=(titles[view]?titles[view]+' · ':'')+'Deseret Docket';
@@ -1280,8 +1300,8 @@ function bind(){
   const ff=$('fFind'); if(ff){ff.onchange=()=>{FLT.find=ff.value;PAGE=1;saveFLT();route()};ff.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ff.blur()}}}
   on('clearSp','onclick',()=>{FLT.sponsor='';saveFLT();route()});
   on('clearSug','onclick',()=>{FLT.sug='';saveFLT();route()});
-  on('csvBtn','onclick',()=>{if(canCsv())downloadCSV(filteredBills(),trackerFile()+'.csv')});
-  on('csvAll','onclick',()=>{if(canCsv())downloadCSV(ME?allRows(UI.session).filter(onOffice).sort(SORTS.num):allRows(UI.session).sort(SORTS.num),trackerFile()+'.csv')});
+  on('csvBtn','onclick',()=>{if(canCsv())downloadCSV(filteredBills(),trackerFile()+'.xlsx')});
+  on('csvAll','onclick',()=>{if(canCsv())downloadCSV(ME?allRows(UI.session).filter(onOffice).sort(SORTS.num):allRows(UI.session).sort(SORTS.num),trackerFile()+'.xlsx')});
   app.querySelectorAll('[data-sort]').forEach(btn=>btn.onclick=()=>{const c=btn.dataset.sort;FLT.sort=FLT.sort.col===c?{col:c,dir:-FLT.sort.dir}:{col:c,dir:1};saveFLT();route(true)});
   app.querySelectorAll('[data-page]').forEach(btn=>btn.onclick=()=>{PAGE+=+btn.dataset.page;route();scrollTo(0,0)});
   // drag a column heading to move it
@@ -1325,6 +1345,12 @@ function bind(){
   app.querySelectorAll('[data-upd]').forEach(b=>b.onclick=()=>{updScope=b.dataset.upd;route(true)});
   app.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{SIDETAB=b.dataset.side;route(true)});
   on('watchToggle','onclick',()=>{WATCHOPEN=!WATCHOPEN;route(true)});
+  app.querySelectorAll('[data-org]').forEach(b=>b.onclick=async()=>{const [action,id]=b.dataset.org.split('|');const d=divById(id);
+    if(action==='delete'&&!confirm(`Delete ${d?d.name:'this division'}? This can't be undone.`))return;b.disabled=true;
+    try{const j=await api('orgdivs',{action,id});applyOrgDivs(j.orgDivs);toast(action==='hide'?`${d.name} is off the list`:action==='show'?`${d.name} is back on the list`:'Deleted');route(true)}catch(e){toast(e.message);b.disabled=false}});
+  app.querySelectorAll('form[data-orgdept]').forEach(f=>f.onsubmit=async e=>{e.preventDefault();const i=f.querySelector('input');const name=i.value.trim();if(!name)return;
+    try{const j=await api('orgdivs',{action:'add',dept:f.dataset.orgdept,name});applyOrgDivs(j.orgDivs);toast(`Added ${name}`);i.value='';route(true)}catch(err){toast(err.message)}});
+  on('watchHide','onclick',()=>{WATCHOPEN=false;route(true)});
   app.querySelectorAll('input[name=emScope]').forEach(r=>r.onchange=()=>{$('emListRow').style.display=r.value==='list'&&r.checked?'flex':'none'});
   on('emForm','onsubmit',async e=>{e.preventDefault();EM=readEM();const btn=e.target.querySelector('button.primary');btn.disabled=true;
     try{if(EMTOKEN&&location.hash.startsWith('#email-')){const r=await fetch('/api/sub',{method:'POST',headers:{'Content-Type':'application/json','X-Docket':'1'},body:JSON.stringify({t:EMTOKEN,opts:emToApi(EM)})});const j=await r.json();if(!r.ok)throw new Error(j.error);toast('Email settings saved')}
@@ -1365,7 +1391,6 @@ function bind(){
     try{const j=await api('users',{action:'phone',username:u,phone:v});const st=(ME.staff||[]).find(x=>x.u===u);if(st)st.phone=j.phone;toast('Phone saved');ADMIN=null;route(true)}catch(err){toast(err.message)}});
   app.querySelectorAll('[data-useract]').forEach(b=>b.onclick=async()=>{const [action,username]=b.dataset.useract.split('|');if(action==='delete'&&!confirm(`Delete the account ${username}? They’ll be signed out and can’t sign in again.`))return;
     try{await api('users',{action,username});toast(action==='delete'?'Account deleted':action==='disable'?'Account disabled':'Account enabled');ADMIN=null;route(true)}catch(err){toast(err.message)}});
-  on('savePeople','onclick',async()=>{try{const j=await api('people',{names:$('peopleIn').value.split('\n').map(s=>s.trim()).filter(Boolean)});PEOPLE=j.people.all;ADMIN=null;toast('Names saved');route(true)}catch(err){toast(err.message)}});
   // bill page
   app.querySelectorAll('input[name=pri]').forEach(r=>r.onchange=async()=>{const b=BYKEY[curKey()];if(await saveBill(b,{priority:r.value||null}))toast('Priority saved');route(true)});
   on('saveNote','onclick',async()=>{const b=BYKEY[curKey()];if(await saveBill(b,{note:$('noteIn').value.trim()}))toast('Note saved for the office')});
@@ -1387,7 +1412,11 @@ function bind(){
 }
 const curKey=()=>{const p=decodeURIComponent(location.hash.slice(1)).split('-');return p[1]+'/'+p.slice(2).join('-')};
 let lastPull=0;
-window.addEventListener('hashchange',()=>{route();scrollTo(0,0);if(ME&&Date.now()-lastPull>10000){lastPull=Date.now();pullOffice(true)}});
+// Coming back to the Bills list (from a bill, say) puts you where you were, down the page and across the table.
+let BILLSPOS=null;
+window.addEventListener('hashchange',e=>{let old='';try{old=new URL(e.oldURL).hash}catch(_){}
+  if(/^#bills$/.test(old)){const w=document.querySelector('#app .tablewrap');BILLSPOS={y:scrollY,x:w?w.scrollLeft:0}}});
+window.addEventListener('hashchange',()=>{route();if(location.hash==='#bills'&&BILLSPOS){const p=BILLSPOS;scrollTo(0,p.y);requestAnimationFrame(()=>requestAnimationFrame(()=>{scrollTo(0,p.y);const w=document.querySelector('#app .tablewrap');if(w)w.scrollLeft=p.x}))}else scrollTo(0,0);if(ME&&Date.now()-lastPull>10000){lastPull=Date.now();pullOffice(true)}});
 
 /* ===================== START ===================== */
 (async()=>{
@@ -1395,7 +1424,7 @@ window.addEventListener('hashchange',()=>{route();scrollTo(0,0);if(ME&&Date.now(
     const meP=fetch('/api/me',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():{user:null}).catch(()=>({user:null}));
     [INDEX,CONFIG]=await Promise.all([getJSON('data/index.json'),getJSON('config.json')]);
     const me=await meP;
-    if(me&&me.user){ME={user:me.user,display:me.display,email:me.email||'',first:me.first||'',last:me.last||'',title:me.title||'',phone:me.phone||'',role:me.role,perms:me.perms,hivePanels:me.hivePanels||[],source:me.source,people:me.people,section:me.section||'',prefs:me.prefs||{},flags:me.flags||{},tracker:me.tracker||null,staff:me.staff||[]};PEOPLE=me.people||[];NAMES=me.names||{}}
+    if(me&&me.user){ME={user:me.user,display:me.display,email:me.email||'',first:me.first||'',last:me.last||'',title:me.title||'',phone:me.phone||'',role:me.role,perms:me.perms,hivePanels:me.hivePanels||[],source:me.source,people:me.people,section:me.section||'',prefs:me.prefs||{},flags:me.flags||{},tracker:me.tracker||null,staff:me.staff||[]};PEOPLE=me.people||[];NAMES=me.names||{};applyOrgDivs(me.orgDivs)}
     loadCols();
     Promise.all([getJSON('data/legislators.json'),getJSON('geo/where.json').catch(()=>null)]).then(([l,w])=>{WHERE=w;LEGS=l;if(booted&&/^#(legislators|learn|outreach-birthdays)/.test(location.hash))route(true)}).catch(()=>{LEGS=[]});
     const ids=INDEX.sessions.map(s=>s.id);

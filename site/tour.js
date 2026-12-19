@@ -96,11 +96,25 @@ function pageFeatures(){
       ['file','Prep packets','A one-page brief for any bill, ready to print.','#bills',1]]],
   ];
   const ok=x=>x[4]==='hive'?canHive():x[4]?!!ME:true;
-  return shell('',`<a class="card welcome-card" href="/welcome"><div class="wc-mini" aria-hidden="true"><div class="wc-prog"><i class="d"></i><i class="d"></i><i class="h"></i><i></i><i></i></div><div class="wc-chips"><i style="--c:#2f6f3a"></i><i style="--c:#9a6b00"></i><i style="--c:#78081c"></i></div></div><div><h2>${ic('home','h')}The Deseret Docket overview</h2><p class="desc">The page people see before they sign in: what the site does, with pictures of each part. Good for showing a new coworker or your boss.</p><span class="btn primary sm">Open the overview →</span></div></a>
-   <div class="card"><h2>What Deseret Docket does</h2><p class="desc">Everything the site can do, and where to find it. ${ME?'':'Some tools need you to sign in.'} <button type="button" class="linkbtn" id="featTour">Take the tour</button> for a quick walk-through.</p></div>
+  setTimeout(featOverviewMount);
+  return shell('',`<div class="card"><h2>What Deseret Docket does</h2><p class="desc">Everything the site can do, and where to find it. ${ME?'':'Some tools need you to sign in.'} <button type="button" class="linkbtn" id="featTour">Take the tour</button> for a quick walk-through.</p></div>
+   <div class="card feat-ov"><div id="featOverview"><p class="small muted">Loading the overview…</p></div></div>
    ${F.map(([g,gi,list])=>`<div class="card"><h2>${ic(gi,'h')}${esc(g)}</h2><div class="feats">${list.map(x=>`<a class="feat ${ok(x)?'':'locked'}" href="${ok(x)?x[3]:'/login'}"><span class="fi">${ic(x[0])}</span><span><b>${esc(x[1])}</b><span>${esc(x[2])}</span>${ok(x)?'':'<span class="tiny muted">Sign in to use this</span>'}</span></a>`).join('')}</div></div>`).join('')}`);
 }
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='featTour'&&typeof startTour==='function')startTour()});
+// The overview's pictures of each part (the page people see before they sign in), right on this page. It's drawn in
+// its own little shadow document so its styles don't mix with the site's.
+let FEATOV=null;
+function featOverviewMount(){
+  const host=document.getElementById('featOverview');if(!host)return;
+  if(FEATOV===null){FEATOV=undefined;fetch('/welcome',{credentials:'same-origin'}).then(r=>r.text()).then(t=>{const d=new DOMParser().parseFromString(t,'text/html');
+      const sec=d.querySelector('section');if(!sec){FEATOV='';return}sec.querySelectorAll('.cta,script').forEach(x=>x.remove());
+      const css=[...d.querySelectorAll('style')].map(s=>s.textContent.replace(/:root\b/g,':host').replace(/\bbody\b/g,':host')).join('\n');
+      FEATOV=`<style>${css}\n:host{display:block;background:transparent}section{padding:0!important;background:transparent!important}</style>${sec.outerHTML}`;featOverviewMount()}).catch(()=>{FEATOV=''});return}
+  if(FEATOV===undefined)return;
+  if(!FEATOV){host.innerHTML='<p class="small muted">The overview didn’t load. <a href="/welcome">Open it on its own page</a>.</p>';return}
+  host.innerHTML='';const root=host.shadowRoot||host.attachShadow({mode:'open'});root.innerHTML=FEATOV;
+}
 
 // ---------- Help → About: who built it, how the office's information is protected, and how to send feedback.
 // The contact address comes from "contactEmail" in config.json.
