@@ -46,7 +46,6 @@ function beeAuto(b){
   const txt=TEXT[b.session]&&TEXT[b.session][b.num];
   if(txt&&txt.some(p=>{AG_JS.lastIndex=0;return AG_JS.test(p[1])}))why.push('The bill text mentions the Attorney General');
   AG_JS.lastIndex=0;
-  if(ME&&matchesFor(b).length)why.push(`Matches the watch list (${[...new Set(matchesFor(b).map(m=>m.term))].slice(0,3).join(', ')})`);
   if((b.tx||[]).some(t=>(t.ag||[]).length))why.push('The AG’s office came up in an earlier hearing');
   return why;
 }
@@ -632,7 +631,7 @@ function waggleDemo(){
   return [
    ['What Waggle is for','The lead intern and the interns',`<p>Waggle sends interns where the office needs eyes: the committee meetings with bills that matter, floor time in each chamber, and the leaders’ media availabilities. Then it gathers what they saw into one email for <b>Daniel Burton</b> and <b>Katie Hass</b>.</p>
      <div class="od-grid">${[['calendar','Plan a day','The lead intern picks meetings and interns'],['flag','Flags','Agenda items likely to affect the office'],['repeat','Auto-rotate','Fair turns across committees and chambers'],['mail','Assignments','Each intern gets their day by email'],['pencil','Reports','Filled in from the agenda and transcript'],['send','Compile','Everything to Daniel and Katie']].map(([i,t,d])=>`<div class="od-tile"><span>${ic(i)}</span><b>${t}</b><span class="tiny muted">${d}</span></div>`).join('')}</div>`],
-   ['1. Pick tomorrow and read the agendas','Lead intern',`<p>Waggle opens on tomorrow. Every committee meeting is there, morning and afternoon, with its agenda. Items likely to matter to the office already carry a flag and the reason: an office position or division, the AG named in the bill text or fiscal note, a watch-list match, or the AG coming up in an earlier hearing.</p>
+   ['1. Pick tomorrow and read the agendas','Lead intern',`<p>Waggle opens on tomorrow. Every committee meeting is there, morning and afternoon, with its agenda. Items likely to matter to the office already carry a flag and the reason: an office position or division, the AG named in the bill text or fiscal note, or the AG coming up in an earlier hearing.</p>
      <div class="demo-page"><div><b>${esc(tm)} · ${esc(com)}</b> ${beeChPill(ch)} <span class="pill warn">${ic('flag')}${fl.length}</span></div><div class="bee-items">${bl.map((b,i)=>row(b,i,i<fl.length)).join('')}</div></div>
      <p class="small muted">Click any flag to add or remove it. Your changes save as you go.</p>`],
    ['2. Choose the meetings and the interns','Lead intern',`<p>Meetings with a flag start out checked; check or uncheck <b>Send an intern</b> on the rest. Pick each intern from the dropdown of people registered as interns, or press <b>Auto-rotate</b>: it sends each person to committees they haven’t covered, keeps their House and Senate time even, and switches chambers between morning and afternoon.</p>

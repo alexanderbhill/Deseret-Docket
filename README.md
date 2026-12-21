@@ -13,7 +13,7 @@ Live site: https://deseret-docket.pages.dev (Cloudflare Pages, connected to this
   admin approves them and picks their permissions.
 - **Guests** ("Browse as a guest") see public information only: bills, bill files, hearings, legislators,
   the budget, transcripts, Daily Updates and Learn. No office positions, notes, assignments, committee
-  positions, Hive, watch list or email alerts. Nothing a guest changes is saved.
+  positions, Hive, Watching list or email alerts. Nothing a guest changes is saved.
 - **Admins** are the logins in the `DOCKET_USERS` secret. They see and change everything and manage the
   other accounts on the **Admin** tab.
 - **Invitations:** on the Admin tab, **Invite someone** sets a person's permissions first and opens an email draft
@@ -55,12 +55,15 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
   collisions, run-before, media, follow the money), `legis.js` (legislator profiles), `learn.js`
   (Learn the Legislature: games, Capitol quirks, the sponsor ranking under “Members and their bills”, a
   leaderboard stored in the `lgboard` setting, and “Who said it?” quotes people add, stored in `wsquotes`), `wrap.js` (session wrap-up and prep packets), `tour.js` (tour and Help menu), `map.js` (Learn → District map game and the reference map), `guides.js` (Learn → How a bill becomes law, including the budget), `agguide.js` (Learn → the AG's Office, explained, including the org chart's photo-and-bio cards, stored in the `agpeople` setting), `aggame.js` (Learn → AG Office Showdown, a timed quiz on the office), `tracker.js` (the shared Excel bill tracker card and its Admin settings), `hearshare.js` (the Share button on hearing tiles), `outreach.js` (the Outreach tab), `review.js` (Outreach → Draft review), `activity.js` (the activity log, Outreach → Legislators and Quick log), `interim.js` (the Interim tab and rumor bills), `meetgame.js` (Learn → Meet the Legislature and the Birthday hunt), `waggle.js` (Waggle: the lead intern's daily intern assignments and the interns' reports), `tables.js` (frozen columns and the top scroll bar on wide tables), `changes.js` (Help → About: what's new and usage stats), `staff.js` (staff hover cards and contact lists), `internguide.js` (the Legislative Intern Guide), `hover.js` (hover cards for committees, divisions and legislators, and pie-slice labels), `demo.js` (walk-through demos of Hive, the email alerts and Draft review with Outlook connected)
+- `site/overview.js` – the overview with pictures, shared by the sign-in page and Help → Features
+- `site/fnagency.js` – which agencies a fiscal note puts a cost on (the OAG, HHS, DEQ … tiles in the Bills page's Fiscal impact column) and
+  how that column sorts. Add an agency or change an acronym in `FNA_LIST`
 - `site/config.json` – departments, divisions (with the keywords used to suggest a division),
   designations and priorities. Edit and commit to change the lists.
 - `site/data/` – bill, budget and legislator data; rewritten by the weekday update, don't edit by hand
 - `site/geo/` – district shapes (`districts.json`) and the cities or counties each district covers (`where.json`), from Utah's UGRC. Districts are fixed through 2032; rebuild with `python3 tools/build_districts.py` after redistricting
 - `functions/_middleware.js` – sign-in; lets guests through and tells the API who is signed in
-- `functions/api/[[route]].js` – office information, accounts, the watch list and email sign-ups,
+- `functions/api/[[route]].js` – office information, accounts, each person's Watching list and email sign-ups,
   stored in the Cloudflare D1 database bound to the Pages project as `DB`
 - `functions/respond/` – the no-sign-in pages division staff open from Hive emails (the impact form: regulatory impact, state fiscal impact with personnel and other expenses, confirm page)
 - `docs/IT-HANDOFF.md` (and `.docx`) – everything IT needs to set up
@@ -276,7 +279,7 @@ The lead intern's desk, and each intern's assignments and reports. Server code i
   **Runs Waggle** (Admin → Edit), which every admin also has.
 - **Plan a day:** pick the day (tomorrow by default; any past session day works for practice). Every committee meeting shows by morning and
   afternoon with its agenda. ⚑ flags mark items likely to matter to the office: an office position, priority, division, assignee or association
-  position, a fiscal note or bill text naming the Attorney General, a watch list match, or the AG coming up in an earlier hearing. Click a ⚑ to add
+  position, a fiscal note or bill text naming the Attorney General, or the AG coming up in an earlier hearing. Click a ⚑ to add
   or remove one. Meetings with a flag start out covered. Pick interns from the dropdowns or press **Auto-rotate**; set floor time (House or Senate
   for each intern) and who covers the media availability; add a note; **Send assignments** emails each intern their day (time, room, agenda link and
   flagged items). Plans save on their own.
@@ -449,3 +452,12 @@ office edits, Hive, Outreach, Interim and Learn). Counts only, signed-in account
     cd site
     python3 -m http.server 8000
     # open http://localhost:8000
+
+## The Bills page: Watching, Find and notes
+
+- **Watching:** the eye in the Watching column adds a bill to that person's own list (table `watching`). It replaced the
+  office watch list of words and Code chapters. Sort by the column, or pick Show → Watching.
+- **Find** searches bill details, Utah Code sections a bill changes (`13`-style numbers need “Title 13”; `13-11` and `76-5-102` work as is)
+  and the words in the bill text. Commas mean “any of these.”
+- **Notes** and **What the AG office will have to do** on a bill's page are the Notes and AG office action columns, in the table,
+  the Excel download and the shared workbook. They save when the person clicks away.

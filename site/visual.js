@@ -70,10 +70,10 @@ const ic=(n,cls='')=>ICONS_RAW[n]?`<svg class="ic ${cls}" viewBox="0 0 24 24" ar
 
 // Headings that get an icon wherever they appear.
 const H2ICON={'Today’s updates':'bell','Hearings':'calendar','New bill files':'file','Spreadsheet':'table','Media availabilities':'mic','Get updates by email':'mail',
-  'Floor calendar watch':'list','Most talked-about bills':'news','Substitutes that touch your code sections':'diff','Bills':'list','Watch list':'eye','Budget':'chart',
+  'Floor calendar watch':'list','Most talked-about bills':'news','Bills':'list','Budget':'chart',
   'Hive':'hive','Learn the Legislature':'book','Who is sponsoring the most legislation':'users','Summary':'file','In plain English':'spark',
   'What the AG office will have to do':'scale','Fiscal note':'dollar','What has changed':'clock','Committee hearings':'calendar','Floor calendar':'list',
-  'What was discussed':'mic','Where the watch list appears':'eye','Bill collisions':'merge','Documents':'file','Status and actions':'clock',
+  'What was discussed':'mic','Where your search appears':'search','Bill collisions':'merge','Documents':'file','Status and actions':'clock',
   'Has this bill run before?':'repeat','Votes':'ballot','News & sentiment':'news','Accounts':'users','Association positions':'users','Session wrap-up':'wrap',
   'How the budget is shaping up':'chart','General budget':'chart','Committee budget':'layers','Legislator requests':'user','What’s being said in appropriations meetings':'mic','Where the money talk is':'dollar',
   'Office budget request':'dollar','What we asked for vs. what we’re getting':'chart','Session wrap-up page':'wrap','Your account':'user','Change your password':'gear',

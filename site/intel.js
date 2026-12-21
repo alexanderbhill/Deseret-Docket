@@ -13,12 +13,7 @@ const FLOOR_JS=/reading calendar|\bcircled\b|\buncircled\b|\brules\b|concurrence
 function floorMoves(b,days){const since=ymd(new Date(Date.now()-days*864e5));return (b.hist||[]).filter(h=>h[0]&&h[0].slice(0,10)>=since&&FLOOR_JS.test(h[1]||''))}
 function floorWords(a){if(/\buncircled\b/i.test(a))return 'Uncircled';if(/\bcircled\b/i.test(a))return 'Circled';if(/to rules|returned? to rules/i.test(a))return 'Sent to Rules';if(/rules to/i.test(a))return 'Out of Rules';if(/3rd reading calendar/i.test(a))return 'On the 3rd reading calendar';if(/2nd reading calendar/i.test(a))return 'On the 2nd reading calendar';if(/concurrence/i.test(a))return 'On the concurrence calendar';return a}
 
-// ---------- substitutes that touch watched code
-function subWatchHits(b){
-  const vd=b.vd;if(!vd||!vd.items)return [];const codes=W.codes.filter(x=>x.on).map(x=>x.t);if(!codes.length)return [];
-  const out=new Set();for(const it of vd.items){const m=String(it[0]).match(/^Section ([0-9A-Za-z.\-]+)/);if(!m)continue;const sec=m[1];for(const c of codes)if(sec===c||sec.startsWith(c+'-'))out.add(sec)}
-  return [...out];
-}
+// ---------- what a substitute changed
 function subSummary(b){
   const ai=aiOf(b);if(ai&&ai.subsum&&(!ai.ver||ai.ver===b.version))return {txt:ai.subsum,src:'ai'};
   const vd=b.vd;if(!vd||!vd.items||!vd.items.length)return null;
@@ -58,7 +53,6 @@ function runBefore(b){
 // ---------- tags on the Bills table
 function billExtraTags(b){const t=[];
   if(floorMoves(b,3).length)t.push(`<a class="pill warn tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|hearings|floor" data-full="${esc('Floor calendar, last 3 days:\n'+floorMoves(b,3).map(h=>`• ${h[1]} (${fmtMD(pd(h[0]))})`).join('\n')+'\n\nClick to open the floor calendar for this bill.')}">${esc(floorWords(floorMoves(b,3)[0][1]))}</a>`);
-  if(ME&&subWatchHits(b).length)t.push('<span class="pill warn">Sub touches watched code</span>');
   if(typeof mavTag==='function'){const m=mavTag(b);if(m)t.push(m)}
   if(!b.file&&(collisions()[b.key]||[]).some(x=>x.nd))t.push(`<a class="pill ink tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|text|collisions" data-full="${esc(collTip(b))}">${ic('merge')}Collision</a>`);
   return t.join('');
@@ -67,14 +61,14 @@ function billExtraTags(b){const t=[];
 // ---------- the bill page: overview extras and tabs
 function billExtraParts(b){
   if(b.file)return {};
-  const ai=aiOf(b), ss=subSummary(b), hits=ME?subWatchHits(b):[], col=(collisions()[b.key]||[]).sort((x,y)=>y.nd-x.nd), fm=floorMoves(b,14), o={};
+  const ai=aiOf(b), ss=subSummary(b), col=(collisions()[b.key]||[]).sort((x,y)=>y.nd-x.nd), fm=floorMoves(b,14), o={};
   if(ai&&ai.sum)o.plain=`<section class="plain" id="bs-plain"><h2>In plain English</h2><p class="serif" style="font-size:17px">${esc(ai.sum)}</p><p class="tiny muted">AI summary of ${esc(ai.ver||'the bill')}. Check the bill text before relying on it.</p></section>`;
-  if(ss)o.version=`<section id="bs-version"><h2>What this ${/sub/i.test(b.version)?'substitute':'version'} does</h2><p>${ss.html?ss.txt:esc(ss.txt)}</p>${hits.length?`<div class="alertbox"><b>Touches code on the watch list:</b> Section ${esc(hits.join(', '))}</div>`:''}<p class="tiny muted">${ss.src==='ai'?'AI summary of the changes.':'Automatic summary from the text comparison.'}</p></section>`;
+  if(ss)o.version=`<section id="bs-version"><h2>What this ${/sub/i.test(b.version)?'substitute':'version'} does</h2><p>${ss.html?ss.txt:esc(ss.txt)}</p><p class="tiny muted">${ss.src==='ai'?'AI summary of the changes.':'Automatic summary from the text comparison.'}</p></section>`;
   if(fm.length)o.floor=`<section id="bs-floor"><h2>Floor calendar</h2>${fm.map(x=>`<div class="small"><b>${esc(floorWords(x[1]))}</b> · ${esc(x[1])} · ${fmtMDY(pd(x[0]))}</div>`).join('')}<p class="tiny muted">Circling, Rules, and calendar moves are where bills often stall or speed up.</p></section>`;
   if(col.length)o.collisions=`<section id="bs-collisions"><h2>Bill collisions</h2><p class="small muted">Other bills this session that amend the same Utah Code sections. Different wording in the same subsection usually needs a coordination clause.</p>${col.slice(0,8).map(x=>`<div class="coll ${x.nd?'hot':''}"><a class="billnum" href="${billHref(x.other)}">${esc(shortNum(x.other.num))}</a> <span class="serif">${esc(x.other.title)}</span><div class="small">Both amend Section ${esc(x.sec)}${x.nd?` · <b>different wording in ${esc(x.diff.join(', '))}${x.nd>x.diff.length?` and ${x.nd-x.diff.length} more`:''}</b>`:' · no conflicting wording found'}</div></div>`).join('')}</section>`;
   return o;
 }
-const BILL_TABS=[['overview','Overview'],['hearings','Hearings and debate'],['text','Text and watch list'],['history','History and votes'],['media','News']];const BTICON={overview:'home',hearings:'mic',text:'diff',history:'clock',media:'news'};
+const BILL_TABS=[['overview','Overview'],['hearings','Hearings and debate'],['text','Bill text'],['history','History and votes'],['media','News']];const BTICON={overview:'home',hearings:'mic',text:'diff',history:'clock',media:'news'};
 function billTabsNav(b,secs){
   if(b.file)return '';
   if(BILLTAB_KEY!==b.key){BILLTAB_KEY=b.key;BILLTAB='overview'}
@@ -126,8 +120,6 @@ function updatesExtras(){
   const pool=allRows(S).filter(b=>!b.file&&(updScope==='office'&&ME?onOffice(b):updScope==='mine'?mineAssigned(b):true));
   const moves=pool.flatMap(b=>floorMoves(b,3).map(x=>({b,x}))).sort((a,c)=>c.x[0].localeCompare(a.x[0]));
   if(moves.length)h+=`<div class="card"><h2>Floor calendar watch</h2><p class="desc">Bills moved onto a reading calendar, circled or uncircled, or sent to or from Rules in the last three days. These moves happen fast and are where bills quietly stall or jump ahead.</p><div class="rows">${moves.slice(0,40).map(({b,x})=>`<div class="row"><a class="k" href="${billHref(b)}">${esc(shortNum(b.num))}</a><div class="what">${esc(floorWords(x[1]))}<span class="sub">${esc(b.title)} · ${esc(x[1])}</span></div><div class="r"><span class="small muted">${fmtMD(pd(x[0]))} ${fmtTime(pd(x[0]))}</span></div></div>`).join('')}</div></div>`;
-  if(ME){const subs=pool.filter(b=>b.vd&&b.vd.at&&b.vd.at.slice(0,10)>=ymd(new Date(Date.now()-7*864e5))&&subWatchHits(b).length);
-    if(subs.length)h+=`<div class="card"><h2>Substitutes that touch your code sections</h2><p class="desc">New versions from the last week that change Utah Code on the watch list.</p><div class="rows">${subs.map(b=>{const ss=subSummary(b);return `<div class="row"><a class="k" href="${billHref(b)}">${esc(shortNum(b.num))}</a><div class="what">${esc(b.vd.to)}: Section ${esc(subWatchHits(b).join(', '))}<span class="sub">${ss?(ss.html?ss.txt:esc(ss.txt)):esc(b.title)}</span></div><div class="r"><span class="pill warn">Watch list</span></div></div>`}).join('')}</div></div>`}
   const M=loadMedia();
   if(M&&M.trending&&(M.trending.week||[]).length&&M.session===S){const row=(l,lbl)=>`<div><h3 style="font-family:var(--sans);font-size:16px">${lbl}</h3>${l.length?`<ol class="trend">${l.slice(0,8).map(([n,c])=>{const b=BYKEY[`${S}/${n}`];return `<li><a class="billnum" href="${b?billHref(b):'#'}">${esc(shortNum(n))}</a> <span class="serif">${esc(b?b.title:'')}</span><span class="v">${plural(c,'mention')}</span></li>`}).join('')}</ol>`:'<p class="small muted">Nothing yet.</p>'}</div>`;
     h+=`<div class="card"><h2>Most talked-about bills</h2><p class="desc">Bills mentioned most in Utah news coverage.</p><div class="grid2">${row(M.trending.day||[],'Last 24 hours')}${row(M.trending.week||[],'Last 7 days')}</div></div>`}

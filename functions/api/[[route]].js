@@ -4,7 +4,7 @@
 //   GET  /api/me                 who is signed in, their permissions, the people list
 //   GET  /api/state              the office's information for the bills this account may see
 //   POST /api/bill               { key, departments?, divisions?, designations?, priority?, note?, assignees? }
-//   POST /api/watch              { terms, codes, opts }
+//   POST /api/watching           { keys, on }  the bills this person is watching (the eye on the Bills page)
 //   GET  /api/log?key=…          recent office activity for one bill
 //   POST /api/prefs              { cols, … }  this account's display settings (column order)
 //   POST /api/password           { old, new }
@@ -84,6 +84,7 @@ async function ensureSchema(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, by TEXT, key TEXT, what TEXT)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS log_key ON log (key, id)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS prefs (username TEXT PRIMARY KEY, v TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS watching (username TEXT, key TEXT, at TEXT, PRIMARY KEY (username, key))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS email_subs (id TEXT PRIMARY KEY, email TEXT UNIQUE, token TEXT UNIQUE, confirmed INTEGER DEFAULT 0,
       username TEXT, opts TEXT, pending TEXT, created_at TEXT, confirm_sent_at TEXT, last TEXT)`),
   ]);
@@ -180,17 +181,6 @@ async function touchSeen(db, user) {
   } catch { /* never block sign-in */ }
 }
 
-function cleanWatch(w) {
-  const list = (a, max) => (Array.isArray(a) ? a : []).filter((x) => x && typeof x.t === "string" && x.t.trim()).slice(0, max)
-    .map((x) => ({ t: x.t.trim().replace(/\s+/g, " ").slice(0, 120), on: x.on !== false }));
-  const o = w && typeof w.opts === "object" ? w.opts : {};
-  return {
-    terms: list(w && w.terms, 200),
-    codes: list(w && w.codes, 200).filter((x) => /^\d+[A-Za-z]?(-\d+[A-Za-z]?(-\d+(\.\d+)?)?)?$/.test(x.t)),
-    opts: { struck: o.struck !== false, defsOnly: !!o.defsOnly, titlesOnly: !!o.titlesOnly },
-  };
-}
-
 async function readState(db, user) {
   const rows = (await db.prepare("SELECT * FROM bills").all()).results || [];
   const bills = {};
@@ -199,10 +189,9 @@ async function readState(db, user) {
     if (!has || !inScope(user, r, r.key)) continue;
     bills[r.key] = rowOut(user, r);
   }
-  const w = await db.prepare("SELECT v, by, at FROM settings WHERE k = 'watch'").first();
-  const watch = w ? { ...cleanWatch(JSON.parse(w.v)), by: w.by, at: w.at } : null;
+  const watching = ((await db.prepare("SELECT key FROM watching WHERE username = ? ORDER BY key").bind(user.name).all()).results || []).map((r) => r.key);
   const pr = await db.prepare("SELECT v FROM prefs WHERE username = ?").bind(user.name).first();
-  return { bills, watch, prefs: pr ? obj(pr.v) : {} };
+  return { bills, watching, prefs: pr ? obj(pr.v) : {} };
 }
 
 async function setBill(db, user, body, peopleAll) {
@@ -947,15 +936,14 @@ export async function onRequest(context) {
       await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('media_queue', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(q.slice(-40)), user.name, new Date().toISOString()).run();
       return json({ ok: true, queue: q });
     }
-    if (route === "watch" && method === "POST") {
-      if (user.role !== "admin" && !user.perms.watch) return bad("Your account can't change the watch list.", 403);
-      const w = cleanWatch(body);
+    if (route === "watching" && method === "POST") {
+      const keys = [...new Set((Array.isArray(body.keys) ? body.keys : []).map(String))];
+      if (!keys.length || keys.length > 10 || !keys.every((k) => KEY_RE.test(k))) return bad("bad key");
       const now = new Date().toISOString();
-      await db.batch([
-        db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('watch', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(w), user.name, now),
-        db.prepare("INSERT INTO log (at, by, key, what) VALUES (?, ?, '*', 'watchlist:edited')").bind(now, user.name),
-      ]);
-      return json({ ok: true, watch: { ...w, by: user.name, at: now } });
+      await db.batch(keys.map((k) => body.on
+        ? db.prepare("INSERT INTO watching (username, key, at) VALUES (?, ?, ?) ON CONFLICT(username, key) DO NOTHING").bind(user.name, k, now)
+        : db.prepare("DELETE FROM watching WHERE username = ? AND key = ?").bind(user.name, k)));
+      return json({ ok: true });
     }
     if (route === "log" && method === "GET") {
       const key = url.searchParams.get("key") || "";
@@ -1927,7 +1915,7 @@ export async function onRequest(context) {
           return json({ ok: true });
         }
         if (body.action === "delete") {
-          await db.prepare("DELETE FROM users WHERE username = ?").bind(username).run();
+          await db.batch([db.prepare("DELETE FROM users WHERE username = ?").bind(username), db.prepare("DELETE FROM watching WHERE username = ?").bind(username)]);
           return json({ ok: true });
         }
         return bad("Unknown action");

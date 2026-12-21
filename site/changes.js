@@ -3,6 +3,12 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-21','Watching, search inside bills, and agency tiles on fiscal notes',[
+   'The Bills page has a <b>Watching</b> column: click the eye to add a bill to your own list, click again to take it off. Sort by the heading, or pick Show → Watching. It replaces the watch list.',
+   '<b>Find</b> now searches Utah Code sections (Title 13, 13-11, 76-5-102) and every word of the bill text, along with numbers, titles, sponsors and notes. Separate several searches with commas.',
+   'Fiscal impact shows an <b>OAG</b> tile when the fiscal note includes the Attorney General’s Office, and other agencies’ acronyms (HHS, DEQ) when it doesn’t. Sorting the column puts OAG first.',
+   'Notes and <b>What the AG office will have to do</b> on a bill’s page say which spreadsheet column they fill in, and save on their own. A bill with only a note now reaches the shared workbook too.',
+   'The test hearing on Updates is gone, the blue header is shorter, and the overview on Help → Features loads.']],
  ['2026-12-19','Cleaner Bills, a reworked Hive, and Excel files that look like the site',[
    'Bill text opens as the Legislature’s PDF instead of unformatted XML. Coming back from a bill puts you where you were in the list, the watch list has a Hide button, and the table no longer scrolls into empty space.',
    'Menus, checkboxes and sorts show their result right away, without skipping cards or leaving the page.',

@@ -6,14 +6,14 @@ const TOUR=[
   {hash:'updates',sel:'nav.tabs',title:'Welcome to Deseret Docket',text:'This quick tour walks through each page. Use Next and Back, or press Esc to stop. You can take it again any time from Help.'},
   {hash:'updates',sel:'main .card',title:'Today’s updates',text:'Every change to a bill today, newest first: new hearings, substitutes, floor moves, and fiscal notes. Switch between the office list, your bills, and every bill.'},
   {hash:'updates',sel:'#emForm',need:'me',title:'Email alerts',text:'Turn on the emails you want (morning calendar, day-before heads-up, end-of-day recap) and choose when each one arrives.'},
-  {hash:'bills',sel:'#billForm',title:'Find any bill',text:'Filter by what’s on the office list, assigned to you, heard this week, or matching the watch list. Search finds bill numbers, titles, sponsors, and notes.'},
+  {hash:'bills',sel:'#billForm',title:'Find any bill',text:'Filter by what’s on the office list, assigned to you, on your Watching list, or heard this week. Find searches bill numbers, titles, sponsors, and notes, Utah Code sections (13-11 or 76-5-102), and the words in every bill.'},
   {hash:'bills',sel:'table.bills thead',title:'Arrange the table your way',text:'Click a heading to sort. Drag a heading to move the column, or use Columns to hide and reorder. Your layout is saved to your account.'},
   {hash:'bills',sel:'td.c-sponsor .spn',title:'Sponsor cards',text:'Hover a sponsor’s name for their photo and district, plus a button that starts an email to them with the bill number and title already in the subject line.'},
   {hash:'bills',sel:'td.c-position, td.c-departments',need:'me',title:'The office’s columns',text:'Set the office position, department, division, association positions, and assignments right in the table. Everyone signed in sees the same information.'},
   {hash:'updates',sel:'#hearingsCard',title:'Hearings',text:'Upcoming committee agendas with your bills, soonest first. When two important bills are heard at the same time in different rooms, you’ll see a warning.'},
   {hash:'learn-members',sel:'#legRank',title:'Members and their bills',text:'On the Learn tab: every legislator, ranked by how many bills they’re sponsoring. Open a profile for a photo, committees, and how each member’s votes line up with the positions you track.'},
   {hash:'budget',sel:'.budtabs',title:'Budget',text:'Tabs for the big picture, any appropriations committee’s budget and fiscal notes, legislators’ and the office’s requests, and what’s said in appropriations meetings.'},
-  {hash:'bills',sel:'#watchToggle',need:'me',title:'Watch list',text:'Open the watch list from the Bills page: words and Utah Code chapters the office cares about. Every bill’s full text is checked against them, and substitutes that touch them raise an alert.'},
+  {hash:'bills',sel:'td.c-watching .eyebtn',need:'me',title:'Watching',text:'Click the eye to keep an eye on a bill, and again to stop. The list is yours alone. Click the Watching heading to bring those bills to the top.'},
   {hash:'hive',sel:'main .card',need:'hive',title:'Hive',text:'Route new bills and substitutes to the right division in a few clicks. Divisions answer by email, and their estimates come back here.'},
   {hash:'postsession',sel:'main .card',need:'wrap',title:'Session wrap-up',text:'The end-of-session scorecard, governor watch, implementation tracker, and your personal season recap.'},
   {hash:'learn',sel:'main .card',title:'Learn the Legislature',text:'Games and visual guides for new staff and interns: match faces to names, guess who said it, and walk through how a bill becomes law.'},
@@ -71,7 +71,8 @@ function pageFeatures(){
       ['list','Every bill, one table','Numbered bills and bill files, refreshed four times each weekday. Filter, sort, rearrange columns, and download to Excel.','#bills'],
       ['flag','Positions and assignments','Set the office position, priority, departments, divisions, and who owns each bill, right in the table or on the bill page.','#bills',1],
       ['users','Association positions','Upload where outside associations stand, or set them by hand on any bill.','#bills',1],
-      ['eye','Watch list','Words and code sections you care about, highlighted in every bill that uses them.','#bills',1]]],
+      ['eye','Watching','Click the eye next to a bill to add it to your own list, then sort or filter by it.','#bills',1],
+      ['search','Search inside bills','Find any word or phrase in the text of every bill, or every bill that changes a Utah Code section.','#bills']]],
     ['Stay ahead','bell',[
       ['bell','Today’s updates','Every change to a bill today, newest first, plus new bill files.','#updates'],
       ['calendar','Hearings','Upcoming committee agendas with your bills, soonest first.','#updates'],
@@ -79,7 +80,7 @@ function pageFeatures(){
       ['clock','Sine die countdown','Always at the bottom of the page.','#updates']]],
     ['Understand a bill','file',[
       ['spark','Progress and at a glance','Where the bill is, its stance, priority, fiscal impact, and next hearing, at the top of every bill.','#bills'],
-      ['diff','What changed','Struck and added text for every substitute, summarized, with watch-list matches first.','#bills'],
+      ['diff','What changed','Struck and added text for every substitute, summarized, with the words you searched for first.','#bills'],
       ['mic','Hearings and debate','Agendas, recordings, and transcripts, with every mention of the Attorney General flagged.','#bills'],
       ['repeat','Has this bill run before?','Earlier versions, how far they got, and every roll-call vote.','#bills'],
       ['news','News','Newspaper coverage of the bill and which way it leans.','#bills'],
@@ -102,18 +103,17 @@ function pageFeatures(){
    ${F.map(([g,gi,list])=>`<div class="card"><h2>${ic(gi,'h')}${esc(g)}</h2><div class="feats">${list.map(x=>`<a class="feat ${ok(x)?'':'locked'}" href="${ok(x)?x[3]:'/login'}"><span class="fi">${ic(x[0])}</span><span><b>${esc(x[1])}</b><span>${esc(x[2])}</span>${ok(x)?'':'<span class="tiny muted">Sign in to use this</span>'}</span></a>`).join('')}</div></div>`).join('')}`);
 }
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='featTour'&&typeof startTour==='function')startTour()});
-// The overview's pictures of each part (the page people see before they sign in), right on this page. It's drawn in
-// its own little shadow document so its styles don't mix with the site's.
-let FEATOV=null;
+// The overview's pictures of each part (the same ones people see before they sign in, from overview.js). Drawn in its
+// own little shadow document so its styles don't mix with the site's.
 function featOverviewMount(){
   const host=document.getElementById('featOverview');if(!host)return;
-  if(FEATOV===null){FEATOV=undefined;fetch('/welcome',{credentials:'same-origin'}).then(r=>r.text()).then(t=>{const d=new DOMParser().parseFromString(t,'text/html');
-      const sec=d.querySelector('section');if(!sec){FEATOV='';return}sec.querySelectorAll('.cta,script').forEach(x=>x.remove());
-      const css=[...d.querySelectorAll('style')].map(s=>s.textContent.replace(/:root\b/g,':host').replace(/\bbody\b/g,':host')).join('\n');
-      FEATOV=`<style>${css}\n:host{display:block;background:transparent}section{padding:0!important;background:transparent!important}</style>${sec.outerHTML}`;featOverviewMount()}).catch(()=>{FEATOV=''});return}
-  if(FEATOV===undefined)return;
-  if(!FEATOV){host.innerHTML='<p class="small muted">The overview didn’t load. <a href="/welcome">Open it on its own page</a>.</p>';return}
-  host.innerHTML='';const root=host.shadowRoot||host.attachShadow({mode:'open'});root.innerHTML=FEATOV;
+  import('./overview.js').then(m=>{
+    if(!host.isConnected)return;
+    const css=m.OVERVIEW_CSS.replace(/:root\b/g,':host').replace(/\bbody\b/g,':host');
+    host.innerHTML='';const root=host.shadowRoot||host.attachShadow({mode:'open'});
+    root.innerHTML=`<style>${css}\n:host{display:block;background:transparent}section{padding:0!important;background:transparent!important}</style>${m.overviewSection()}`;
+    root.querySelectorAll('.cta').forEach(x=>x.remove());
+  }).catch(()=>{if(host.isConnected)host.innerHTML='<p class="small muted">The overview didn’t load. <a href="/welcome">Open it on its own page</a>.</p>'});
 }
 
 // ---------- Help → About: who built it, how the office's information is protected, and how to send feedback.

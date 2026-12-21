@@ -87,7 +87,7 @@ def build_rows(data_dir, cfg, office, config, site):
 
     def on_office(o):
         return bool(o) and bool(o.get("departments") or o.get("divisions") or o.get("designations") or o.get("cpos")
-                                or o.get("position") or o.get("assignees") or (o.get("priority") and o.get("priority") != "notrelevant"))
+                                or o.get("position") or o.get("assignees") or o.get("note") or o.get("agAction") or (o.get("priority") and o.get("priority") != "notrelevant"))
 
     head = ["Bill #", "Title", "Sponsor", "Position", "Department", "Division", *[d["name"] for d in desig],
             "Status / location", "Last action date", "Fiscal note", "AG office action", "Assigned to", "Notes", "General provisions", "Link"]
