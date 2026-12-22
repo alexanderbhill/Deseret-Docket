@@ -36,7 +36,7 @@
 // The email job (GitHub Actions, header X-Cron-Key):
 //   GET  /api/cron/subs          confirmed subscriptions and the bills each one covers
 //   POST /api/cron/send          { emails: [...] } sends through Resend and records what went out
-import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, siteConfig, permSections, routeUnits, unitConfig, assessCard, hiveOpts, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS } from "../../lib/hive.js";
+import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, siteConfig, permSections, routeUnits, unitConfig, assessCard, hiveOpts, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS, listedUnits, hiddenUnits } from "../../lib/hive.js";
 import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
 import { orgDivs } from "../../lib/orgdivs.js";
@@ -1028,10 +1028,10 @@ export async function onRequest(context) {
       // The assessment, title and PDF for a card, worked out here from the site's own data (the browser sends only the id).
       const cardFacts = async (id) => {
         const [session, num, version] = id.split("/");
-        const [cfg, cr, opts] = await Promise.all([unitConfig(env, db, url.origin), codeRoutes(db), hiveOpts(db)]);
-        const known = new Set((cfg.divisions || []).map((d) => d.id));
-        const units = new Set((cfg.divisions || []).filter((d) => d.dept !== "executive" || d.id === EXEC_UNIT).map((d) => d.id));
-        return { session, num, version, units, ...(await assessCard(env, url.origin, { session, num, version, rows: cr.rows, known, units, summaries: opts.summaries })) };
+        const [cr, opts] = await Promise.all([codeRoutes(db), hiveOpts(db)]);
+        // Suggestions (from the routing table, or failing that the bill's subject) only name the listed sections.
+        const listed = await listedUnits(env, db, url.origin, cr.rows), units = await routeUnits(env, db, url.origin);
+        return { session, num, version, units, ...(await assessCard(env, url.origin, { session, num, version, rows: cr.rows, known: listed, units: listed, summaries: opts.summaries })) };
       };
       if (route === "hive/state" && method === "GET") {
         const session = String(url.searchParams.get("session") || "");
@@ -1046,7 +1046,7 @@ export async function onRequest(context) {
           cards: cards.map((c) => hiveCardOut(c, level, panels)),
           requests: reqs.map((r) => hiveReqOut(r, level)),
           stats: allReqs, contacts: {}, sectionEmails: {},
-          mailReady: mailReady(env), mailVia: mailVia(env), finsConnected: finsReady(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] },
+          mailReady: mailReady(env), mailVia: mailVia(env), finsConnected: finsReady(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), hidden: [...await hiddenUnits(db)], opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] },
           panels, level, maxAuto: MAX_AUTO_REMINDERS,
         };
         // Division contact lists and section emails: full Hive access only.
@@ -1222,6 +1222,37 @@ export async function onRequest(context) {
         await refreshOpenRequests(db, replace ? ((await db.prepare("SELECT DISTINCT division FROM hive_requests WHERE status = 'pending'").all()).results || []).map((r) => r.division) : Object.keys(body.contacts || {}).filter((d) => DIV_RE.test(d)));
         return json({ ok: true });
       }
+      // Sections and their emails → Remove: the section comes off the routing table and the list, and its emails go.
+      // Requests already sent to it keep their answers (and their reminders go to the addresses they were sent to).
+      if (route === "hive/section" && method === "POST" && body.action === "remove") {
+        const id = hiveUnit(String(body.id || ""));
+        if (!DIV_RE.test(id)) return bad("Bad section");
+        const scfg = await siteConfig(env, url.origin);
+        const cus = await customUnits(db, scfg), hid = await hiddenUnits(db), cr = await codeRoutes(db);
+        const stmts = [db.prepare("DELETE FROM hive_contacts WHERE division = ?").bind(id)];
+        if (cus.some((d) => d.id === id)) stmts.push(db.prepare("UPDATE settings SET v = ?, by = ?, at = ? WHERE k = 'hive_customdivs'").bind(JSON.stringify(cus.filter((d) => d.id !== id).map(({ id: i, name }) => ({ id: i, name }))), user.name, t));
+        if (permSections(scfg).some((d) => d.id === id)) { hid.add(id); stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_hidden', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify([...hid]), user.name, t)); }
+        const kept = cr.rows.filter((r) => r.src !== "code" || (r.divs || []).length).map((r) => ({ ...r, divs: (r.divs || []).filter((d) => d !== id) }));
+        const n = cr.rows.filter((r) => (r.divs || []).includes(id)).length;
+        if (n) stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_coderoutes', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify({ rows: kept.filter((r) => r.src !== "code"), file: cr.file, by: user.name, at: t }), user.name, t));
+        stmts.push(logFn(db, "_settings", user.name, `removed the section ${id}${n ? ` (off ${n} routing row${n === 1 ? "" : "s"})` : ""}`));
+        await db.batch(stmts);
+        return json({ ok: true, rows: n });
+      }
+      // Waiting → Remove: take a sent bill back out (its open requests are withdrawn, so their email links stop
+      // working, and any answers already in are cleared) and put it back in the Inbox to route again.
+      if (route === "hive/pullback" && method === "POST") {
+        const id = String(body.id || "");
+        if (!ID_RE.test(id)) return bad("Bad card");
+        const c = await db.prepare("SELECT status FROM hive_cards WHERE id = ?").bind(id).first();
+        if (!c) return json({ ok: true, already: true });
+        if (!["sent", "queued", "attention"].includes(c.status)) return bad("Only bills that are still waiting can be sent back.", 409);
+        const n = ((await db.prepare("SELECT COUNT(*) AS n FROM hive_requests WHERE card_id = ? AND answered_at IS NOT NULL AND status <> 'rerouted'").bind(id).first()) || {}).n || 0;
+        await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id),
+          db.prepare("UPDATE hive_cards SET status = 'new', divisions = '[]', sent_at = NULL, rem_pause = NULL, updated_at = ? WHERE id = ? AND src = 'fins'").bind(t, id),
+          logFn(db, id, user.name, `taken back from Waiting and put back in the Inbox${n ? ` (${n} answer${n === 1 ? "" : "s"} cleared)` : ""}`), touch()]);
+        return json({ ok: true });
+      }
       if (route === "hive/customdiv" && method === "POST") {
         // Custom divisions: a name plus who gets its requests. Stored in settings; contacts in hive_contacts like any division.
         const scfg = await siteConfig(env, url.origin);
@@ -1243,7 +1274,16 @@ export async function onRequest(context) {
         if (!cur) {
           if (list.length >= 40) return bad("That's the most custom divisions the Hive holds (40).");
           if (list.some((d) => d.name.toLowerCase() === name.toLowerCase())) return bad("There's already a custom division with that name.");
-          if ([...(scfg.divisions || []), ...permSections(scfg)].some((d) => String(d.name).toLowerCase() === name.toLowerCase())) return bad("There's already a division with that name.");
+          const back = permSections(scfg).find((d) => String(d.name).toLowerCase() === name.toLowerCase());
+          if (back && !(await hiddenUnits(db)).has(back.id)) return bad("There's already a section with that name.");
+          if (back) { // a permanent section someone removed: bring it back with these emails
+            if (!send.length) return bad("Add at least one email address to send requests to.");
+            const hid = await hiddenUnits(db); hid.delete(back.id);
+            await db.batch([db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_hidden', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify([...hid]), user.name, t),
+              db.prepare("INSERT INTO hive_contacts (division, emails, by, at) VALUES (?, ?, ?, ?) ON CONFLICT(division) DO UPDATE SET emails=excluded.emails, by=excluded.by, at=excluded.at").bind(back.id, JSON.stringify({ send, cc }), user.name, t)]);
+            return json({ ok: true, id: back.id });
+          }
+          if ((scfg.divisions || []).some((d) => String(d.name).toLowerCase() === name.toLowerCase())) return bad("That’s one of the office’s divisions. To bring it back, pick it for a Code reference in the routing table, then add its emails here.");
           if (!send.length) return bad("Add at least one email address to send requests to.");
           const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "unit";
           id = `cu-${slug}-${frand(2)}`;

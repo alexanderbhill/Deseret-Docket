@@ -1807,3 +1807,13 @@ details.nf-drop>summary{list-style:none;cursor:pointer;display:inline-flex}detai
 td.flash{box-shadow:inset 0 0 0 3px var(--gold)}
 @media (max-width:700px){.c-watching{text-align:left}}
 @media (min-width:1000px){#billForm .field:has(#fFind){flex:1 1 440px}}
+/* Hive → Waiting: Remind plus one menu, and a single status line */
+.fh-wait{display:grid;gap:4px;justify-items:end}
+.fh-waitnote{display:flex;gap:4px;align-items:center}.fh-waitnote .ic{width:12px;height:12px}
+.fh-more{position:relative}.fh-more>summary{list-style:none;cursor:pointer}.fh-more>summary::-webkit-details-marker{display:none}
+.fh-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:260px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.14);padding:6px;display:grid}
+.fh-menu button{display:flex;gap:8px;align-items:center;text-align:left;background:none;border:0;border-radius:6px;padding:8px 10px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+.fh-menu button:hover,.fh-menu button:focus-visible{background:var(--row-alt)}
+.fh-menu button .ic{width:15px;height:15px}
+.fh-menu button.danger{color:var(--maroon);border-top:1px solid var(--line);border-radius:0 0 6px 6px;margin-top:4px;padding-top:10px}
+@media (max-width:900px){.fh-wait{justify-items:start}.fh-menu{left:0;right:auto}}

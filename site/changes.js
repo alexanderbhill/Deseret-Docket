@@ -3,6 +3,13 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-22','Hive: one email per bill, roomier answer buttons, a simpler Waiting list',[
+   'Each bill now gets its own email to each section (and its own reminders), with that bill’s PDF attached and its own answer links.',
+   'The No impact, Probable impact and Wrong section buttons in the email have more room between them, so they’re easier to tap in Outlook.',
+   'Waiting shows less on each line: the sections and “waiting,” a <b>Remind</b> button, and one note about reminders. Pausing, History and <b>Remove and put back in the Inbox</b> are under <b>More</b>.',
+   'Any section under Settings → Sections and their emails can be removed; it comes off the routing table too.',
+   'Hover over a section in the routing table to see who gets its requests.',
+   'When a bill’s Code sections aren’t in the routing table, the Inbox only suggests sections on the Sections and their emails list.']],
  ['2026-12-21','Watching, search inside bills, and agency tiles on fiscal notes',[
    'The Bills page has a <b>Watching</b> column: click the eye to add a bill to your own list, click again to take it off. Sort by the heading, or pick Show → Watching. It replaces the watch list.',
    '<b>Find</b> now searches Utah Code sections (Title 13, 13-11, 76-5-102) and every word of the bill text, along with numbers, titles, sponsors and notes. Separate several searches with commas.',

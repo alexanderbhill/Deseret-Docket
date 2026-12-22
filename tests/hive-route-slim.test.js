@@ -76,7 +76,7 @@ test("pressing Queue or Enter again (or several at once) queues the bill once", 
   assert.deepEqual(reqs(env, id).map((r) => r.division), ["cv-tax"]);
 });
 
-test("sending the queue twice at once emails each division once", async () => {
+test("sending the queue twice at once emails each bill and division once", async () => {
   const env = fresh();
   const before = fiscalMails().length;
   await callApi(api, env, users.admin, "hive/contacts", { contacts: { "cv-tax": { send: [{ e: "tax@agutah.gov" }] }, "cr-prosecution": { send: [{ e: "pro@agutah.gov" }] } } });
@@ -85,7 +85,8 @@ test("sending the queue twice at once emails each division once", async () => {
     assert.equal((await route(env, { id: `2026GS/${n}/${v}`, divisions: ["cv-tax", "cr-prosecution"] })).status, 200);
   }
   await Promise.all([callApi(api, env, users.hive, "hive/flush", {}), callApi(api, env, users.hive, "hive/flush", {}), callApi(api, env, users.hive, "hive/flush", {})]);
-  assert.equal(fiscalMails().length - before, 2, "one email per division");
+  const mine = ENV.DB.raw.prepare("SELECT subject FROM outbox WHERE kind = 'fiscal' AND (subject LIKE '%HB 3 %' OR subject LIKE '%HB 5 %')").all();
+  assert.equal(mine.length, 4, "one email per bill and division, each sent once");
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) n FROM hive_requests r JOIN hive_cards c ON c.id = r.card_id WHERE r.status = 'pending' AND c.num IN ('HB0003', 'HB0005')").get().n, 4);
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) n FROM hive_requests WHERE status IN ('queued', 'sending')").get().n, 0);
 });

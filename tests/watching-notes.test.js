@@ -45,3 +45,28 @@ print(json.dumps([[x[0],x[h.index("AG office action")],x[h.index("Notes")]] for 
   const out = execFileSync("python3", ["-c", py], { cwd: new URL("..", import.meta.url).pathname });
   assert.deepEqual(JSON.parse(out), [["HB 1", "", "N1"], ["HB 2", "A2", ""]]);
 });
+
+test("Hive: one email per bill and section, each with its own PDF and links; spaced answer buttons", async () => {
+  const { requestEmail } = await import("../lib/hive.js");
+  const m = requestEmail("https://x", "Tax Commission", [{ card: { id: "a", num: "HB0012", version: "2nd Sub", title: "T", ai: "{}" }, req: { token: "t".repeat(40) } }], "boss", false, { a: { filename: "HB0012.pdf" } });
+  assert.equal(m.subject, "Impact check: HB 12 (2nd Sub) for Tax Commission");
+  assert.match(m.html, /HB 12 needs an impact check/);
+  assert.match(m.html, /<td width="22"[^>]*>&nbsp;<\/td>/, "a spacer cell between buttons");
+  assert.equal((m.html.match(/respond\/t{40}\?a=/g) || []).length, 3);
+});
+test("Hive: removing a section takes it off the routing table and the list, and Waiting → Remove puts a bill back", async () => {
+  const e = makeEnv();
+  await callApi(api, e, users.hive, "hive/coderoutes", { action: "set", row: { c: "59-1", d: "Tax", divs: ["cv-tax"] } });
+  await callApi(api, e, users.hive, "hive/contacts", { contacts: { "cv-tax": { send: [{ e: "tax@agutah.gov" }] } } });
+  assert.equal((await callApi(api, e, users.hive, "hive/section", { action: "remove", id: "cv-tax" })).json.rows, 1);
+  const rows = JSON.parse(e.DB.raw.prepare("SELECT v FROM settings WHERE k = 'hive_coderoutes'").get().v).rows;
+  assert.ok(!rows.some((r) => (r.divs || []).includes("cv-tax")));
+  assert.equal(e.DB.raw.prepare("SELECT COUNT(*) n FROM hive_contacts WHERE division = 'cv-tax'").get().n, 0);
+  const id = "2026GS/HB0003/" + JSON.parse(readFileSync(new URL("../site/data/2026GS/hive/HB0003.json", import.meta.url), "utf8")).ver.replace(/[^A-Za-z0-9 .\-]/g, "");
+  await callApi(api, e, users.hive, "hive/contacts", { contacts: { "cr-prosecution": { send: [{ e: "p@agutah.gov" }] } } });
+  assert.equal((await callApi(api, e, users.hive, "hive/route", { id, divisions: ["cr-prosecution"] })).status, 200);
+  await callApi(api, e, users.hive, "hive/flush", {});
+  assert.equal((await callApi(api, e, users.hive, "hive/pullback", { id })).status, 200);
+  assert.equal(e.DB.raw.prepare("SELECT COUNT(*) n FROM hive_requests WHERE card_id = ?").get(id).n, 0);
+  assert.equal(e.DB.raw.prepare("SELECT COUNT(*) n FROM hive_cards WHERE id = ?").get(id).n, 0);
+});

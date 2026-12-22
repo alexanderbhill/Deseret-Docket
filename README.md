@@ -137,7 +137,7 @@ on the Admin page.
    Every Utah Code title (53, 53E and 53F separately) is in the table (`lib/utah-code.js`, from le.utah.gov's Code index); the ones nobody
    has given a division yet show under **Only rows with no division** and don't route anything until someone does.
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press
-   Enter. Everything queued in one sitting goes out as one email per division when the POC leaves the
+   Enter. Everything queued in one sitting goes out as one email per bill and division (with that bill's PDF attached) when the POC leaves the
    dashboard, signs out, presses **Send now**, or after 10 idle minutes.
 4. Divisions answer from the email: **No impact** (none of: state fiscal impact, regulatory burden on business, new
    duties or caseload), **Probable impact** or **Wrong section** (who should get it). The links work without signing in, so anyone
