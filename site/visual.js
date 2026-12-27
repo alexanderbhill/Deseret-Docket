@@ -63,13 +63,15 @@ const ICONS={
 // Icons that need more than one stroked path: Waggle's dotted figure eight, and the older
 // bee-on-a-dotted-path icon.
 const ICONS_RAW={
+  // the Apis bee, seen from above (Apis tab)
+  apis:'<path d="M12 11C8.8 11.4 3.2 10.300 3 7.600c-.1-2.500 5-2.700 9 2.300z"/><path d="M12 11c3.200.4 8.800-.7 9-3.400.1-2.500-5-2.700-9 2.300z"/><path d="M12 8.200c2 0 3 2.100 3 4.700 0 3.600-1.700 6.200-3 8.600-1.300-2.400-3-5-3-8.600 0-2.600 1-4.700 3-4.700z"/><path d="M9.200 13.800c1.800 1 3.800 1 5.600 0M10 16.900c1.400.7 2.600.7 4 0"/><circle cx="12" cy="6.100" r="1.300"/><path d="M11.400 4.800 9.500 2.800M12.600 4.800l1.900-2"/>',
   waggle:'<path d="M12 12c2.4-4.8 9.4-5 9.4 0s-7 4.8-9.4 0-9.4-5-9.4 0 7 4.8 9.4 0z" stroke-width="2.4" stroke-dasharray="0.1 3"/>',
   beeline:'<path d="M1.2 19.6c.9 2.2 2.6 3 4.2 2.2s2-2.6 3.1-3.6" stroke-dasharray="0.1 2.4" stroke-width="2"/><ellipse cx="10.6" cy="8.6" rx="2.5" ry="4" transform="rotate(-28 10.6 8.6)"/><ellipse cx="15.2" cy="7" rx="2.3" ry="3.6" transform="rotate(14 15.2 7)"/><ellipse cx="13.6" cy="14.6" rx="6" ry="4" transform="rotate(-35 13.6 14.6)" fill="currentColor" stroke="none"/><circle cx="19.7" cy="9.9" r="2.3" fill="currentColor" stroke="none"/><path d="M10.2 12.4l2.6 4.4M13.4 10.6l2.6 4.4" stroke="var(--navy,#002147)" stroke-width="1.4"/>',
 };
 const ic=(n,cls='')=>ICONS_RAW[n]?`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS_RAW[n]}</svg>`:ICONS[n]?`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[n]}"/></svg>`:'';
 
 // Headings that get an icon wherever they appear.
-const H2ICON={'Today’s updates':'bell','Hearings':'calendar','New bill files':'file','Spreadsheet':'table','Media availabilities':'mic','Get updates by email':'mail',
+const H2ICON={'Keyword routing':'search','Code-to-division routing':'list','Today’s updates':'bell','Hearings':'calendar','New bill files':'file','Spreadsheet':'table','Media availabilities':'mic','Get updates by email':'mail',
   'Floor calendar watch':'list','Most talked-about bills':'news','Bills':'list','Budget':'chart',
   'Hive':'hive','Learn the Legislature':'book','Who is sponsoring the most legislation':'users','Summary':'file','In plain English':'spark',
   'What the AG office will have to do':'scale','Fiscal note':'dollar','What has changed':'clock','Committee hearings':'calendar','Floor calendar':'list',

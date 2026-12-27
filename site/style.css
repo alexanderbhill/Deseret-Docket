@@ -414,7 +414,7 @@ kbd{font:12px var(--sans);border:1px solid var(--line-2);border-bottom-width:2px
 .fh-ai .small{margin-top:4px}
 .fh-kinds{margin:6px 0 0;padding-left:0;list-style:none}.fh-kinds li{margin:4px 0}.fh-kinds .pill{min-width:72px;text-align:center}
 .fh-fin{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0;background:var(--card,#fff)}.fh-fin table{width:100%;font-size:13.5px;border-collapse:collapse}.fh-fin td,.fh-fin th{padding:3px 6px;text-align:left;border-bottom:1px solid var(--line)}
-.cr-row{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(200px,1.2fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}@media(max-width:700px){.cr-row{grid-template-columns:1fr}}
+.kw-act{display:flex;gap:6px}.cr-row b{overflow-wrap:anywhere}.cr-row{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(200px,1.2fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}.cr-row.kw-row{grid-template-columns:minmax(140px,1fr) 130px minmax(200px,1.4fr) auto}@media(max-width:700px){.cr-row,.cr-row.kw-row{grid-template-columns:1fr}}
 .bee-man{display:grid;grid-template-columns:minmax(160px,2fr) 150px 120px minmax(120px,1fr) minmax(140px,1.3fr) auto;gap:10px;align-items:end;margin:6px 0}
 .bee-man .field{min-width:0}.bee-man input,.bee-man select{width:100%;min-width:0;box-sizing:border-box}@media(max-width:760px){.bee-man{grid-template-columns:1fr 1fr}}
 .fh-prev{background:var(--gold-bg);border-radius:8px;padding:8px 12px;margin:8px 0}
@@ -1094,7 +1094,7 @@ dialog.demo-dlg::backdrop{background:rgba(0,33,71,.45)}
 .fh-cuform{margin-top:14px;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end}
 .fh-cuform p{grid-column:1/-1;margin:0}
 .fh-cuform input{width:100%}
-.fh-caform{margin-top:10px}.fh-caform .filters{margin:0 0 10px}.fh-caform .field{min-width:0}.fh-caform .field.grow{flex:1 1 240px}.fh-caform select{max-width:100%}.fh-caform input{width:100%}.fh-caform p{margin:4px 0 0}
+.fh-caform{margin-top:10px}.fh-caform .filters{margin:0 0 10px}.fh-caform .field{min-width:0}.fh-caform .field.grow{flex:1 1 240px}.fh-caform select{max-width:100%}.fh-caform input:not([type=checkbox]){width:100%}.fh-caform p{margin:4px 0 0}
 
 /* ---------- Bill tracker workbook card (Updates) */
 .trk-prev{margin-top:10px;max-height:260px;overflow:auto}
