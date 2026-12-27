@@ -25,7 +25,7 @@ export async function onRequest({ request, env, data, params }) {
   }
   let res;
   try {
-    res = await fetch(`${String(env.APIS_ORIGIN || ORIGIN).replace(/\/+$/, "")}/${path}${url.search}`, { method: request.method, headers, body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body, redirect: "manual" });
+    res = await fetch(`${String(env.APIS_ORIGIN || ORIGIN).replace(/\/+$/, "")}/${path}${url.search}`, { method: request.method, headers, body: ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer(), redirect: "manual" });
   } catch { res = null; }
   if (!res || res.status >= 520) return new Response(page("Apis isn’t answering", "Try again in a few minutes."), { status: 502, headers: { "Content-Type": "text/html; charset=utf-8" } });
   // Cloudflare Pages drops ".html" with a redirect; keep it under /apis/.
