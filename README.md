@@ -119,10 +119,12 @@ on the Admin page.
 
 ## The Apis tab
 
-Three roles on **Admin → Accounts**: **Member**, **Admin** and **Admin with Apis**. The last adds a tab to the left of Updates that
-opens `/apis/`: the whole [Apis](https://github.com/alexanderbhill/apis) site, passed through `functions/apis/[[path]].js`, which checks the
-role on every request. Nobody has it until an admin picks it. (For admins set in `DOCKET_USERS`, the menu is in their row of the
-accounts table; it's saved in the settings key `apis_admins`.) Optional settings: `APIS_ORIGIN` (where Apis is hosted) and `APIS_KEY`
+It belongs to one person: whoever's section is **Executive → Aide-de-camp** (Admin → Accounts → Edit → Section; admins set in
+`DOCKET_USERS` pick it under Your account → Your profile). It's automatic, nobody else gets it (admins included), only an admin can
+set it, and giving it to someone takes it off whoever had it. The tab, to the left of Updates, opens `/apis/`: the whole
+[Apis](https://github.com/alexanderbhill/apis) site, passed through `functions/apis/[[path]].js`, which checks the position on every
+request. `/apis/aide` gives Apis's public forms that person's name and work email, and `/apis/apply`, `/apis/permission` and
+`/apis/request` send anyone to the public forms. Optional settings: `APIS_ORIGIN` (where Apis is hosted) and `APIS_KEY`
 (the same random string as `DOCKET_KEY` in the Apis project, so Apis knows who is asking and stops opening on its own address).
 
 ## Hive in short

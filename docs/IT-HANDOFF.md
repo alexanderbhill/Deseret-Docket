@@ -252,9 +252,11 @@ use environment variables or the office's secrets store. Never put them in the c
 | `DOCKET_USERS` | — | Emergency admin logins with a username and password (from `python3 make_password.py`). Keep one in case Microsoft sign-in is down. |
 | `APIS_KEY` | — | Only if the office uses Apis: the same random string as `DOCKET_KEY` in the Apis project. See the Apis setup guide. |
 | `APIS_ORIGIN` | — | The address Apis is hosted at, once it isn't `apis-ag.pages.dev` |
+| `APIS_PUBLIC` | — | The public address of the Apis forms, if it isn't the same as `APIS_ORIGIN` |
 | `RESEND_API_KEY`, `MAIL_FROM` | — | An outside email service, used only if Outlook isn't connected |
 
-**Apis.** Admins whose role is **Admin with Apis** get a tab that opens Apis, the aide-de-camp's workspace, at `/apis/`. The server
+**Apis.** The aide-de-camp, and only the aide-de-camp, gets a tab that opens Apis, their workspace, at `/apis/`. It follows the
+person's section: **Admin → Accounts → Edit → Section → Aide-de-camp**. Giving it to a new aide takes it off the last one. The server
 code passes those requests to the Apis site, so an in-house install needs to send `/apis/*` to the server code too. Apis has its own
 setup guide (`docs/IT-HANDOFF.md` in the Apis repository).
 

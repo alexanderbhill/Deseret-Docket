@@ -14,7 +14,7 @@ import { COOKIE, USER_COOKIE, findUser, checkPassword, makeSession, sessionUser,
 import { landingPage } from "../lib/landing.js";
 import { msSignIn, msLogin, msCallback } from "../lib/msauth.js";
 import { flushQueue, siteConfig } from "../lib/hive.js";
-import { ensureUsersTable, hashPassword, parseEnvAdmins, cleanPhone, setPhoneOp } from "../lib/auth.js";
+import { ensureUsersTable, hashPassword, parseEnvAdmins, cleanPhone, setPhoneOp, AIDE_SECTION, onlyAideOps } from "../lib/auth.js";
 
 
 async function sectionList(env, origin) {
@@ -22,7 +22,7 @@ async function sectionList(env, origin) {
   try {
     const c = await siteConfig(env, origin);
     const dept = Object.fromEntries((c.departments || []).map((d) => [d.id, d.name]));
-    return (c.divisions || []).filter((d) => !d.hidden).map((d) => ({ id: d.id, name: d.name, group: dept[d.dept] || "Other" }));
+    return (c.divisions || []).filter((d) => !d.hidden && d.id !== AIDE_SECTION).map((d) => ({ id: d.id, name: d.name, group: dept[d.dept] || "Other" }));
   } catch { return []; }
 }
 async function loginPage(env, url, message, status = 200, next = "/", disabled = false, extra = {}) {
@@ -114,6 +114,7 @@ export async function onRequest(context) {
     const inv = invite ? await findInvite(env, invite) : null;
     if (invite && !inv) return back("That invitation link has expired or was already used. Ask your admin for a new one.");
     if (inv) { signup.email = inv.email; signup.section = inv.section || signup.section || "other"; }
+    if (!inv && signup.section === AIDE_SECTION) signup.section = "other"; // only an admin gives that one out
     if (!signup.section) return back("Choose the section you work in.");
     if (!/^[a-z0-9._-]{2,40}$/.test(signup.username)) return back("Usernames are 2-40 letters, numbers, dots, dashes, or underscores.");
     if (pw.length < 10) return back("Use a password with at least 10 characters.");
@@ -130,6 +131,7 @@ export async function onRequest(context) {
           .bind(signup.username, await hashPassword(pw), inv.role === "admin" ? "admin" : "member", inv.perms, `${signup.first} ${signup.last}`.trim(), signup.email, now, inv.created_by, signup.first, signup.last, signup.section),
         env.DB.prepare("UPDATE invites SET used_at = ?, used_by = ? WHERE token = ?").bind(now, signup.username, inv.token),
         ...(signup.phone ? [setPhoneOp(env.DB, signup.username, signup.phone)] : []),
+        ...(signup.section === AIDE_SECTION ? onlyAideOps(env.DB, signup.username) : []),
       ]);
       const u = await findUser(env, signup.username);
       const s = await makeSession(env, u, +(env.SESSION_DAYS || 14));

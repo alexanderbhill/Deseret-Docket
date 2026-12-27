@@ -3,10 +3,10 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
- ['2026-12-27','Hive: send bills by keyword, and an Apis tab for some admins',[
+ ['2026-12-27','Hive: send bills by keyword, and an Apis tab for the aide-de-camp',[
    'Hive → Settings has <b>Keyword routing</b>: words and phrases (drone, student loan, prosecut*), each with the division that should see any bill that uses them. The Inbox suggests those divisions alongside the ones from the Code routing table and says which word matched.',
    'As you type a keyword, it shows how many bills this session use it. A keyword can look at the title and summary only, or at the full bill text, and a spreadsheet of keywords can be imported.',
-   'A new role, <b>Admin with Apis</b>, adds a tab that opens Apis, the aide-de-camp’s workspace. It’s off for everyone until an admin picks that role for someone under Admin → Accounts.']],
+   'A new position, <b>Executive → Aide-de-camp</b>. Whoever has it gets the Apis tab automatically, and nobody else does. An admin sets it under Admin → Accounts → Edit → Section; giving it to someone new moves it.']],
  ['2026-12-22','Hive: one email per bill, roomier answer buttons, a simpler Waiting list',[
    'Each bill now gets its own email to each section (and its own reminders), with that bill’s PDF attached and its own answer links.',
    'The No impact, Probable impact and Wrong section buttons in the email have more room between them, so they’re easier to tap in Outlook.',

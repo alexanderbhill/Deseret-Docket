@@ -92,6 +92,14 @@
    "codes": []
   },
   {
+   "id": "ex-aide",
+   "dept": "executive",
+   "name": "Aide-de-camp",
+   "_about": "One person at a time. Gets the Apis tab automatically, and nobody else does. Apis puts this person's name and email on its forms and emails. Only an admin can set it. Executive Team: gets the Fiscal Hive automatically.",
+   "keywords": [],
+   "codes": []
+  },
+  {
    "id": "ex-administrator",
    "dept": "executive",
    "name": "Administrator",

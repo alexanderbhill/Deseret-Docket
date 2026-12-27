@@ -44,7 +44,7 @@ import { UTAH_CODE } from "../../lib/utah-code.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
 import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick, bdayTick, bdayCfg, saveBdayCfg, derHolders, BDAY_MODES, DER_SECTION } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
-import { roleOf, rolePerms, apisAdmins, ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS, isExecSection, cleanPhone, setPhoneOp } from "../../lib/auth.js";
+import { roleOf, AIDE_SECTION, ADMIN_ONLY_SECTIONS, onlyAideOps, ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS, isExecSection, cleanPhone, setPhoneOp } from "../../lib/auth.js";
 import { ensureActivity, logActivity, listActivity, itemActivity, SOURCES as ACT_SOURCES } from "../../lib/activity.js";
 import { ensureWaggle, isLead, isIntern, internList, beeCfg, saveCfg, getDay, savePlan, history as beeHistory, myDays, sendAssignments, listReports, saveReport, compiledHTML, deliver as beeDeliver, DAY_RE, listRequests, saveRequest, requestsOpen, listSwaps, swapRequest, swapAct, assignmentsOf } from "../../lib/waggle.js";
 
@@ -687,15 +687,16 @@ export async function onRequest(context) {
       if (!first || !last) return bad("Add your first and last name.");
       if (email && !/^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/.test(email)) return bad("That email address doesn't look right.");
       if (section && section !== "other" && !DIV_RE.test(section)) return bad("Pick your section from the list.");
-      // The leadership sections carry access to everything, so only an admin can put someone in one.
-      if (LEADERSHIP_SECTIONS.includes(section) && section !== (user.section || "") && user.role !== "admin") return bad("Only an admin can set that section. Ask an admin to change it on the Admin tab.");
+      // The leadership sections carry access to everything, and Aide-de-camp opens Apis, so only an admin can put someone in one.
+      if (ADMIN_ONLY_SECTIONS.includes(section) && section !== (user.section || "") && user.role !== "admin") return bad("Only an admin can set that section. Ask an admin to change it on the Admin tab.");
       const t = new Date().toISOString();
       const ops = [db.prepare(`INSERT INTO profiles (username, first, last, email, section, title, phone, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(username) DO UPDATE SET first=excluded.first, last=excluded.last, email=excluded.email, section=excluded.section, title=excluded.title, phone=excluded.phone, at=excluded.at`)
         .bind(user.name, first, last, email, section, title, phone, t)];
       if (user.source === "db") ops.push(db.prepare("UPDATE users SET name = ?, first = ?, last = ?, email = ?, section = ? WHERE username = ?").bind(`${first} ${last}`, first, last, email, section, user.name));
+      if (section === AIDE_SECTION) ops.push(...onlyAideOps(db, user.name));
       await db.batch(ops);
-      return json({ ok: true, display: `${first} ${last}`, email, section, first, last, title, phone });
+      return json({ ok: true, display: `${first} ${last}`, email, section, first, last, title, phone, apis: section === AIDE_SECTION });
     }
     if (route === "profile/phone" && method === "POST") {
       // Just the phone number (Waggle asks interns for it), without touching the rest of the profile.
@@ -1869,7 +1870,7 @@ export async function onRequest(context) {
       const expires = new Date(Date.now() + 14 * 864e5).toISOString();
       await db.prepare("DELETE FROM invites WHERE lower(email) = ? AND used_at IS NULL").bind(email).run();
       await db.prepare("INSERT INTO invites (token, email, first, last, section, role, perms, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(token, email, first, last, String(body.section || "").slice(0, 60), role, JSON.stringify(rolePerms(body.role, cleanPerms(body.perms || presetPerms(String(body.section || ""))))), user.name, now, expires).run();
+        .bind(token, email, first, last, String(body.section || "").slice(0, 60), role, JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || "")))), user.name, now, expires).run();
       return json({ ok: true, token, expires });
     }
     // ---------------- admins: account requests from the landing page
@@ -1888,13 +1889,14 @@ export async function onRequest(context) {
       }
       if (body.action === "approve") {
         if (parseEnvAdmins(env).has(r.username) || await db.prepare("SELECT 1 FROM users WHERE username = ?").bind(r.username).first()) return bad("Someone already has that username.");
-        const role = roleOf(body.role);
-        const perms = JSON.stringify(rolePerms(body.role, cleanPerms(body.perms || presetPerms(String(body.section || "")))));
+        const role = roleOf(body.role), section = String(body.section ?? r.section ?? "").slice(0, 60); // the admin can correct the section they asked for
+        const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(section)));
         await db.batch([
           db.prepare("INSERT INTO users (username, pass, role, perms, name, email, ver, disabled, created_at, created_by, first, last, section) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)")
-            .bind(r.username, r.pass, role, perms, `${r.first} ${r.last}`.trim(), r.email, now, user.name, r.first, r.last, r.section),
+            .bind(r.username, r.pass, role, perms, `${r.first} ${r.last}`.trim(), r.email, now, user.name, r.first, r.last, section),
           db.prepare("UPDATE account_requests SET status = 'approved', decided_by = ?, decided_at = ?, pass = NULL WHERE id = ?").bind(user.name, now, r.id),
           ...(body.phone !== undefined || r.phone ? [setPhoneOp(db, r.username, body.phone !== undefined ? body.phone : r.phone)] : []),
+          ...(section === AIDE_SECTION ? onlyAideOps(db, r.username) : []),
         ]);
         return json({ ok: true });
       }
@@ -1919,7 +1921,7 @@ export async function onRequest(context) {
       } else if (body.action === "hide" || body.action === "show") {
         const id = String(body.id || "");
         if (![...(cfg.divisions || []), ...cur.add].some((d) => d.id === id)) return bad("That division isn't on the list.", 404);
-        if (["ex-cdag", "ex-der", "ex-intern", "ex-lead-intern", "ex-executive"].includes(id)) return bad("That section is built in and can't be taken off.");
+        if (["ex-cdag", "ex-der", "ex-intern", "ex-lead-intern", "ex-executive", AIDE_SECTION].includes(id)) return bad("That section is built in and can't be taken off.");
         cur.hide = body.action === "hide" ? [...new Set([...cur.hide, id])] : cur.hide.filter((x) => x !== id);
       } else if (body.action === "delete") {
         const id = String(body.id || "");
@@ -1944,7 +1946,7 @@ export async function onRequest(context) {
         const pending = (await db.prepare("SELECT COUNT(*) AS n FROM account_requests WHERE status = 'pending'").first() || {}).n || 0;
         return json({
           admins: [...parseEnvAdmins(env).keys()],
-          apisAdmins: await apisAdmins(db),
+          adminSections: Object.fromEntries((((await db.prepare("SELECT username, section FROM profiles WHERE section <> ''").all()).results) || []).map((x) => [x.username, x.section])),
           users: rows.map((r) => ({ ...r, ms: !!r.ms, perms: cleanPerms(obj(r.perms)), disabled: !!r.disabled, phone: phones[r.username] || "" })),
           adminPhones: Object.fromEntries([...parseEnvAdmins(env).keys()].map((a) => [a, phones[a] || ""])),
           people: await allPeople(env, db),
@@ -1962,18 +1964,11 @@ export async function onRequest(context) {
           await setPhoneOp(db, username, phone).run();
           return json({ ok: true, phone });
         }
-        if (body.action === "apis") {
-          // Apis for an admin set in Cloudflare. Everyone else's is part of their role ("save", below).
-          if (!parseEnvAdmins(env).has(username)) return bad("Change that account’s role instead.");
-          const list = new Set(await apisAdmins(db)); if (body.on === true) list.add(username); else list.delete(username);
-          await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('apis_admins', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify([...list]), user.name, new Date().toISOString()).run();
-          return json({ ok: true });
-        }
         if (parseEnvAdmins(env).has(username)) return bad("That account is set in Cloudflare (DOCKET_USERS) and can't be changed here.");
         const cur = await db.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
         if (body.action === "save") {
           const role = roleOf(body.role);
-          const perms = JSON.stringify(rolePerms(body.role, cleanPerms(body.perms || presetPerms(String(body.section || "")))));
+          const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || ""))));
           const name = String(body.name || "").slice(0, 80), email = String(body.email || "").slice(0, 120);
           const section = String(body.section || "").slice(0, 60);
           const pw = body.password ? String(body.password) : "";
@@ -1987,6 +1982,7 @@ export async function onRequest(context) {
           } else {
             await db.prepare("UPDATE users SET role = ?, perms = ?, name = ?, email = ?, section = ? WHERE username = ?").bind(role, perms, name, email, section, username).run();
           }
+          if (section === AIDE_SECTION) await db.batch(onlyAideOps(db, username));
           if (body.phone !== undefined) await setPhoneOp(db, username, body.phone).run();
           return json({ ok: true });
         }

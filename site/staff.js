@@ -4,7 +4,7 @@
    account and Your account → Your profile. */
 'use strict';
 const OFFSTAFF=()=>(ME&&ME.staff)||[];
-const POS_TITLE={'ex-cdag':'Chief Deputy Attorney General','ex-der':'Director of External Relations','ex-lead-intern':'lead intern'};
+const POS_TITLE={'ex-cdag':'Chief Deputy Attorney General','ex-der':'Director of External Relations','ex-lead-intern':'lead intern','ex-aide':'aide-de-camp'};
 // Office contacts who may not have an account. When someone with the same name has one, the account's details win.
 const STAFF_FIXED=[
  {u:'fixed:clesmes',name:'Cecilia Lesmes',title:'Executive Assistant',phone:'(385) 235-2719',email:'clesmes@agutah.gov',note:'Works virtually, so she won’t be in the office.'},
