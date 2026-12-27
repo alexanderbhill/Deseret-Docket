@@ -117,6 +117,14 @@ scheduled jobs, backups) is in **`docs/IT-HANDOFF.md`** (also `docs/IT-HANDOFF.d
 The Session wrap-up tab turns on by itself in the last week of a session; an admin can switch it on early
 on the Admin page.
 
+## The Apis tab
+
+Three roles on **Admin → Accounts**: **Member**, **Admin** and **Admin with Apis**. The last adds a tab to the left of Updates that
+opens `/apis/`: the whole [Apis](https://github.com/alexanderbhill/apis) site, passed through `functions/apis/[[path]].js`, which checks the
+role on every request. Nobody has it until an admin picks it. (For admins set in `DOCKET_USERS`, the menu is in their row of the
+accounts table; it's saved in the settings key `apis_admins`.) Optional settings: `APIS_ORIGIN` (where Apis is hosted) and `APIS_KEY`
+(the same random string as `DOCKET_KEY` in the Apis project, so Apis knows who is asking and stops opening on its own address).
+
 ## Hive in short
 
 1. An admin turns on **Can open the Hive** for the point of contact (Admin → Edit).
@@ -133,7 +141,13 @@ on the Admin page.
    sheets are only references: an email directory (Name and Email columns) puts names on the addresses, and a Fiscal
    Note Rules sheet adds whole Code titles and chapters the first sheet doesn't list (rules marked "ok" only). A bill
    matches the most specific row a Code section it changes falls under (`63G-2-201` under `63G-2`, then title `63G`).
-   Bills with no matching row fall back to the AI or keyword suggestion. `POST /api/hive/coderoutes`.
+   Bills with no matching row go by the keywords below, then fall back to the AI or subject suggestion. `POST /api/hive/coderoutes`.
+   **Keyword routing** (settings key `hive_wordroutes`, `POST /api/hive/wordroutes`) sends bills by what they say instead of
+   which section they change. Each row is one or more words separated by commas (any one is enough) and its divisions.
+   Whole words in any case, plurals included; a star matches any ending (`prosecut*`). A row looks at the title, summary
+   and highlighted provisions, or at the full bill text when **Also look in the full bill text** is checked. Keyword
+   divisions are added to the Code table's, never instead of them. The matching is in `site/assess.js` (`wordHits`), shared by
+   the browser and the server; the server doesn't load whole bill texts, so the browser names the full-text rows it matched.
    Every Utah Code title (53, 53E and 53F separately) is in the table (`lib/utah-code.js`, from le.utah.gov's Code index); the ones nobody
    has given a division yet show under **Only rows with no division** and don't route anything until someone does.
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press

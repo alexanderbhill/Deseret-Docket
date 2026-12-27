@@ -2,11 +2,13 @@
    server (functions/api routes a bill and stores the assessment on the card, so nothing long has to be sent from the
    browser). Plain functions only: every input comes in as an argument.
 
-     HiveAssess.assess(b, { hp, ai, rows, divOk, routeOk })
+     HiveAssess.assess(b, { hp, ai, rows, words, text, divOk, routeOk })
        b        the bill: { session, num, title, description, version, docs, secs, sug, fn, agd }
        hp       the bill's "Highlighted provisions" text ('' when not known)
        ai       the data update's AI entry for the bill, if any
        rows     the Code-to-division routing table rows: [{ c, d, divs }]
+       words    the keyword routing rows: [{ k: 'drone, unmanned aircraft*', divs, full }]
+       text     the bill's full text, for rows with full: true ('' when not known)
        divOk    (id) => true for a division the site knows
        routeOk  (id) => true for a division the Hive can send to
 
@@ -46,6 +48,31 @@
     const codes = [...hit.values()].sort((x, y) => y.n - x.n);
     const divs = [...new Set(codes.flatMap((r) => r.divs))].filter((d) => !routeOk || routeOk(d));
     return { divs, codes };
+  }
+  // ---------- keyword routing
+  // A row's words are separated by commas; any one of them is enough. Whole words only, in any case; a plural counts
+  // ("drone" finds "drones"), and a star stands for any ending ("prosecut*").
+  const wordCache = new Map();
+  const wordTerms = (k) => String(k || '').split(/[,;\n]+/).map((x) => x.replace(/["“”]/g, '').replace(/\s+/g, ' ').trim()).filter((x) => x.replace(/[^a-z0-9]/gi, '').length > 1);
+  function wordRe(term) {
+    let re = wordCache.get(term);
+    if (!re) {
+      const star = /\*$/.test(term), t = term.replace(/\*+/g, '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[-\s]+/g, '[-\\s]+').replace(/['’]/g, "['’]");
+      const body = star ? `${t}[A-Za-z0-9'’-]*` : /[^aeiou]y$/i.test(t) ? `${t.slice(0, -1)}(?:y|ies)` : `${t}(?:e?s)?`;
+      re = new RegExp(`(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])`, 'i');
+      wordCache.set(term, re);
+    }
+    return re;
+  }
+  // The rows whose words are in the bill: [{ k, divs, hit: the word that matched, where: 'summary' | 'text' }]
+  function wordHits(b, rows, hp, text) {
+    const sum = textOf(b, hp || ''), out = [];
+    for (const r of rows || []) {
+      if (!(r.divs || []).length) continue;
+      const terms = wordTerms(r.k), s = terms.find((t) => wordRe(t).test(sum)), f = !s && r.full && text ? terms.find((t) => wordRe(t).test(text)) : null;
+      if (s || f) out.push({ ...r, hit: s || f, where: s ? 'summary' : 'text' });
+    }
+    return out;
   }
   // "Utah Code 63G-2-201, 63G-2-202 (Title 63G, Chapter 2: Government Records Access and Management Act)"
   function codeChapters(secs, rows) {
@@ -117,7 +144,13 @@
     o = o || {};
     const r = overall(b, o.ai, o.hp || '', o.divOk);
     const cr = codeRoute(b, o.rows, o.routeOk);
-    if (cr.divs.length) { r.divs = cr.divs; r.route = { src: 'code', codes: cr.codes.map((c) => c.c).slice(0, 6) }; }
+    // Code sections first, then keywords; a bill that matches both goes to the divisions from both. o.textWords names the
+    // full-text rows the browser already matched (the server doesn't load a bill's whole text).
+    const seen = new Set((o.textWords || []).map((k) => String(k).toLowerCase()));
+    const wh = wordHits(b, o.words, o.hp || '', o.text || '');
+    for (const w of o.words || []) if (w.full && (w.divs || []).length && seen.has(w.k.toLowerCase()) && !wh.some((x) => x.k === w.k)) wh.push({ ...w, hit: wordTerms(w.k)[0], where: 'text' });
+    const wd = [...new Set(wh.flatMap((w) => w.divs))].filter((d) => !o.routeOk || o.routeOk(d));
+    if (cr.divs.length || wd.length) { r.divs = [...new Set([...cr.divs, ...wd])]; r.route = { src: cr.divs.length ? 'code' : 'words', codes: cr.codes.map((c) => c.c).slice(0, 6), words: wh.map((w) => ({ k: w.k, hit: w.hit, where: w.where })).slice(0, 6) }; }
     else r.route = { src: r.src === 'ai' ? 'ai' : 'keywords', codes: [] };
     r.fins = finsSuggest(b, r, o.hp || '', o.rows);
     return r;
@@ -131,5 +164,5 @@
     const x = ((v && v[1]) || []).map((d) => d[2]).find((u) => PDF_RE.test(u || ''));
     return x ? x.replace(/\.xml$/i, '.pdf') : `https://le.utah.gov/Session/${String(b.session).slice(0, 4)}/bills/introduced/${b.num}.pdf`;
   }
-  globalThis.HiveAssess = { assess, early, finsSuggest, codeRoute, codeRowFor, codeChapters, impactKinds, billPdf, provisions, IMPACT_KINDS, EARLY_WHY };
+  globalThis.HiveAssess = { assess, early, finsSuggest, codeRoute, wordHits, wordTerms, wordRe, codeRowFor, codeChapters, impactKinds, billPdf, provisions, IMPACT_KINDS, EARLY_WHY };
 })();

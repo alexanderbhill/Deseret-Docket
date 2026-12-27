@@ -46,7 +46,13 @@ const hpText=b=>((TEXT[b.session]||{})[b.num]||[]).filter(p=>p[0]==='Highlighted
 const codeRows=()=>((FH&&FH.codeRoutes&&FH.codeRoutes.rows)||[]);
 const fhRouteOk=d=>fhDivs().some(x=>x.id===d);
 function codeRoute(b){return HiveAssess.codeRoute(b,codeRows(),fhRouteOk)}
-function autoAssess(b){return HiveAssess.assess(b,{hp:hpText(b),ai:(AIDATA[b.session]||{})[b.num],rows:codeRows(),divOk:fhRouteOk,routeOk:fhRouteOk})}
+// Keyword routing: FH.wordRoutes.rows: [{ k: "drone, unmanned aircraft", divs: ["cv-…"], full: true|false }].
+const wordRows=()=>((FH&&FH.wordRoutes&&FH.wordRoutes.rows)||[]);
+// The bill's whole text without what it strikes out, for keyword rows that look past the summary.
+const FULLTX=new Map();
+function fullText(b){if(!(TEXT[b.session]||{})[b.num])return '';const k=b.session+b.num;if(!FULLTX.has(k)){if(FULLTX.size>1200)FULLTX.clear();FULLTX.set(k,TEXT[b.session][b.num].map(p=>p[1].replace(/\u0001[^\u0002]*\u0002/g,' ')).join(' '))}return FULLTX.get(k)}
+function wordHits(b,rows){const R=rows||wordRows();return HiveAssess.wordHits(b,R,hpText(b),R.some(r=>r.full)?fullText(b):'')}
+function autoAssess(b){return HiveAssess.assess(b,{words:wordRows(),text:wordRows().some(r=>r.full)?fullText(b):'',hp:hpText(b),ai:(AIDATA[b.session]||{})[b.num],rows:codeRows(),divOk:fhRouteOk,routeOk:fhRouteOk})}
 // Automatic summaries can be turned off under Hive → Settings (the division suggestions stay).
 const fhSummaries=()=>!(FH&&FH.opts&&FH.opts.summaries===false);
 const NEED_LABEL={likely:'Likely impact',unlikely:'Probably no impact',unsure:'Not sure'};
@@ -152,7 +158,7 @@ function fhAccuracy(){
 const fhAllUnits=()=>[...CONFIG.divisions.filter(d=>d.dept!=='executive'||d.id==='ex-executive'),...hiveSecs(),...FH_CUSTOM];
 // The Hive doesn't use the office's departments and divisions: it sends only to the sections the Code routing table
 // names (Settings → Code-to-division routing), plus the sections added there by hand. One flat list, A to Z.
-const fhDivs=()=>{const hid=new Set((FH&&FH.hidden)||[]);const ids=new Set([...codeRows().flatMap(r=>r.divs||[]),...hiveSecs().filter(d=>!hid.has(d.id)).map(d=>d.id),...FH_CUSTOM.map(d=>d.id)]);
+const fhDivs=()=>{const hid=new Set((FH&&FH.hidden)||[]);const ids=new Set([...codeRows().flatMap(r=>r.divs||[]),...wordRows().flatMap(r=>r.divs||[]),...hiveSecs().filter(d=>!hid.has(d.id)).map(d=>d.id),...FH_CUSTOM.map(d=>d.id)]);
   return fhAllUnits().filter(d=>ids.has(d.id)).sort((a,b)=>a.name.localeCompare(b.name))};
 function fhOpts(skip,cur,all){return (all?fhAllUnits().slice().sort((a,b)=>a.name.localeCompare(b.name)):fhDivs()).filter(x=>!(skip||[]).includes(x.id)).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}
 const fhWho=d=>(c=>c.send.length?`To: ${c.send.map(x=>x.n||x.e).join(', ')}${fhCcAll(c).length?' · CC: '+fhCcAll(c).map(x=>x.n||x.e).join(', '):''}`:'No contacts yet: add them under Settings → Sections and their emails')(fhContact(d));
@@ -176,7 +182,7 @@ function fhInbox(list){
     ${fm?`<div class="fh-prev small"><b>FiNS email</b>${fm.received?` · ${fmtLong(new Date(fm.received))}`:''}${fm.sponsor?` · Sponsor: ${esc(fm.sponsor)}`:''}${fm.analyst?` · Analyst: ${esc(fm.analyst)}`:''}${fm.attorney?` · Drafting attorney: ${esc(fm.attorney)}`:''} · <a href="${esc(fm.url||'#')}" target="_blank" rel="noopener">Bill on le.utah.gov</a></div>`:''}
     ${fhSummaries()?`<div class="fh-ai ${ai.need}"><div><span class="pill ${NEED_CLS[ai.need]}">${NEED_LABEL[ai.need]}</span> <b>${ai.src==='ai'?'AI assessment':'Automatic assessment'}</b> <span class="tiny muted">${ai.conf}% confident</span></div>${(ai.kinds||[]).length?`<ul class="fh-kinds small">${ai.kinds.map(k=>`<li><span class="pill tiny ${NEED_CLS[k.level]}">${LEVEL_LABEL[k.level]}</span> <b>${esc((IMPACT_KINDS.find(x=>x[0]===k.k)||[,''])[1])}</b>: ${esc(k.why)}</li>`).join('')}</ul>`:`<div class="small">${esc(ai.why)}.</div>`}</div>`:''}
     ${prev?`<div class="fh-prev small"><b>Earlier version (${esc(prev.version)}):</b> ${pr.length?pr.map(r=>`${esc(divName(r.division))}: ${fhAnswerText(r)}`).join(' · '):esc(prev.status==='cleared'?'No request was needed.':prev.status==='excluded'?'Left out of the fiscal note process.':'Not answered yet.')}</div>`:''}
-    <span class="flabel" style="margin-top:14px">Send to</span>${ai.route&&ai.route.src==='code'?`<div class="tiny muted" style="margin-bottom:4px">Suggested by the Code routing table: ${esc(codeRoute(b).codes.slice(0,4).map(r=>`${r.c} ${r.d}`).join('; '))}</div>`:codeRows().length&&(b.secs||[]).length?`<div class="tiny muted" style="margin-bottom:4px">None of its Code sections (${esc(b.secs.slice(0,4).join(', '))}${b.secs.length>4?'…':''}) are in the routing table, so this comes from the bill’s subject and wording.</div>`:''}${divChips(sel.divs,ai)}</div>
+    <span class="flabel" style="margin-top:14px">Send to</span>${ai.route&&ai.route.src==='code'?`<div class="tiny muted" style="margin-bottom:4px">Suggested by the Code routing table: ${esc(codeRoute(b).codes.slice(0,4).map(r=>`${r.c} ${r.d}`).join('; '))}</div>`:ai.route&&ai.route.src==='words'?'':codeRows().length&&(b.secs||[]).length?`<div class="tiny muted" style="margin-bottom:4px">None of its Code sections (${esc(b.secs.slice(0,4).join(', '))}${b.secs.length>4?'…':''}) are in the routing table, so this comes from the bill’s subject and wording.</div>`:''}${((ai.route||{}).words||[]).length?`<div class="tiny muted" style="margin-bottom:4px">Suggested by keyword: ${ai.route.words.slice(0,4).map(w=>`“${esc(w.hit)}”${w.where==='text'?' in the bill text':''}`).join(', ')}</div>`:''}${divChips(sel.divs,ai)}</div>
     <div class="fh-actions"><button class="btn" data-fhgo="-1" ${FHI?'':'disabled'}>← Back</button><span class="grow"></span><button class="btn" data-fhgo="1" ${FHI<list.length-1?'':'disabled'}>Skip →</button>${fhAll()?`<button class="btn" id="fhOut" ${busy} title="Take this bill out of the fiscal note process. It’s flagged and kept under Left out until you put it back. (L)">${ic('flag')}Leave out</button><button class="btn primary" id="fhQueue" ${sel.divs.length&&!FHBUSY?'':'disabled'}>${FHBUSY?'Saving…':`Queue for ${plural(sel.divs.length,'division')}`}</button>`:''}</div>
    </article></div></div>`;
 }
@@ -470,7 +476,7 @@ function fhCodeCard(){
   const list=R.filter(r=>(!FHCONLY||!(r.divs||[]).length)&&(!q||r.c.toLowerCase().includes(q)||(r.d||'').toLowerCase().includes(q)||(r.divs||[]).some(d=>divName(d).toLowerCase().includes(q))));
   const meta=(FH.codeRoutes||{});
   const opts=sel=>fhOpts(sel||[],'',true);
-  return `<div class="card"><h2>Code-to-division routing</h2><p class="desc">The most reliable way to know where a bill goes: each Utah Code title and chapter (like <b>67-5</b>) and the division that handles it. When a bill changes a Code section under a row here, the Inbox suggests that row’s division. Bills whose Code sections aren’t listed fall back to the bill’s subject and wording.</p>
+  return `<div class="card"><h2>Code-to-division routing</h2><p class="desc">The most reliable way to know where a bill goes: each Utah Code title and chapter (like <b>67-5</b>) and the division that handles it. When a bill changes a Code section under a row here, the Inbox suggests that row’s division. Bills whose Code sections aren’t listed go by the keywords below, then fall back to the bill’s subject and wording.</p>
    <p class="small muted">${R.length?`${plural(R.length,'Code reference')} · ${R.filter(r=>(r.divs||[]).length).length} with a division${meta.at?` · last changed ${fmtMD(new Date(meta.at))} by ${esc(pn(meta.by||''))}${meta.file?` (${esc(meta.file)})`:''}`:''}`:'No routing table yet.'}</p>
    <div class="filters"><div class="field"><label for="fhCodeFile">Upload a spreadsheet</label><input type="file" id="fhCodeFile" accept=".xlsx,.xls,.csv,.txt"></div></div>
    <p class="tiny muted">The <b>first sheet</b> is the routing table, and it’s the first thing the Inbox looks at to suggest where a bill goes. The site finds its heading row and the column of Code references by itself, plus a Description column, a Division column (one division per line; “Division (agency)” is read as the division), and Send To and CC email columns. A division the site doesn’t have becomes a new section with its own emails. Other sheets are only references: an email directory puts names on the addresses, and a Fiscal Note Rules sheet adds whole Code titles and chapters the first sheet doesn’t list (rules marked “ok” only). You’ll see a preview first.</p>
@@ -491,6 +497,53 @@ function fhCodeCard(){
    ${R.length?`<h3 style="margin:18px 0 4px">The routing table</h3><div class="filters"><div class="field grow"><label for="fhCq">Find</label><input id="fhCq" value="${esc(FHCQ)}" placeholder="Code, description or division"></div><label class="check" style="align-self:end"><input type="checkbox" id="fhConly" ${FHCONLY?'checked':''}><span>Only rows with no division (${R.filter(r=>!(r.divs||[]).length).length})</span></label></div>
     <div>${list.slice(0,FHCN).map(r=>`<div class="cr-row"><b>${esc(r.c)}</b><span class="small">${esc(r.d||'')}${r.src==='hand'?' <span class="tiny muted">(added by hand)</span>':''}</span><span>${(r.divs||[]).map(d=>`<span class="chip" tabindex="0" data-full="${esc(divName(d)+'\n'+fhWho(d))}">${esc(divName(d))} <button type="button" class="linkbtn tiny" data-crrm="${esc(r.c)}|${esc(d)}" aria-label="Remove ${esc(divName(d))}">${ic('x')}</button></span>`).join(' ')}<select data-cradd="${esc(r.c)}" aria-label="Add a division for ${esc(r.c)}"><option value="">${(r.divs||[]).length?'+ Add…':'Pick a division…'}</option>${opts(r.divs)}</select></span><button class="btn sm" data-crdel="${esc(r.c)}" aria-label="Delete ${esc(r.c)}">Delete</button></div>`).join('')}</div>
     ${list.length>FHCN?`<p><button class="btn sm" id="fhCmore">Show more (${list.length-FHCN} left)</button></p>`:list.length?'':'<p class="empty">No rows match.</p>'}`:''}</div>`;
+}
+// ---------- keyword routing: words and phrases, each with the sections that should see a bill that uses them.
+let FHW=null, FHWQ='', FHWN=40, FHWERR='';
+const fhWordBills=(k,full)=>{const row=[{k,divs:['x'],full}];return (BILLS[UI.session]||[]).filter(b=>!b.file&&wordHits(b,row).length)};
+function fhWordPreview(k,full){if(!HiveAssess.wordTerms(k).length)return '';const l=fhWordBills(k,full);
+  return l.length?`<b>${plural(l.length,'bill')} this session:</b> ${l.slice(0,8).map(b=>`<a href="${billHref(b)}">${esc(shortNum(b.num))}</a>`).join(', ')}${l.length>8?` and ${l.length-8} more`:''}${l.length>60?'. That’s a lot: a longer phrase would narrow it down.':''}`:'No bills this session use it yet. New ones will be caught as they’re filed.'}
+// A list to import: a column of keywords and a column of divisions (headings like “Keyword” and “Division”).
+function fhWordParse(sheets){
+  const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  for(const sh of sheets){for(let i=0;i<Math.min(sh.rows.length,15);i++){const h=sh.rows[i].map(norm);const kc=h.findIndex(x=>/^(key ?words?|words?|phrases?|terms?|topics?)\b/.test(x)),dc=h.findIndex((x,j)=>j!==kc&&/division|section|team|goes to|send to|assigned/.test(x));
+    if(kc<0||dc<0)continue;const rows=[],miss=new Set();
+    for(const r of sh.rows.slice(i+1)){const k=String(r[kc]||'').trim();if(!k)continue;const names=String(r[dc]||'').split(/[;\n]+/).map(x=>x.trim()).filter(Boolean);
+      const divs=[...new Set(names.flatMap(n=>{const u=fhAllUnits().find(d=>norm(d.name)===norm(n))||fhAllUnits().find(d=>d.id===fhMatchDivs(n)[0]);if(!u)miss.add(n);return u?[u.id]:[]}))];rows.push({k,divs})}
+    return {rows,miss:[...miss]}}}
+  throw new Error('Couldn’t find a Keyword column and a Division column in that file. Put those headings on the first row and try again.')}
+function fhWordCard(){
+  const R=wordRows(),q=FHWQ.toLowerCase(),list=R.filter(r=>!q||r.k.toLowerCase().includes(q)||(r.divs||[]).some(d=>divName(d).toLowerCase().includes(q)));const E=FHW||{k:'',divs:[],full:false};
+  return `<div class="card" id="fhWordCard"><h2>Keyword routing</h2><p class="desc">Words and phrases, and the division that should see any bill that uses them. The Inbox looks at a bill’s title, summary and highlighted provisions. It adds these divisions to the ones from the Code routing table, so a bill about drones can reach the right people whichever title of the Code it changes.</p>
+   <form id="fhWordAdd" class="fh-caform"><div class="filters"><div class="field grow"><label for="fhWk">${FHW?'Change these words':'Word or phrase'}</label><input id="fhWk" maxlength="400" required value="${esc(E.k)}" placeholder="e.g. drone, unmanned aircraft" aria-describedby="fhWhelp"></div>
+     <div class="field"><label for="fhWd">Goes to</label><select id="fhWd" ${FHW?'':'required'}><option value="">${FHW?'Keep its divisions':'Choose a division…'}</option>${fhOpts(E.divs,'',true)}</select></div></div>
+    <p class="tiny muted" id="fhWhelp">Separate words that mean the same thing with commas; any one is enough. Whole words and plurals count, so “art” finds “arts” but not “party”. Add a star for any ending: <b>prosecut*</b> finds prosecutor and prosecution.</p>
+    <label class="check"><input type="checkbox" id="fhWf" ${E.full?'checked':''}><span>Also look in the full bill text <span class="tiny muted">(finds more, including bills that only mention it in passing)</span></span></label>
+    <p class="small" id="fhWprev" role="status">${FHW?fhWordPreview(E.k,E.full):''}</p>
+    <p><button class="btn primary">${FHW?'Save':'Add'}</button>${FHW?' <button type="button" class="btn" id="fhWcancel">Cancel</button>':''}</p></form>
+   <details><summary class="small">Import a list</summary><div class="filters"><div class="field"><label for="fhWfile">Spreadsheet with Keyword and Division columns</label><input type="file" id="fhWfile" accept=".xlsx,.xls,.csv,.txt"></div></div></details>
+   ${FHWERR?`<p class="small" role="alert" style="color:var(--maroon)">${esc(FHWERR)}</p>`:''}
+   ${R.length?`<div class="filters" style="margin-top:14px"><div class="field grow"><label for="fhWq">Find</label><input id="fhWq" value="${esc(FHWQ)}" placeholder="Keyword or division"></div></div>
+    <div>${list.slice(0,FHWN).map(r=>`<div class="cr-row kw-row"><b>${esc(r.k)}</b><span class="small muted">${r.full?'Full text':'Title and summary'}</span><span>${(r.divs||[]).map(d=>`<span class="chip" tabindex="0" data-full="${esc(divName(d)+'\n'+fhWho(d))}">${esc(divName(d))} <button type="button" class="linkbtn tiny" data-wrm="${esc(r.k)}|${esc(d)}" aria-label="Remove ${esc(divName(d))}">${ic('x')}</button></span>`).join(' ')}<select data-wadd="${esc(r.k)}" aria-label="Add a division for ${esc(r.k)}"><option value="">${(r.divs||[]).length?'+ Add…':'Pick a division…'}</option>${fhOpts(r.divs,'',true)}</select></span><span class="kw-act"><button class="btn sm" data-wedit="${esc(r.k)}" aria-label="Edit ${esc(r.k)}">Edit</button><button class="btn sm" data-wdel="${esc(r.k)}" aria-label="Delete ${esc(r.k)}">Delete</button></span></div>`).join('')}</div>
+    ${list.length>FHWN?`<p><button class="btn sm" id="fhWmore">Show more (${list.length-FHWN} left)</button></p>`:list.length?'':'<p class="empty">No keywords match.</p>'}`:''}</div>`;
+}
+function fhWordWire(on){
+  const row=k=>wordRows().find(r=>r.k===k),set=(r,was,msg)=>fhAct('hive/wordroutes',{action:'set',row:r,was},msg);let t;
+  const prev=()=>{clearTimeout(t);t=setTimeout(()=>{const el=$('fhWprev');if(el)el.innerHTML=fhWordPreview($('fhWk').value,$('fhWf').checked)},250)};
+  on('fhWk','oninput',prev);on('fhWf','onchange',prev);on('fhWcancel','onclick',()=>{FHW=null;route(true)});
+  on('fhWordAdd','onsubmit',async e=>{e.preventDefault();const k=$('fhWk').value.trim(),d=$('fhWd').value;if(!HiveAssess.wordTerms(k).length){toast('Enter a word or phrase of at least two letters');return}
+    if(document.activeElement)document.activeElement.blur(); // the page waits to refresh while someone is typing
+    const was=FHW?FHW.k:'',divs=[...new Set([...(FHW?FHW.divs:(row(k)||{divs:[]}).divs),...(d?[d]:[])])];
+    if(await set({k,divs,full:$('fhWf').checked},was,`${was?'Saved':'Added'} “${k}”`)){FHW=null;route(true)}});
+  on('fhWfile','onchange',async e=>{const f=e.target.files[0];if(!f)return;FHWERR='';try{const p=fhWordParse(await fhReadAllSheets(f)),ok=p.rows.filter(r=>r.divs.length);
+      if(ok.length)await fhAct('hive/wordroutes',{action:'merge',rows:ok},`Imported ${plural(ok.length,'keyword row')}`);
+      if(p.miss.length)FHWERR=`${ok.length?'Some rows weren’t':'Nothing was'} imported, because the site doesn’t have ${p.miss.length===1?'a division':'divisions'} called ${p.miss.slice(0,8).join(', ')}. Add ${p.miss.length===1?'it':'them'} under Sections and their emails, then import again.`}catch(err){FHWERR=err.message}route(true)});
+  on('fhWq','oninput',e=>{FHWQ=e.target.value;FHWN=40;const p=e.target.selectionStart;route();const i=$('fhWq');if(i){i.focus();i.setSelectionRange(p,p)}});
+  on('fhWmore','onclick',()=>{FHWN+=80;route(true)});
+  app.querySelectorAll('[data-wadd]').forEach(x=>x.onchange=()=>{const r=row(x.dataset.wadd);if(r&&x.value)set({...r,divs:[...(r.divs||[]),x.value]},'',`“${r.k}” also goes to ${divName(x.value)}`)});
+  app.querySelectorAll('[data-wrm]').forEach(b=>b.onclick=()=>{const i=b.dataset.wrm.lastIndexOf('|'),r=row(b.dataset.wrm.slice(0,i)),d=b.dataset.wrm.slice(i+1);if(r)set({...r,divs:(r.divs||[]).filter(x=>x!==d)},'',`Removed ${divName(d)} from “${r.k}”`)});
+  app.querySelectorAll('[data-wedit]').forEach(b=>b.onclick=()=>{FHW={...row(b.dataset.wedit)};route(true);const c=$('fhWordCard');if(c)c.scrollIntoView({block:'start'});const i=$('fhWk');if(i)i.focus({preventScroll:true})});
+  app.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=()=>{const k=b.dataset.wdel;if(!confirm(`Delete “${k}” from keyword routing?`))return;fhAct('hive/wordroutes',{action:'delete',k},`Deleted “${k}”`)});
 }
 async function fhCodeApply(){
   const P=FHCODE;if(!P||!P.rows)return;
@@ -543,6 +596,7 @@ function fhSettings(){
    ${fhAccCard()}
    ${fhWorkbookCard()}
    ${fhCodeCard()}
+   ${fhWordCard()}
    ${fhSectionsCard()}
    ${typeof hiveAdminHTML==='function'?hiveAdminHTML():''}</div>`;
 }
@@ -631,6 +685,7 @@ function fhBind(){
   app.querySelectorAll('[data-fhfin]').forEach(b=>b.onclick=()=>{FHFIN=b.dataset.fhfin;route(true)});
   app.querySelectorAll('[data-fhfinrev]').forEach(x=>x.onchange=()=>fhAct('hive/finreview',{id:x.dataset.fhfinrev,done:x.checked},x.checked?'Marked reviewed':'Moved back to To review'));
   on('fhCodeFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{FHCODE=fhCodeParse(await fhReadAllSheets(f),f)}catch(err){FHCODE={err:err.message}}route(true)});
+  fhWordWire(on);
   on('fhCodeCancel','onclick',()=>{FHCODE=null;route(true)});
   on('fhCodeApply','onclick',fhCodeApply);
   on('fhCaDiv','onchange',e=>{$('fhCaNew').hidden=e.target.value!=='__new'});
@@ -639,7 +694,7 @@ function fhBind(){
     if(d==='__new'){const name=$('fhCaName').value.trim(),send=fhPeopleParse($('fhCaSend').value),cc=fhPeopleParse($('fhCaCc').value);if(!name||!send.length){toast('Give the new section a name and at least one email for Send');return}
       try{const r=await api('hive/customdiv',{name,send,cc});d=r.id}catch(err){toast(err.message);return}}
     await fhAct('hive/coderoutes',{action:'set',row:{c,d:$('fhCaDesc').value.trim(),divs:d?[d]:[],src:'hand'}},`Added ${c}${d?' → '+divName(d):''}`)});
-  on('fhCq','oninput',e=>{FHCQ=e.target.value;FHCN=40;const p=e.target.selectionStart;route(true);const i=$('fhCq');if(i){i.focus();i.setSelectionRange(p,p)}});
+  on('fhCq','oninput',e=>{FHCQ=e.target.value;FHCN=40;const p=e.target.selectionStart;route();const i=$('fhCq');if(i){i.focus();i.setSelectionRange(p,p)}});
   on('fhConly','onchange',e=>{FHCONLY=e.target.checked;FHCN=40;route(true)});
   on('fhCmore','onclick',()=>{FHCN+=80;route(true)});
   const crRow=c=>codeRows().find(r=>r.c===c);
@@ -668,7 +723,7 @@ async function fhCardAct(kind){
   if(kind==='queue'&&!divs.length){toast('Pick at least one division first.');return}
   FHBUSY=true;app.querySelectorAll('#fhQueue,#fhOut').forEach(b=>b.disabled=true);
   try{
-    const r=kind==='queue'?await fhAct('hive/route',{id,divisions:divs},`${shortNum(x.b.num)} queued for ${divs.map(divName).join(', ')}`)
+    const r=kind==='queue'?await fhAct('hive/route',{id,divisions:divs,words:((x.ai.route||{}).words||[]).filter(w=>w.where==='text').map(w=>w.k)},`${shortNum(x.b.num)} queued for ${divs.map(divName).join(', ')}`)
       :await fhAct('hive/clear',{id,out:true},`${shortNum(x.b.num)} left out of the fiscal note process`);
     if(r){delete FHSELS[key];FHCOOL=Date.now()+700}
   }finally{FHBUSY=false;if(location.hash.startsWith('#hive'))route(true)}

@@ -44,7 +44,7 @@ import { UTAH_CODE } from "../../lib/utah-code.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
 import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick, bdayTick, bdayCfg, saveBdayCfg, derHolders, BDAY_MODES, DER_SECTION } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
-import { ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS, isExecSection, cleanPhone, setPhoneOp } from "../../lib/auth.js";
+import { roleOf, rolePerms, apisAdmins, ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS, isExecSection, cleanPhone, setPhoneOp } from "../../lib/auth.js";
 import { ensureActivity, logActivity, listActivity, itemActivity, SOURCES as ACT_SOURCES } from "../../lib/activity.js";
 import { ensureWaggle, isLead, isIntern, internList, beeCfg, saveCfg, getDay, savePlan, history as beeHistory, myDays, sendAssignments, listReports, saveReport, compiledHTML, deliver as beeDeliver, DAY_RE, listRequests, saveRequest, requestsOpen, listSwaps, swapRequest, swapAct, assignmentsOf } from "../../lib/waggle.js";
 
@@ -419,6 +419,13 @@ async function codeRoutes(db) {
   rows.sort((a, b) => String(a.c).localeCompare(String(b.c), "en", { numeric: true }));
   return { rows, file: o.file || "", by: o.by || "", at: o.at || "" };
 }
+// Keyword routing (Hive → Settings), settings key hive_wordroutes: { rows: [{ k, divs, full }], by, at }.
+async function wordRoutes(db) {
+  const s = await db.prepare("SELECT v FROM settings WHERE k = 'hive_wordroutes'").first();
+  const o = obj(s && s.v);
+  return { rows: Array.isArray(o.rows) ? o.rows : [], by: o.by || "", at: o.at || "" };
+}
+const putWords = (db, rows, by, at) => db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_wordroutes', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify({ rows, by, at }), by, at);
 // Everything the Bills page's fiscal note column needs: per bill, each card (version) and each division's request.
 async function fnSummary(env, db, origin, session, level = "full") {
   if (!/^\d{4}[A-Z0-9]{2,4}$/.test(session)) return { bills: {} };
@@ -1028,10 +1035,10 @@ export async function onRequest(context) {
       // The assessment, title and PDF for a card, worked out here from the site's own data (the browser sends only the id).
       const cardFacts = async (id) => {
         const [session, num, version] = id.split("/");
-        const [cr, opts] = await Promise.all([codeRoutes(db), hiveOpts(db)]);
+        const [cr, wr, opts] = await Promise.all([codeRoutes(db), wordRoutes(db), hiveOpts(db)]);
         // Suggestions (from the routing table, or failing that the bill's subject) only name the listed sections.
-        const listed = await listedUnits(env, db, url.origin, cr.rows), units = await routeUnits(env, db, url.origin);
-        return { session, num, version, units, ...(await assessCard(env, url.origin, { session, num, version, rows: cr.rows, known: listed, units: listed, summaries: opts.summaries })) };
+        const listed = await listedUnits(env, db, url.origin, [...cr.rows, ...wr.rows]), units = await routeUnits(env, db, url.origin);
+        return { session, num, version, units, ...(await assessCard(env, url.origin, { session, num, version, rows: cr.rows, words: wr.rows, textWords: (Array.isArray(body.words) ? body.words : []).slice(0, 40).map(String), known: listed, units: listed, summaries: opts.summaries })) };
       };
       if (route === "hive/state" && method === "GET") {
         const session = String(url.searchParams.get("session") || "");
@@ -1046,7 +1053,7 @@ export async function onRequest(context) {
           cards: cards.map((c) => hiveCardOut(c, level, panels)),
           requests: reqs.map((r) => hiveReqOut(r, level)),
           stats: allReqs, contacts: {}, sectionEmails: {},
-          mailReady: mailReady(env), mailVia: mailVia(env), finsConnected: finsReady(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), hidden: [...await hiddenUnits(db)], opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] },
+          mailReady: mailReady(env), mailVia: mailVia(env), finsConnected: finsReady(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), hidden: [...await hiddenUnits(db)], opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] }, wordRoutes: see("inbox") ? await wordRoutes(db) : { rows: [] },
           panels, level, maxAuto: MAX_AUTO_REMINDERS,
         };
         // Division contact lists and section emails: full Hive access only.
@@ -1235,6 +1242,8 @@ export async function onRequest(context) {
         const kept = cr.rows.filter((r) => r.src !== "code" || (r.divs || []).length).map((r) => ({ ...r, divs: (r.divs || []).filter((d) => d !== id) }));
         const n = cr.rows.filter((r) => (r.divs || []).includes(id)).length;
         if (n) stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_coderoutes', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify({ rows: kept.filter((r) => r.src !== "code"), file: cr.file, by: user.name, at: t }), user.name, t));
+        const wr = await wordRoutes(db);
+        if (wr.rows.some((r) => (r.divs || []).includes(id))) stmts.push(putWords(db, wr.rows.map((r) => ({ ...r, divs: (r.divs || []).filter((d) => d !== id) })), user.name, t));
         stmts.push(logFn(db, "_settings", user.name, `removed the section ${id}${n ? ` (off ${n} routing row${n === 1 ? "" : "s"})` : ""}`));
         await db.batch(stmts);
         return json({ ok: true, rows: n });
@@ -1317,6 +1326,30 @@ export async function onRequest(context) {
         await db.batch([db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_coderoutes', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(v), user.name, t),
           logFn(db, "_settings", user.name, body.action === "set" ? `routing: ${String((body.row || {}).c)} → ${((body.row || {}).divs || []).join(", ") || "no division"}` : body.action === "delete" ? `routing: deleted ${body.c}` : `routing: ${body.action === "replace" ? "replaced the table with" : "imported"} ${file} (${v.rows.length} rows)`)]);
         return json({ ok: true, count: v.rows.length });
+      }
+      // Keyword routing: { action: "set", row: { k, divs, full }, was } adds or changes one row ("was" is its old words);
+      //   { action: "merge", rows } adds an uploaded list; { action: "delete", k }
+      if (route === "hive/wordroutes" && method === "POST") {
+        const HA = globalThis.HiveAssess;
+        const clean = (r) => { r = r && typeof r === "object" ? r : {}; const terms = [...new Map(HA.wordTerms(String(r.k || "").slice(0, 400)).map((x) => [x.toLowerCase(), x])).values()].slice(0, 20); if (!terms.length) return null;
+          return { k: terms.join(", "), divs: [...new Set((Array.isArray(r.divs) ? r.divs : []).map(String).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 12), full: r.full === true }; };
+        const cur = await wordRoutes(db), map = new Map(cur.rows.map((r) => [r.k.toLowerCase(), r]));
+        let note = "";
+        if (body.action === "delete") { map.delete(String(body.k || "").toLowerCase()); note = `deleted ${String(body.k || "").slice(0, 120)}`; }
+        else if (body.action === "set") {
+          const r = clean(body.row); if (!r) return bad("Enter a word or phrase, like drone or student loan.");
+          if (body.was) map.delete(String(body.was).toLowerCase());
+          map.set(r.k.toLowerCase(), r); note = `${r.k} → ${r.divs.join(", ") || "no division"}`;
+        } else if (body.action === "merge") {
+          const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 1000).map(clean).filter((r) => r && r.divs.length);
+          if (!rows.length) return bad("No keywords with a division in that file.");
+          for (const r of rows) { const o = map.get(r.k.toLowerCase()); map.set(r.k.toLowerCase(), o ? { ...o, divs: [...new Set([...o.divs, ...r.divs])].slice(0, 12), full: o.full || r.full } : r); }
+          note = `imported ${rows.length} rows`;
+        } else return bad("Unknown action");
+        if (map.size > 1500) return bad("That’s more keywords than the Hive holds (1,500).");
+        const rows = [...map.values()].sort((a, b) => a.k.localeCompare(b.k, "en", { sensitivity: "base" }));
+        await db.batch([putWords(db, rows, user.name, t), logFn(db, "_settings", user.name, `keyword routing: ${note}`)]);
+        return json({ ok: true, count: rows.length });
       }
       // Finance review: mark a division's state fiscal impact answer reviewed (Finance accounts and full Hive access).
       if (route === "hive/finreview" && method === "POST") {
@@ -1831,12 +1864,12 @@ export async function onRequest(context) {
       if (!/^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/.test(email)) return bad("That email address doesn't look right.");
       if (!first) return bad("Add their first name.");
       if (await db.prepare("SELECT 1 FROM users WHERE lower(email) = ?").bind(email).first()) return bad("Someone with that email already has an account.");
-      const role = body.role === "admin" ? "admin" : "member";
+      const role = roleOf(body.role);
       const token = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
       const expires = new Date(Date.now() + 14 * 864e5).toISOString();
       await db.prepare("DELETE FROM invites WHERE lower(email) = ? AND used_at IS NULL").bind(email).run();
       await db.prepare("INSERT INTO invites (token, email, first, last, section, role, perms, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(token, email, first, last, String(body.section || "").slice(0, 60), role, JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || "")))), user.name, now, expires).run();
+        .bind(token, email, first, last, String(body.section || "").slice(0, 60), role, JSON.stringify(rolePerms(body.role, cleanPerms(body.perms || presetPerms(String(body.section || ""))))), user.name, now, expires).run();
       return json({ ok: true, token, expires });
     }
     // ---------------- admins: account requests from the landing page
@@ -1855,8 +1888,8 @@ export async function onRequest(context) {
       }
       if (body.action === "approve") {
         if (parseEnvAdmins(env).has(r.username) || await db.prepare("SELECT 1 FROM users WHERE username = ?").bind(r.username).first()) return bad("Someone already has that username.");
-        const role = body.role === "admin" ? "admin" : "member";
-        const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || ""))));
+        const role = roleOf(body.role);
+        const perms = JSON.stringify(rolePerms(body.role, cleanPerms(body.perms || presetPerms(String(body.section || "")))));
         await db.batch([
           db.prepare("INSERT INTO users (username, pass, role, perms, name, email, ver, disabled, created_at, created_by, first, last, section) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)")
             .bind(r.username, r.pass, role, perms, `${r.first} ${r.last}`.trim(), r.email, now, user.name, r.first, r.last, r.section),
@@ -1911,6 +1944,7 @@ export async function onRequest(context) {
         const pending = (await db.prepare("SELECT COUNT(*) AS n FROM account_requests WHERE status = 'pending'").first() || {}).n || 0;
         return json({
           admins: [...parseEnvAdmins(env).keys()],
+          apisAdmins: await apisAdmins(db),
           users: rows.map((r) => ({ ...r, ms: !!r.ms, perms: cleanPerms(obj(r.perms)), disabled: !!r.disabled, phone: phones[r.username] || "" })),
           adminPhones: Object.fromEntries([...parseEnvAdmins(env).keys()].map((a) => [a, phones[a] || ""])),
           people: await allPeople(env, db),
@@ -1928,11 +1962,18 @@ export async function onRequest(context) {
           await setPhoneOp(db, username, phone).run();
           return json({ ok: true, phone });
         }
+        if (body.action === "apis") {
+          // Apis for an admin set in Cloudflare. Everyone else's is part of their role ("save", below).
+          if (!parseEnvAdmins(env).has(username)) return bad("Change that account’s role instead.");
+          const list = new Set(await apisAdmins(db)); if (body.on === true) list.add(username); else list.delete(username);
+          await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('apis_admins', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify([...list]), user.name, new Date().toISOString()).run();
+          return json({ ok: true });
+        }
         if (parseEnvAdmins(env).has(username)) return bad("That account is set in Cloudflare (DOCKET_USERS) and can't be changed here.");
         const cur = await db.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
         if (body.action === "save") {
-          const role = body.role === "admin" ? "admin" : "member";
-          const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || ""))));
+          const role = roleOf(body.role);
+          const perms = JSON.stringify(rolePerms(body.role, cleanPerms(body.perms || presetPerms(String(body.section || "")))));
           const name = String(body.name || "").slice(0, 80), email = String(body.email || "").slice(0, 120);
           const section = String(body.section || "").slice(0, 60);
           const pw = body.password ? String(body.password) : "";
