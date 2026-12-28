@@ -5,8 +5,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { makeEnv, callApi, users } from "./helpers.js";
+import { UTAH_CODE } from "../lib/utah-code.js";
 import { ensureHive, seedHive, contactsFor } from "../lib/hive.js";
 import { SEED_CUSTOM_DIVS, SEED_CONTACTS, SEED_CODE_ROUTES } from "../lib/hive-seed.js";
+import { foldRoutes } from "../lib/routes.js";
 import * as api from "../functions/api/[[route]].js";
 
 const setting = async (db, k) => { const r = await db.prepare("SELECT v FROM settings WHERE k = ?").bind(k).first(); return r ? JSON.parse(r.v) : null; };
@@ -15,7 +17,10 @@ const builtIn = new Set(CONFIG.divisions.map((d) => d.id));
 const custom = new Set(SEED_CUSTOM_DIVS.map((d) => d.id));
 
 test("the starting data is consistent: every routed division exists and has someone to send to", () => {
-  assert.ok(SEED_CODE_ROUTES.length >= 225);
+  assert.ok(SEED_CODE_ROUTES.length >= 70);
+  // Titles, plus only chapters that go somewhere different; official names, with no notes from the routing sheet.
+  assert.deepEqual(foldRoutes(SEED_CODE_ROUTES).rows, SEED_CODE_ROUTES);
+  assert.ok(!SEED_CODE_ROUTES.some((r) => /Fiscal Note Rules|CONFIRM|by hand/i.test(r.d) || r.src));
   const routed = new Set(SEED_CODE_ROUTES.flatMap((r) => r.divs));
   for (const d of routed) {
     assert.ok(builtIn.has(d) || custom.has(d), `${d} is not a division`);
@@ -26,7 +31,6 @@ test("the starting data is consistent: every routed division exists and has some
     assert.ok(builtIn.has(d) || custom.has(d), `contacts for unknown division ${d}`);
     for (const p of [...c.send, ...c.cc]) assert.match(p.e, /^[a-z0-9._-]+@agutah\.gov$/);
   }
-  assert.ok(SEED_CODE_ROUTES.every((r) => r.src === "hand"));
 });
 
 // The API and the Hive create their tables once per process, so the API tests share this one new database.
@@ -64,13 +68,13 @@ test("a database that already has entries keeps them", async () => {
 test("seeded rows can be changed one at a time", async () => {
   let r = await callApi(api, env, users.admin, "hive/coderoutes", { action: "set", row: { c: "7", d: "Title 7", divs: ["cv-insurance-finance"], src: "hand" } });
   assert.equal(r.status, 200);
-  const rows = (await setting(env.DB, "hive_coderoutes")).rows;
+  const rows = (await callApi(api, env, users.admin, "hive/state?session=2027GS")).json.codeRoutes.rows;
   assert.deepEqual(rows.find((x) => x.c === "7").divs, ["cv-insurance-finance"]);
-  // Every seeded row is still there; the rest are the Utah Code's other titles and chapters, with no division yet.
+  // Every seeded row is still there; the rest are the Utah Code's other titles, with no division yet.
   for (const s of SEED_CODE_ROUTES) assert.ok(rows.some((x) => x.c === s.c), s.c);
   assert.ok(["53", "53E", "53F"].every((t) => rows.some((x) => x.c === t)), "every Code title is listed, lettered titles separately");
-  assert.ok(!rows.some((x) => x.src === "code" && x.c.includes("-")), "the Code index adds titles only");
-  assert.ok(rows.filter((x) => x.src === "code").every((x) => !x.divs.length));
+  assert.equal(rows.filter((x) => !x.c.includes("-")).length, UTAH_CODE.length, "titles only, apart from the chapters with their own row");
+  assert.equal(rows.find((x) => x.c === "7").d, "Financial Institutions Act", "the Legislature's name, whatever was sent");
   r = await callApi(api, env, users.admin, "hive/contacts", { contacts: { "ap-civil": { send: [{ n: "New", e: "new@agutah.gov" }], cc: [] } } });
   assert.equal(r.status, 200);
   assert.deepEqual((await contactsFor(env.DB, ["ap-civil"]))["ap-civil"].to, ["new@agutah.gov"]);

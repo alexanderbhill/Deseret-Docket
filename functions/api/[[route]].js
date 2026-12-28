@@ -36,11 +36,12 @@
 // The email job (GitHub Actions, header X-Cron-Key):
 //   GET  /api/cron/subs          confirmed subscriptions and the bills each one covers
 //   POST /api/cron/send          { emails: [...] } sends through Resend and records what went out
-import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, siteConfig, permSections, routeUnits, unitConfig, assessCard, hiveOpts, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS, listedUnits, hiddenUnits } from "../../lib/hive.js";
+import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, keptUnits, putKept, keepUnits, siteConfig, permSections, routeUnits, unitConfig, assessCard, hiveOpts, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS, listedUnits, hiddenUnits } from "../../lib/hive.js";
 import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
 import { orgDivs } from "../../lib/orgdivs.js";
-import { UTAH_CODE } from "../../lib/utah-code.js";
+import { UTAH_CODE, UTAH_CHAPTERS } from "../../lib/utah-code.js";
+import { codeRef, codeName, foldRoutes, byCode } from "../../lib/routes.js";
 import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
 import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick, bdayTick, bdayCfg, saveBdayCfg, derHolders, BDAY_MODES, DER_SECTION } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
@@ -408,22 +409,27 @@ function hiveCardOut(c, level, panels) {
 const hiveLogLine = (what, level) => (level === "full" || level === "finance" ? what : String(what).replace(/^(answered \w+).*$/, "$1").replace(/\$[\d,]+(?:\.\d+)?/g, "$…"));
 // …and "Tax Commission (Ann Smith)", the name a division typed into its answer, becomes "Tax Commission".
 const hiveLogRow = (l, level) => (level === "full" || level === "finance" ? l : { ...l, by: String(l.by || "").replace(/\s*\(.*\)$/, ""), what: hiveLogLine(l.what, level) });
-// The routing table: what's been uploaded or set by hand, plus every Utah Code title and chapter it doesn't list yet
-// (lib/utah-code.js), with no division, so no title of the Code is missing from it.
+// The Routing Table: every title of the Utah Code (lib/utah-code.js), with its divisions if it has any, plus the chapters
+// someone gave a row of their own. Names are always the Legislature's own.
 async function codeRoutes(db) {
   const s = await db.prepare("SELECT v FROM settings WHERE k = 'hive_coderoutes'").first();
   const o = obj(s && s.v);
-  const rows = Array.isArray(o.rows) ? o.rows.slice() : [];
-  const have = new Set(rows.map((r) => String(r.c || "").toLowerCase()));
-  for (const [c, d] of UTAH_CODE) if (!have.has(c.toLowerCase())) rows.push({ c, d: /-/.test(c) ? d : `Title ${c} ${d}`, divs: [], src: "code" });
-  rows.sort((a, b) => String(a.c).localeCompare(String(b.c), "en", { numeric: true }));
+  const rows = (Array.isArray(o.rows) ? o.rows : []).map((r) => ({ c: codeRef(r.c), d: codeName(codeRef(r.c), r.d), divs: r.divs || [] })).filter((r) => r.c);
+  const have = new Set(rows.map((r) => r.c.toLowerCase()));
+  for (const [c, d] of UTAH_CODE) if (!have.has(c.toLowerCase())) rows.push({ c, d, divs: [] });
+  rows.sort(byCode);
   return { rows, file: o.file || "", by: o.by || "", at: o.at || "" };
 }
-// Keyword routing (Hive → Settings), settings key hive_wordroutes: { rows: [{ k, divs, full }], by, at }.
+// Only what someone set is stored: titles with a division, and chapters with their own row.
+const setRows = (rows) => rows.filter((r) => (r.divs || []).length || /-/.test(r.c)).sort(byCode);
+const putRoutes = (db, rows, file, by, at) => db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_coderoutes', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify({ rows: setRows(rows), file, by, at }), by, at);
+// Keyword rules in the Routing Table, settings key hive_wordroutes: { rows: [{ k, c, divs, full }], by, at }. c is the part
+// of the Code a bill also has to change for the rule to count ("" for any bill that uses the words).
+const ruleKey = (r) => `${String((r && r.k) || "").toLowerCase()}|${String((r && r.c) || "").toLowerCase()}`;
 async function wordRoutes(db) {
   const s = await db.prepare("SELECT v FROM settings WHERE k = 'hive_wordroutes'").first();
   const o = obj(s && s.v);
-  return { rows: Array.isArray(o.rows) ? o.rows : [], by: o.by || "", at: o.at || "" };
+  return { rows: (Array.isArray(o.rows) ? o.rows : []).map((r) => ({ ...r, c: r.c || "" })), by: o.by || "", at: o.at || "" };
 }
 const putWords = (db, rows, by, at) => db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_wordroutes', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify({ rows, by, at }), by, at);
 // Everything the Bills page's fiscal note column needs: per bill, each card (version) and each division's request.
@@ -1054,7 +1060,7 @@ export async function onRequest(context) {
           cards: cards.map((c) => hiveCardOut(c, level, panels)),
           requests: reqs.map((r) => hiveReqOut(r, level)),
           stats: allReqs, contacts: {}, sectionEmails: {},
-          mailReady: mailReady(env), mailVia: mailVia(env), finsConnected: finsReady(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), hidden: [...await hiddenUnits(db)], opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] }, wordRoutes: see("inbox") ? await wordRoutes(db) : { rows: [] },
+          mailReady: mailReady(env), mailVia: mailVia(env), finsConnected: finsReady(env), me: user.name, customDivs: await customUnits(db, await siteConfig(env, url.origin)), hidden: [...await hiddenUnits(db)], listed: [...await keptUnits(db)], opts: await hiveOpts(db), codeRoutes: see("inbox") ? await codeRoutes(db) : { rows: [] }, wordRoutes: see("inbox") ? await wordRoutes(db) : { rows: [] },
           panels, level, maxAuto: MAX_AUTO_REMINDERS,
         };
         // Division contact lists and section emails: full Hive access only.
@@ -1240,9 +1246,11 @@ export async function onRequest(context) {
         const stmts = [db.prepare("DELETE FROM hive_contacts WHERE division = ?").bind(id)];
         if (cus.some((d) => d.id === id)) stmts.push(db.prepare("UPDATE settings SET v = ?, by = ?, at = ? WHERE k = 'hive_customdivs'").bind(JSON.stringify(cus.filter((d) => d.id !== id).map(({ id: i, name }) => ({ id: i, name }))), user.name, t));
         if (permSections(scfg).some((d) => d.id === id)) { hid.add(id); stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_hidden', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify([...hid]), user.name, t)); }
-        const kept = cr.rows.filter((r) => r.src !== "code" || (r.divs || []).length).map((r) => ({ ...r, divs: (r.divs || []).filter((d) => d !== id) }));
+        const kept = cr.rows.map((r) => ({ ...r, divs: (r.divs || []).filter((d) => d !== id) }));
         const n = cr.rows.filter((r) => (r.divs || []).includes(id)).length;
-        if (n) stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_coderoutes', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify({ rows: kept.filter((r) => r.src !== "code"), file: cr.file, by: user.name, at: t }), user.name, t));
+        if (n) stmts.push(putRoutes(db, kept, cr.file, user.name, t));
+        const kl = await keptUnits(db);
+        if (kl.delete(id)) stmts.push(putKept(db, kl, user.name, t));
         const wr = await wordRoutes(db);
         if (wr.rows.some((r) => (r.divs || []).includes(id))) stmts.push(putWords(db, wr.rows.map((r) => ({ ...r, divs: (r.divs || []).filter((d) => d !== id) })), user.name, t));
         stmts.push(logFn(db, "_settings", user.name, `removed the section ${id}${n ? ` (off ${n} routing row${n === 1 ? "" : "s"})` : ""}`));
@@ -1293,7 +1301,14 @@ export async function onRequest(context) {
               db.prepare("INSERT INTO hive_contacts (division, emails, by, at) VALUES (?, ?, ?, ?) ON CONFLICT(division) DO UPDATE SET emails=excluded.emails, by=excluded.by, at=excluded.at").bind(back.id, JSON.stringify({ send, cc }), user.name, t)]);
             return json({ ok: true, id: back.id });
           }
-          if ((scfg.divisions || []).some((d) => String(d.name).toLowerCase() === name.toLowerCase())) return bad("That’s one of the office’s divisions. To bring it back, pick it for a Code reference in the routing table, then add its emails here.");
+          const own = (scfg.divisions || []).find((d) => String(d.name).toLowerCase() === name.toLowerCase() && (d.dept !== "executive" || d.id === hiveUnit(d.id)));
+          if (own) { // one of the office's own divisions: put it on the list with these emails
+            const kl = await keptUnits(db);
+            if (kl.has(own.id)) return bad("There's already a section with that name.");
+            if (!send.length) return bad("Add at least one email address to send requests to.");
+            await db.batch([putKept(db, kl.add(own.id), user.name, t), db.prepare("INSERT INTO hive_contacts (division, emails, by, at) VALUES (?, ?, ?, ?) ON CONFLICT(division) DO UPDATE SET emails=excluded.emails, by=excluded.by, at=excluded.at").bind(own.id, JSON.stringify({ send, cc }), user.name, t)]);
+            return json({ ok: true, id: own.id });
+          }
           if (!send.length) return bad("Add at least one email address to send requests to.");
           const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "unit";
           id = `cu-${slug}-${frand(2)}`;
@@ -1303,53 +1318,65 @@ export async function onRequest(context) {
         if (cur) await refreshOpenRequests(db, [id]);
         return json({ ok: true, id });
       }
-      // Code-to-division routing table (Hive → Settings), settings key hive_coderoutes: { rows: [{ c, d, divs, src }], file, by, at }.
-      //   { action: "replace" | "merge", rows, file }  an uploaded spreadsheet ("replace" keeps rows added by hand)
-      //   { action: "set", row }                         add or change one row      { action: "delete", c }
+      // Every title's chapters, for the Routing Table's drop-downs: { "13": [["13-1", "Department of Commerce"], …] }.
+      if (route === "hive/code" && method === "GET") return json({ chapters: UTAH_CHAPTERS });
+      // The Routing Table (Hive → Settings), settings key hive_coderoutes: { rows: [{ c, d, divs }], file, by, at }.
+      //   { action: "set", row: { c, divs } }  a title's or chapter's divisions (a chapter gets a row of its own)
+      //   { action: "delete", c }              a chapter goes back under its title; a title loses its divisions
+      //   { action: "replace" | "merge", rows, file }  an uploaded spreadsheet. Chapters that go where their title goes are
+      //                                        folded into it; anything that isn't in the Utah Code is skipped.
       if (route === "hive/coderoutes" && method === "POST") {
-        // A title and chapter (67-5) or section (13-2-6), or a whole title (63G) from the fiscal note rules.
-        const CODE = /^(?:[A-Za-z0-9.]{1,8}(?:-[A-Za-z0-9.]{1,10}){1,2}|\d{1,3}[A-Za-z]{0,2})$/;
-        const clean = (r) => { r = r && typeof r === "object" ? r : {}; const c = String(r.c || "").replace(/\s+/g, ""); if (!CODE.test(c)) return null;
-          return { c, d: String(r.d || "").replace(/\s+/g, " ").trim().slice(0, 200), divs: [...new Set((Array.isArray(r.divs) ? r.divs : []).map(String).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 12), src: r.src === "hand" ? "hand" : "sheet" }; };
+        const clean = (r) => { r = r && typeof r === "object" ? r : {}; const c = codeRef(r.c); if (!c) return null;
+          return { c, d: codeName(c, String(r.d || "").replace(/\s+/g, " ").slice(0, 200)), divs: [...new Set((Array.isArray(r.divs) ? r.divs : []).map(String).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 12) }; };
         const cur = await codeRoutes(db);
-        const map = new Map(cur.rows.map((r) => [r.c.toLowerCase(), r]));
-        let file = cur.file || "";
-        if (body.action === "delete") map.delete(String(body.c || "").toLowerCase());
-        else if (body.action === "set") { const r = clean(body.row); if (!r) return bad("Enter a Code reference like 67-5 or 13-2-6."); map.set(r.c.toLowerCase(), r); }
+        let map = new Map(cur.rows.map((r) => [r.c.toLowerCase(), r]));
+        let file = cur.file || "", folded = 0, skipped = [], note = "";
+        if (body.action === "delete") { map.delete(codeRef(body.c).toLowerCase()); note = `${String(body.c || "").slice(0, 40)} put back under its title`; }
+        else if (body.action === "set") { const r = clean(body.row); if (!r) return bad("That isn’t in the Utah Code. Enter a title or chapter, like 67 or 67-5."); map.set(r.c.toLowerCase(), r); note = `${r.c} → ${r.divs.join(", ") || "no division of its own"}`; }
         else if (body.action === "replace" || body.action === "merge") {
-          const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 4000).map((r) => clean({ ...r, src: "sheet" })).filter(Boolean);
-          if (!rows.length) return bad("No Code references in that file.");
-          if (body.action === "replace") for (const [k, r] of [...map]) if (r.src !== "hand") map.delete(k);
-          for (const r of rows) { const o = map.get(r.c.toLowerCase()); map.set(r.c.toLowerCase(), o && o.src === "hand" && !r.divs.length ? o : { ...r, divs: r.divs.length ? r.divs : (o ? o.divs : []) }); }
-          file = String(body.file || "").slice(0, 120);
+          const given = (Array.isArray(body.rows) ? body.rows : []).slice(0, 4000);
+          skipped = [...new Set(given.filter((r) => r && r.c && !codeRef(r.c)).map((r) => String(r.c).slice(0, 20)))];
+          const rows = given.map(clean).filter(Boolean);
+          if (!rows.length) return bad("No Utah Code references in that file.");
+          // Chapters that already have their own row keep it.
+          const keep = new Set(body.action === "merge" ? cur.rows.filter((r) => /-/.test(r.c)).map((r) => r.c.toLowerCase()) : []);
+          if (body.action === "replace") map = new Map();
+          for (const r of rows) { const o = map.get(r.c.toLowerCase()); map.set(r.c.toLowerCase(), { ...r, divs: r.divs.length ? r.divs : (o ? o.divs : []) }); }
+          const f = foldRoutes([...map.values()], keep); folded = f.folded;
+          map = new Map(f.rows.map((r) => [r.c.toLowerCase(), r]));
+          file = String(body.file || "").slice(0, 120); note = `${body.action === "replace" ? "replaced the table with" : "imported"} ${file}`;
         } else return bad("Unknown action");
-        const v = { rows: [...map.values()].sort((a, b) => a.c.localeCompare(b.c, "en", { numeric: true })), file, by: user.name, at: t };
-        await db.batch([db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_coderoutes', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(v), user.name, t),
-          logFn(db, "_settings", user.name, body.action === "set" ? `routing: ${String((body.row || {}).c)} → ${((body.row || {}).divs || []).join(", ") || "no division"}` : body.action === "delete" ? `routing: deleted ${body.c}` : `routing: ${body.action === "replace" ? "replaced the table with" : "imported"} ${file} (${v.rows.length} rows)`)]);
-        return json({ ok: true, count: v.rows.length });
+        const rows = [...map.values()], kl = await keepUnits(db, [...cur.rows, ...rows], user.name, t);
+        await db.batch([putRoutes(db, rows, file, user.name, t), ...(kl ? [kl] : []), logFn(db, "_settings", user.name, `routing: ${note}`)]);
+        return json({ ok: true, count: setRows(rows).length, folded, skipped });
       }
-      // Keyword routing: { action: "set", row: { k, divs, full }, was } adds or changes one row ("was" is its old words);
-      //   { action: "merge", rows } adds an uploaded list; { action: "delete", k }
+      // Keyword rules: { action: "set", row: { k, c, divs, full }, was: { k, c } } adds or changes one ("was" is the rule it
+      //   replaces); { action: "merge", rows } adds an uploaded list; { action: "delete", k, c }
       if (route === "hive/wordroutes" && method === "POST") {
         const HA = globalThis.HiveAssess;
         const clean = (r) => { r = r && typeof r === "object" ? r : {}; const terms = [...new Map(HA.wordTerms(String(r.k || "").slice(0, 400)).map((x) => [x.toLowerCase(), x])).values()].slice(0, 20); if (!terms.length) return null;
-          return { k: terms.join(", "), divs: [...new Set((Array.isArray(r.divs) ? r.divs : []).map(String).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 12), full: r.full === true }; };
-        const cur = await wordRoutes(db), map = new Map(cur.rows.map((r) => [r.k.toLowerCase(), r]));
+          const c = codeRef(r.c); if (r.c && !c) return null;
+          return { k: terms.join(", "), c, divs: [...new Set((Array.isArray(r.divs) ? r.divs : []).map(String).filter((d) => DIV_RE.test(d)).map(hiveUnit))].slice(0, 12), full: r.full === true }; };
+        const cur = await wordRoutes(db), map = new Map(cur.rows.map((r) => [ruleKey(r), r]));
+        const say = (r) => `“${String(r.k || "").slice(0, 120)}”${r.c ? ` in ${String(r.c).slice(0, 20)}` : ""}`;
+        const was = typeof body.was === "string" ? { k: body.was } : body.was;
         let note = "";
-        if (body.action === "delete") { map.delete(String(body.k || "").toLowerCase()); note = `deleted ${String(body.k || "").slice(0, 120)}`; }
+        if (body.action === "delete") { map.delete(ruleKey(body)); note = `deleted ${say(body)}`; }
         else if (body.action === "set") {
+          if (body.row && body.row.c && !codeRef(body.row.c)) return bad("That section isn’t in the Utah Code. Enter one like 13 or 13-10, or leave it blank.");
           const r = clean(body.row); if (!r) return bad("Enter a word or phrase, like drone or student loan.");
-          if (body.was) map.delete(String(body.was).toLowerCase());
-          map.set(r.k.toLowerCase(), r); note = `${r.k} → ${r.divs.join(", ") || "no division"}`;
+          if (was && was.k) map.delete(ruleKey(was));
+          map.set(ruleKey(r), r); note = `${say(r)} → ${r.divs.join(", ") || "no division"}`;
         } else if (body.action === "merge") {
           const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 1000).map(clean).filter((r) => r && r.divs.length);
           if (!rows.length) return bad("No keywords with a division in that file.");
-          for (const r of rows) { const o = map.get(r.k.toLowerCase()); map.set(r.k.toLowerCase(), o ? { ...o, divs: [...new Set([...o.divs, ...r.divs])].slice(0, 12), full: o.full || r.full } : r); }
+          for (const r of rows) { const o = map.get(ruleKey(r)); map.set(ruleKey(r), o ? { ...o, divs: [...new Set([...o.divs, ...r.divs])].slice(0, 12), full: o.full || r.full } : r); }
           note = `imported ${rows.length} rows`;
         } else return bad("Unknown action");
         if (map.size > 1500) return bad("That’s more keywords than the Hive holds (1,500).");
-        const rows = [...map.values()].sort((a, b) => a.k.localeCompare(b.k, "en", { sensitivity: "base" }));
-        await db.batch([putWords(db, rows, user.name, t), logFn(db, "_settings", user.name, `keyword routing: ${note}`)]);
+        const rows = [...map.values()].sort((a, b) => a.k.localeCompare(b.k, "en", { sensitivity: "base" }) || byCode(a, b));
+        const kl = await keepUnits(db, [...cur.rows, ...rows], user.name, t);
+        await db.batch([putWords(db, rows, user.name, t), ...(kl ? [kl] : []), logFn(db, "_settings", user.name, `keyword rule: ${note}`)]);
         return json({ ok: true, count: rows.length });
       }
       // Finance review: mark a division's state fiscal impact answer reviewed (Finance accounts and full Hive access).

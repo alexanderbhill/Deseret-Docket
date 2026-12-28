@@ -3,6 +3,12 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-28','One Routing Table for the Hive',[
+   'Hive → Settings opens with the <b>Routing Table</b>. It lists the titles of the Utah Code; click a title’s number to see its chapters and give one a row of its own. The rest of the title keeps going where the title goes.',
+   'Keyword rules are part of the table now, and a rule can need both a word or phrase <b>and</b> a section of Code. The menus offer only the sections under Sections and their emails.',
+   '<b>Download .csv</b> exports the table, with the names and email addresses of who gets each request if you want them.',
+   'The Hive’s emails say which other divisions are getting the same bill, and hovering over an award on the Leaderboard says what it means.',
+   'A news story is tied to a bill only when it gives the bill’s number, or its title in a story about legislation.']],
  ['2026-12-27','Hive: send bills by keyword, and an Apis tab for the aide-de-camp',[
    'Hive → Settings has <b>Keyword routing</b>: words and phrases (drone, student loan, prosecut*), each with the division that should see any bill that uses them. The Inbox suggests those divisions alongside the ones from the Code routing table and says which word matched.',
    'As you type a keyword, it shows how many bills this session use it. A keyword can look at the title and summary only, or at the full bill text, and a spreadsheet of keywords can be imported.',

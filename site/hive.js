@@ -11,7 +11,7 @@ let FH=null, FHVIEW='inbox', FHI=0, FHFILTER='all', AIDATA={};
 // doesn't act on the next card before you've seen it.
 let FHSELS={}, FHCUR=null, FHN=0, FHBUSY=false, FHCOOL=0, FHADDOPEN=false;
 // Hive → Settings: which tiles are open (they start folded up).
-const FHSETOPEN=new Set();
+const FHSETOPEN=new Set(['Routing Table']); // open to start with; the rest are folded
 function fhSel(id,ai){const s=FHSELS[id]||(FHSELS[id]={divs:[],touched:false});if(!s.touched)s.divs=((ai&&ai.divs)||[]).slice();return s}
 // Answered list: which bills to show (fiscal impact first, so whoever enters answers in FiNS sees those) and Finance review's tab.
 let FHANS=lsGet('docket-fh-ans2','all'), FHFIN='todo';
@@ -35,18 +35,19 @@ let fhLastAct=Date.now(), fhPingAt=0;
 
 // ---------- the assessment shown on each card: the AI's when the data update has one, otherwise automatic.
 // It covers every kind of impact the division's form asks about, not just money, and where the bill goes comes first
-// from the Code-to-division routing table (Settings), then the AI or keyword suggestion. The same code (assess.js) runs
+// from the Routing Table (Settings), then the AI or keyword suggestion. The same code (assess.js) runs
 // on the server when a bill is routed, so the browser only sends the bill's id and the divisions picked.
 function loadAI(s){if(AIDATA[s]!==undefined)return;AIDATA[s]=null;getJSON(`data/${s}/ai.json`).then(j=>{AIDATA[s]=j||{};if(location.hash.startsWith('#hive'))route(true)}).catch(()=>{AIDATA[s]={}})}
 const IMPACT_KINDS=HiveAssess.IMPACT_KINDS;
 const LEVEL_LABEL={likely:'Likely',unlikely:'Not likely',unsure:'Not sure'};
 const hpText=b=>((TEXT[b.session]||{})[b.num]||[]).filter(p=>p[0]==='Highlighted provisions').map(p=>p[1].replace(/[\u0001\u0002]/g,'')).join(' ');
-// ---------- Code-to-division routing (Hive → Settings): the most reliable way to know where a bill goes.
-// FH.codeRoutes.rows: [{ c: "67-5", d: "Attorney General", divs: ["ex-executive"], src: "sheet" | "hand" }].
+// ---------- the Routing Table (Hive → Settings): the most reliable way to know where a bill goes.
+// FH.codeRoutes.rows: [{ c: "67", d: "State Officers and Employees", divs: ["ex-executive"] }]: every title, and
+// the chapters (67-5) someone gave a row of their own.
 const codeRows=()=>((FH&&FH.codeRoutes&&FH.codeRoutes.rows)||[]);
 const fhRouteOk=d=>fhDivs().some(x=>x.id===d);
 function codeRoute(b){return HiveAssess.codeRoute(b,codeRows(),fhRouteOk)}
-// Keyword routing: FH.wordRoutes.rows: [{ k: "drone, unmanned aircraft", divs: ["cv-…"], full: true|false }].
+// Its keyword rules: FH.wordRoutes.rows: [{ k: "drone, unmanned aircraft", c: "72-10" or "", divs: ["cv-…"], full: true|false }].
 const wordRows=()=>((FH&&FH.wordRoutes&&FH.wordRoutes.rows)||[]);
 // The bill's whole text without what it strikes out, for keyword rows that look past the summary.
 const FULLTX=new Map();
@@ -139,7 +140,7 @@ function pageHive(){
   return shell('hive',`
    <div class="card fh-head"><div class="fh-title"><div><h2>Hive</h2><p class="desc">Route each new bill and substitute to the divisions that should estimate its impact. Divisions answer by email; their answers land here.</p>${fhAll()?'':fhFin()?'<p class="small rev-banner">Finance: every answer that says a bill would affect the state’s finances, in full. Mark each one reviewed, and check <b>Entered in FiNS</b> on Answered once it’s in FiNS.</p>':'<p class="small rev-banner">You can look at the parts of the Hive an admin turned on for you. Only the Executive Team and the point of contact can route or remind.</p>'}${walkBtn('hive')}</div>${fhSee('accuracy')?fhAccuracy():''}</div>
     ${q.length?`<div class="fh-queue" role="status"><b>${plural(qBills,'bill')} queued for ${plural(qDivs,'division')}.</b> <span>One email per division goes out when you leave the Hive, sign out, or after 10 idle minutes.</span><button class="btn sm primary" id="fhSend">Send now</button></div>`:''}
-    ${!fhAll()?'':FH.email&&!FH.email.on?`<div class="fh-note"><b>Send emails is off</b> (Admin → Email), so nothing is sent: messages are saved to the <a href="#hive" data-fhview="settings">Outbox</a>. Everything else works, including the answer links.</div>`:FH.mailReady?'':`<div class="fh-note">Email isn’t connected yet, so messages are saved to the <a href="#hive" data-fhview="settings">Outbox</a> instead of being sent. Everything else works, including the answer links.</div>`}
+    ${!fhAll()?'':FH.email&&!FH.email.on?`<div class="fh-note"><b>Send emails is off</b> (Admin → Email), so nothing is sent: messages are saved to the <a href="#hive" data-fhview="settings" data-fhopen="Outbox">Outbox</a>. Everything else works, including the answer links.</div>`:FH.mailReady?'':`<div class="fh-note">Email isn’t connected yet, so messages are saved to the <a href="#hive" data-fhview="settings" data-fhopen="Outbox">Outbox</a> instead of being sent. Everything else works, including the answer links.</div>`}
     <nav class="fh-tabs" aria-label="Hive views">${views.map(([k,l,n])=>`<button type="button" data-fhview="${k}" class="${FHVIEW===k?'on':''}" aria-pressed="${FHVIEW===k}">${ic(FHTABIC[k]||'list')}${l}${n!==''?` <span class="n">${n}</span>`:''}</button>`).join('')}</nav></div>
    ${body}`);
 }
@@ -157,8 +158,8 @@ function fhAccuracy(){
 // The permanent Hive sections (config.json → hiveSections) come next, under their own heading.
 const fhAllUnits=()=>[...CONFIG.divisions.filter(d=>d.dept!=='executive'||d.id==='ex-executive'),...hiveSecs(),...FH_CUSTOM];
 // The Hive doesn't use the office's departments and divisions: it sends only to the sections the Code routing table
-// names (Settings → Code-to-division routing), plus the sections added there by hand. One flat list, A to Z.
-const fhDivs=()=>{const hid=new Set((FH&&FH.hidden)||[]);const ids=new Set([...codeRows().flatMap(r=>r.divs||[]),...wordRows().flatMap(r=>r.divs||[]),...hiveSecs().filter(d=>!hid.has(d.id)).map(d=>d.id),...FH_CUSTOM.map(d=>d.id)]);
+// names (Settings → Routing Table), plus the ones added under Sections and their emails. One flat list, A to Z.
+const fhDivs=()=>{const hid=new Set((FH&&FH.hidden)||[]);const ids=new Set([...codeRows().flatMap(r=>r.divs||[]),...wordRows().flatMap(r=>r.divs||[]),...((FH&&FH.listed)||[]),...hiveSecs().filter(d=>!hid.has(d.id)).map(d=>d.id),...FH_CUSTOM.map(d=>d.id)]);
   return fhAllUnits().filter(d=>ids.has(d.id)).sort((a,b)=>a.name.localeCompare(b.name))};
 function fhOpts(skip,cur,all){return (all?fhAllUnits().slice().sort((a,b)=>a.name.localeCompare(b.name)):fhDivs()).filter(x=>!(skip||[]).includes(x.id)).map(x=>`<option value="${x.id}" ${cur===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}
 const fhWho=d=>(c=>c.send.length?`To: ${c.send.map(x=>x.n||x.e).join(', ')}${fhCcAll(c).length?' · CC: '+fhCcAll(c).map(x=>x.n||x.e).join(', '):''}`:'No contacts yet: add them under Settings → Sections and their emails')(fhContact(d));
@@ -182,7 +183,7 @@ function fhInbox(list){
     ${fm?`<div class="fh-prev small"><b>FiNS email</b>${fm.received?` · ${fmtLong(new Date(fm.received))}`:''}${fm.sponsor?` · Sponsor: ${esc(fm.sponsor)}`:''}${fm.analyst?` · Analyst: ${esc(fm.analyst)}`:''}${fm.attorney?` · Drafting attorney: ${esc(fm.attorney)}`:''} · <a href="${esc(fm.url||'#')}" target="_blank" rel="noopener">Bill on le.utah.gov</a></div>`:''}
     ${fhSummaries()?`<div class="fh-ai ${ai.need}"><div><span class="pill ${NEED_CLS[ai.need]}">${NEED_LABEL[ai.need]}</span> <b>${ai.src==='ai'?'AI assessment':'Automatic assessment'}</b> <span class="tiny muted">${ai.conf}% confident</span></div>${(ai.kinds||[]).length?`<ul class="fh-kinds small">${ai.kinds.map(k=>`<li><span class="pill tiny ${NEED_CLS[k.level]}">${LEVEL_LABEL[k.level]}</span> <b>${esc((IMPACT_KINDS.find(x=>x[0]===k.k)||[,''])[1])}</b>: ${esc(k.why)}</li>`).join('')}</ul>`:`<div class="small">${esc(ai.why)}.</div>`}</div>`:''}
     ${prev?`<div class="fh-prev small"><b>Earlier version (${esc(prev.version)}):</b> ${pr.length?pr.map(r=>`${esc(divName(r.division))}: ${fhAnswerText(r)}`).join(' · '):esc(prev.status==='cleared'?'No request was needed.':prev.status==='excluded'?'Left out of the fiscal note process.':'Not answered yet.')}</div>`:''}
-    <span class="flabel" style="margin-top:14px">Send to</span>${ai.route&&ai.route.src==='code'?`<div class="tiny muted" style="margin-bottom:4px">Suggested by the Code routing table: ${esc(codeRoute(b).codes.slice(0,4).map(r=>`${r.c} ${r.d}`).join('; '))}</div>`:ai.route&&ai.route.src==='words'?'':codeRows().length&&(b.secs||[]).length?`<div class="tiny muted" style="margin-bottom:4px">None of its Code sections (${esc(b.secs.slice(0,4).join(', '))}${b.secs.length>4?'…':''}) are in the routing table, so this comes from the bill’s subject and wording.</div>`:''}${((ai.route||{}).words||[]).length?`<div class="tiny muted" style="margin-bottom:4px">Suggested by keyword: ${ai.route.words.slice(0,4).map(w=>`“${esc(w.hit)}”${w.where==='text'?' in the bill text':''}`).join(', ')}</div>`:''}${divChips(sel.divs,ai)}</div>
+    <span class="flabel" style="margin-top:14px">Send to</span>${ai.route&&ai.route.src==='code'?`<div class="tiny muted" style="margin-bottom:4px">Suggested by the Routing Table: ${esc(codeRoute(b).codes.slice(0,4).map(r=>`${/-/.test(r.c)?'':'Title '}${r.c} ${r.d}`).join('; '))}</div>`:ai.route&&ai.route.src==='words'?'':codeRows().length&&(b.secs||[]).length?`<div class="tiny muted" style="margin-bottom:4px">None of its Code sections (${esc(b.secs.slice(0,4).join(', '))}${b.secs.length>4?'…':''}) have a division in the Routing Table, so this comes from the bill’s subject and wording.</div>`:''}${((ai.route||{}).words||[]).length?`<div class="tiny muted" style="margin-bottom:4px">Suggested by keyword: ${ai.route.words.slice(0,4).map(w=>`“${esc(w.hit)}”${w.c?` with ${esc(w.c)}`:''}${w.where==='text'?' in the bill text':''}`).join(', ')}</div>`:''}${divChips(sel.divs,ai)}</div>
     <div class="fh-actions"><button class="btn" data-fhgo="-1" ${FHI?'':'disabled'}>← Back</button><span class="grow"></span><button class="btn" data-fhgo="1" ${FHI<list.length-1?'':'disabled'}>Skip →</button>${fhAll()?`<button class="btn" id="fhOut" ${busy} title="Take this bill out of the fiscal note process. It’s flagged and kept under Left out until you put it back. (L)">${ic('flag')}Leave out</button><button class="btn primary" id="fhQueue" ${sel.divs.length&&!FHBUSY?'':'disabled'}>${FHBUSY?'Saving…':`Queue for ${plural(sel.divs.length,'division')}`}</button>`:''}</div>
    </article></div></div>`;
 }
@@ -327,7 +328,7 @@ function fhBoard(){
   const weekly=rows.filter(r=>r.wk!=null).sort((a,b)=>a.wk-b.wk)[0];
   return `<div class="card fh-boardcard"><div class="fh-boardhead"><div><h2>Leaderboard</h2><p class="desc">Ranked by how many of their requests each section answers and how fast. Answering every bill in an hour beats answering half of them in ten minutes.</p></div>${rows.length?`<button type="button" class="btn" id="fhShare">${ic('share')}Share the standings</button>`:''}</div>
    ${weekly?`<div class="fh-weekly">${ic('trophy')}<b>This week’s fastest:</b> ${esc(divName(weekly.d))}, typically answering in ${FH_HR(weekly.wk)}</div>`:''}
-   ${rows.length?`<ol class="fh-board">${rows.map((r,i)=>`<li><span class="rk ${i<3?'m'+(i+1):''}">${i+1}</span><span><b>${esc(divName(r.d))}</b><div class="badges">${fhBadges(r,i).map(([n,t])=>`<span class="bdg" title="${esc(t)}">${esc(n)}</span>`).join('')}</div></span><span class="v"><b>${r.score}</b> pts<span class="tiny muted">${r.ans} of ${r.n} answered · typically ${FH_HR(r.med)}</span></span></li>`).join('')}</ol>`:'<p class="empty">The board fills in as sections answer.</p>'}
+   ${rows.length?`<ol class="fh-board">${rows.map((r,i)=>`<li><span class="rk ${i<3?'m'+(i+1):''}">${i+1}</span><span><b>${esc(divName(r.d))}</b><div class="badges">${fhBadges(r,i).map(([n,t])=>`<span class="bdg" tabindex="0" data-full="${esc(t)}">${esc(n)}</span>`).join('')}</div></span><span class="v"><b>${r.score}</b> pts<span class="tiny muted">${r.ans} of ${r.n} answered · typically ${FH_HR(r.med)}</span></span></li>`).join('')}</ol>`:'<p class="empty">The board fills in as sections answer.</p>'}
    ${rows.length?`<details class="small" style="margin-top:10px"><summary>How the names are earned</summary><ul class="fh-badgekey">${[['Queen Bee','Top of the board'],['Full Comb','Answered every request (3 or more)'],['Same-Day Swarm','80% or more answered within a day'],['Lightning Wings','Typically answers in under an hour'],['Quick Buzz','Typically answers in under four hours'],['Nectar Rush','Answered one within 15 minutes'],['Busy Bee','10 or more answers'],['Worker Bee','25 or more answers'],['Hive Mind','5 or more answers and never “wrong section”'],['Early Bird','Answered before 8 a.m.'],['Night Owl','Answered after 8 p.m.'],['Waggle Dancer','Twice as fast this week as usual']].map(([n,t])=>`<li><span class="bdg">${n}</span> ${t}</li>`).join('')}</ul></details>`:''}</div>`;
 }
 // Share: a picture of the standings, to text or email (the phone's share sheet where there is one, otherwise a download).
@@ -363,11 +364,11 @@ function fhMatchDivs(txt){
     if(d)out.add(d.id)}
   return [...out];
 }
-// ---------- Code-to-division routing: upload, preview, apply; or add rows by hand.
+// ---------- Code-to-division routing: upload, preview, apply. (The Routing Table itself is fhCodeCard below.)
 // The FIRST sheet of the workbook is the routing table: the first thing the Inbox looks at to suggest where a bill goes.
 // Other sheets are only references: an email directory (Division, Name, Email columns) puts names on the addresses, and a
 // "Fiscal Note Rules" sheet adds whole Code titles and chapters the first sheet doesn't list (rules marked "ok" only).
-let FHCODE=null, FHCQ='', FHCONLY=false, FHCN=40;
+let FHCODE=null, FHCQ='', FHCONLY=false;
 const CODE_RE=/^[A-Z]{0,2}\d{1,3}[A-Z]{0,2}-\d{1,4}[a-z]{0,2}(?:-\d+(?:\.\d+)?)?$/i;
 const TITLE_RE=/^\d{1,3}[A-Z]{0,2}$/i; // a whole Code title, like 4 or 63G (from the rules sheet)
 const normCode=x=>String(x||'').replace(/\s+/g,'').replace(/^Utah\s*Code/i,'').replace(/[§.]+$/,'');
@@ -456,7 +457,7 @@ function fhCodeParse(sheets,file){
     const c=normCode(String(x.code).replace(/^(title|chapter)\s*/i,''));if(!(CODE_RE.test(c)||TITLE_RE.test(c))||have.has(c.toLowerCase()))continue;
     const u=unitOf(x.div);const ex=raw.find(r=>r.c.toLowerCase()===c.toLowerCase()&&r.rule);
     if(ex){if(!ex.units.some(v=>key(v)===key(u)))ex.units.push(u);continue}
-    raw.push({c,d:`${x.what||''} (${rules.name})`.trim(),units:[u],send:[],cc:[],rule:true});ruleN++}
+    raw.push({c,d:x.what||'',units:[u],send:[],cc:[],rule:true});ruleN++}
   // Match each division to the site's divisions; unknown ones become new sections with their own emails.
   const by=new Map(), unmatched=new Map(), contacts={};
   for(const r of raw){const cur=by.get(r.c.toLowerCase())||{c:r.c,d:[],divs:[],send:r.send,cc:r.cc,txt:[],agency:[],rule:!!r.rule};
@@ -471,79 +472,115 @@ function fhCodeParse(sheets,file){
   return {file:file.name,sheet:main.name,rows:out,unmatched:[...unmatched.values()],contacts,skipped,rules:ruleN,named:Object.keys(names).length,replace:false,keepHand:true};
 }
 function fhCodeCard(){
-  const R=codeRows(), P=FHCODE&&FHCODE.rows;
-  const q=FHCQ.toLowerCase();
-  const list=R.filter(r=>(!FHCONLY||!(r.divs||[]).length)&&(!q||r.c.toLowerCase().includes(q)||(r.d||'').toLowerCase().includes(q)||(r.divs||[]).some(d=>divName(d).toLowerCase().includes(q))));
-  const meta=(FH.codeRoutes||{});
-  const opts=sel=>fhOpts(sel||[],'',true);
-  return `<div class="card"><h2>Code-to-division routing</h2><p class="desc">The most reliable way to know where a bill goes: each Utah Code title and chapter (like <b>67-5</b>) and the division that handles it. When a bill changes a Code section under a row here, the Inbox suggests that row’s division. Bills whose Code sections aren’t listed go by the keywords below, then fall back to the bill’s subject and wording.</p>
-   <p class="small muted">${R.length?`${plural(R.length,'Code reference')} · ${R.filter(r=>(r.divs||[]).length).length} with a division${meta.at?` · last changed ${fmtMD(new Date(meta.at))} by ${esc(pn(meta.by||''))}${meta.file?` (${esc(meta.file)})`:''}`:''}`:'No routing table yet.'}</p>
-   <div class="filters"><div class="field"><label for="fhCodeFile">Upload a spreadsheet</label><input type="file" id="fhCodeFile" accept=".xlsx,.xls,.csv,.txt"></div></div>
-   <p class="tiny muted">The <b>first sheet</b> is the routing table, and it’s the first thing the Inbox looks at to suggest where a bill goes. The site finds its heading row and the column of Code references by itself, plus a Description column, a Division column (one division per line; “Division (agency)” is read as the division), and Send To and CC email columns. A division the site doesn’t have becomes a new section with its own emails. Other sheets are only references: an email directory puts names on the addresses, and a Fiscal Note Rules sheet adds whole Code titles and chapters the first sheet doesn’t list (rules marked “ok” only). You’ll see a preview first.</p>
-   ${FHCODE&&FHCODE.err?`<p class="small" style="color:var(--maroon)">${esc(FHCODE.err)}</p>`:''}
-   ${P?`<div class="fh-prev small"><b>${esc(FHCODE.file)}</b>${FHCODE.sheet?` (sheet “${esc(FHCODE.sheet)}”)`:''}: ${plural(P.length,'Code reference')}${FHCODE.rules?` (${FHCODE.rules} from the Fiscal Note Rules sheet)`:''}${FHCODE.named?` · names for ${plural(FHCODE.named,'email address','email addresses')} from the email directory`:''} · ${P.filter(r=>r.divs.length).length} matched to a division the site already has · ${P.filter(r=>r.send.length||r.cc.length).length} with emails${FHCODE.skipped?` · ${FHCODE.skipped} rows skipped (no Code reference)`:''}
-     ${FHCODE.unmatched.length?`<div style="margin-top:6px"><b>Division names the site doesn’t know:</b> ${FHCODE.unmatched.map(u=>`${esc(u.name)} (${plural(u.codes.length,'code')}${u.send.length||u.cc.length?`, ${FH_CUSTOM.some(d=>d.name.toLowerCase()===u.name.toLowerCase())?'updates its section, adding':'becomes a new section emailing'} ${esc(fhPeopleStr(u.send.length?u.send:u.cc))}${u.send.length?'':' (the sheet lists them only as CC, so they’ll get the requests)'}`:', no emails: pick a division for these rows after importing'})${(u.shared||[]).length?` <span style="color:var(--maroon)">${ic('alert')}always listed together with ${esc(u.shared.join(', '))}, so they share these addresses: check them under Sections and their emails after importing</span>`:''}`).join('; ')}</div>`:''}
-     ${P.some(r=>r.divs.length||r.txt.length)?'':'<div style="margin-top:6px">This file has no division column yet, so the references come in without divisions. Add a Division column and upload again, or pick a division for each row below.</div>'}</div>
-    <div class="tablewrap" style="max-height:280px;overflow:auto"><table class="compact"><thead><tr><th>Code</th><th>Description</th><th>Division</th><th>Emails</th></tr></thead><tbody>${P.slice(0,300).map(r=>`<tr><td>${esc(r.c)}</td><td class="small">${esc(r.d)}</td><td class="small">${r.divs.map(divName).map(esc).join(', ')||(r.txt.length?`<i>${esc(r.txt.join(', '))}</i>`:'<span class="muted">—</span>')}</td><td class="tiny">${esc(fhPeopleStr(r.send))}${r.cc.length?` · CC ${esc(fhPeopleStr(r.cc))}`:''}</td></tr>`).join('')}</tbody></table></div>${P.length>300?`<p class="tiny muted">Showing 300 of ${P.length}.</p>`:''}
-    <label class="check"><input type="checkbox" id="fhCodeRepl" ${FHCODE.replace?'checked':''}><span>Replace the whole routing table with this file${R.some(r=>r.src==='hand')?' (rows added by hand are kept)':''}. Unchecked: add these and update matching references.</span></label>
-    <p><button class="btn primary" id="fhCodeApply">Import ${plural(P.length,'reference')}</button> <button class="btn" id="fhCodeCancel">Cancel</button></p>`:''}
-   <h3 style="margin:18px 0 4px">Add a Code reference by hand</h3>
-   <form id="fhCodeAdd" class="fh-caform"><div class="filters"><div class="field"><label for="fhCaCode">Code reference</label><input id="fhCaCode" placeholder="e.g. 67-5 or 13-2-6" required style="width:150px"></div>
-     <div class="field grow"><label for="fhCaDesc">Description <span class="tiny muted">(optional)</span></label><input id="fhCaDesc" maxlength="160" placeholder="e.g. Attorney General"></div>
-     <div class="field"><label for="fhCaDiv">Goes to</label><select id="fhCaDiv"><option value="">Choose a division…</option>${opts()}<option value="__new">＋ A new section, with its emails…</option></select></div></div>
-    <div id="fhCaNew" hidden><div class="filters"><div class="field grow"><label for="fhCaName">Section name</label><input id="fhCaName" maxlength="80" placeholder="e.g. Unclaimed Property Team"></div></div>
-     <div class="filters"><div class="field grow"><label for="fhCaSend">Send (To)</label><input id="fhCaSend" placeholder="Name &lt;name@agutah.gov&gt;, …"></div><div class="field grow"><label for="fhCaCc">CC <span class="tiny muted">(optional)</span></label><input id="fhCaCc" placeholder="Copied on every request"></div></div></div>
-    <p><button class="btn primary">Add</button></p></form>
-   ${R.length?`<h3 style="margin:18px 0 4px">The routing table</h3><div class="filters"><div class="field grow"><label for="fhCq">Find</label><input id="fhCq" value="${esc(FHCQ)}" placeholder="Code, description or division"></div><label class="check" style="align-self:end"><input type="checkbox" id="fhConly" ${FHCONLY?'checked':''}><span>Only rows with no division (${R.filter(r=>!(r.divs||[]).length).length})</span></label></div>
-    <div>${list.slice(0,FHCN).map(r=>`<div class="cr-row"><b>${esc(r.c)}</b><span class="small">${esc(r.d||'')}${r.src==='hand'?' <span class="tiny muted">(added by hand)</span>':''}</span><span>${(r.divs||[]).map(d=>`<span class="chip" tabindex="0" data-full="${esc(divName(d)+'\n'+fhWho(d))}">${esc(divName(d))} <button type="button" class="linkbtn tiny" data-crrm="${esc(r.c)}|${esc(d)}" aria-label="Remove ${esc(divName(d))}">${ic('x')}</button></span>`).join(' ')}<select data-cradd="${esc(r.c)}" aria-label="Add a division for ${esc(r.c)}"><option value="">${(r.divs||[]).length?'+ Add…':'Pick a division…'}</option>${opts(r.divs)}</select></span><button class="btn sm" data-crdel="${esc(r.c)}" aria-label="Delete ${esc(r.c)}">Delete</button></div>`).join('')}</div>
-    ${list.length>FHCN?`<p><button class="btn sm" id="fhCmore">Show more (${list.length-FHCN} left)</button></p>`:list.length?'':'<p class="empty">No rows match.</p>'}`:''}</div>`;
+  if(!FHCH){FHCH={};api('hive/code').then(j=>{FHCH=j.chapters||{};route(true)}).catch(()=>{FHCH=null})}
+  const R=codeRows(),W=wordRows(),q=FHCQ.trim().toLowerCase().replace(/^title\s+/,''),has=x=>String(x||'').toLowerCase().includes(q);
+  const divHit=r=>(r.divs||[]).some(d=>has(divName(d))),hit=r=>has(r.c)||has(r.d)||divHit(r),ruleHit=r=>has(r.k)||has(r.c)||divHit(r);
+  const titles=R.filter(r=>!/-/.test(r.c)),own=t=>R.filter(r=>r.c.startsWith(t+'-')),rulesIn=t=>W.filter(r=>r.c&&(r.c===t||r.c.startsWith(t+'-'))),loose=W.filter(r=>!r.c);
+  const blank=titles.filter(r=>!(r.divs||[]).length).length;
+  // Each title shown, with what under it matches the search: everything when the title itself does.
+  const list=titles.filter(t=>!FHCONLY||!(t.divs||[]).length).map(t=>{const all=!q||hit(t),kids=own(t.c),ch=(FHCH||{})[t.c]||[];
+    return {t,kids:all?kids:kids.filter(hit),rules:all?rulesIn(t.c):rulesIn(t.c).filter(ruleHit),ch:all?ch:ch.filter(c=>has(c[0])||has(c[1])),all}}).filter(x=>x.all||x.kids.length||x.rules.length||x.ch.length);
+  const lr=FHCONLY?[]:loose.filter(r=>!q||ruleHit(r));
+  const chips=(r,rm,add,label)=>`<span class="rt-divs">${(r.divs||[]).map(d=>`<span class="chip" tabindex="0" data-full="${esc(divName(d)+'\n'+fhWho(d))}">${esc(divName(d))} <button type="button" class="linkbtn tiny" ${rm(d)} aria-label="Remove ${esc(divName(d))} from ${esc(label)}">${ic('x')}</button></span>`).join('')}<select ${add} aria-label="Add a division for ${esc(label)}"><option value="">${(r.divs||[]).length?'+ Add…':'Pick a division…'}</option>${fhOpts(r.divs)}</select></span>`;
+  const codeChips=r=>chips(r,d=>`data-crrm="${esc(r.c)}|${esc(d)}"`,`data-cradd="${esc(r.c)}"`,r.c);
+  const rule=(r,cls)=>{const k=esc(fhRuleKey(r));return `<div class="rt-row rt-rule ${cls}"><span class="rt-key">${ic('search')}<b>${esc(r.k)}</b></span><span class="rt-name small muted">${r.c?`Only when a bill changes ${/-/.test(r.c)?'':'Title '}${esc(r.c)} · `:''}${r.full?'Looks in the full bill text':'Looks in the title and summary'}</span>${chips(r,d=>`data-wrm="${k}" data-wd="${esc(d)}"`,`data-wadd="${k}"`,r.k)}<span class="rt-act"><button class="btn sm" data-wedit="${k}" aria-label="Edit the rule for ${esc(r.k)}">Edit</button><button class="btn sm" data-wdel="${k}" aria-label="Delete the rule for ${esc(r.k)}">Delete</button></span></div>`};
+  const names=l=>(l||[]).map(d=>`<b>${esc(divName(d))}</b>`).join(' and ');
+  const block=({t,kids,rules,ch,all})=>{const open=FHOPENT.has(t.c)||(!all&&ch.length>0),under=c=>r=>r.c===c||r.c.startsWith(c+'-');
+    const mine=rules.filter(r=>!kids.some(k=>under(k.c)(r)));
+    return `<div class="rt-title"><div class="rt-row"><button type="button" class="rt-code" data-rtopen="${esc(t.c)}" aria-expanded="${open}" title="Show the chapters of Title ${esc(t.c)}">Title ${esc(t.c)}<span class="rt-car" aria-hidden="true"></span></button><span class="rt-name">${esc(t.d)}</span>${codeChips(t)}<span class="rt-act"></span></div>
+     ${open?`<div class="rt-sub"><p class="small">${(t.divs||[]).length?`Every chapter goes to ${names(t.divs)}, except any with a row of its own.`:'No division yet, so these chapters don’t route anything unless one has a row of its own.'}</p>${ch.length?`<ul>${ch.map(([c,d])=>`<li><b>${esc(c)}</b><span>${esc(d)}</span>${R.some(r=>r.c===c)?'<span class="tiny muted">Has its own row</span>':`<button type="button" class="btn sm" data-rtpull="${esc(c)}" aria-label="Give ${esc(c)} its own row">${ic('plus')}Give it its own row</button>`}</li>`).join('')}</ul>`:'<p class="small muted">Loading the chapters…</p>'}</div>`:''}
+     ${mine.map(r=>rule(r,'rt-in')).join('')}
+     ${kids.map(k=>`<div class="rt-row rt-in"><b class="rt-code">${esc(k.c)}</b><span class="rt-name">${esc(k.d||'')}${(k.divs||[]).length?'':`<span class="tiny muted" style="display:block">Goes where Title ${esc(t.c)} goes until you pick a division</span>`}</span>${codeChips(k)}<span class="rt-act"><button class="btn sm" data-crdel="${esc(k.c)}" aria-label="Put ${esc(k.c)} back under Title ${esc(t.c)}">Put back</button></span></div>${rules.filter(under(k.c)).map(r=>rule(r,'rt-in2')).join('')}`).join('')}</div>`};
+  const meta=FH.codeRoutes||{};
+  return `<div class="card" id="fhRouteCard"><h2>Routing Table</h2><p class="desc">Where each bill goes, by the part of the Utah Code it changes and the words it uses. Click a title’s number to see its chapters and give one a row of its own; the rest of that title keeps going where the title goes.</p>
+   <div class="rt-bar"><button type="button" class="btn" id="fhRtCsv">${ic('download')}Download .csv</button><button type="button" class="btn" id="fhRtAdd" aria-expanded="${FHWOPEN}">${ic('plus')}Add a keyword rule</button><span class="grow"></span>${meta.at?`<span class="tiny muted">Last changed ${fmtMD(new Date(meta.at))}${meta.by&&meta.by!=='setup'?` by ${esc(pn(meta.by))}`:''}</span>`:''}</div>
+   ${FHWOPEN?fhRuleForm():''}
+   <div class="filters"><div class="field grow"><label for="fhCq">Find</label><input id="fhCq" type="search" value="${esc(FHCQ)}" placeholder="Code, name, keyword or division"></div><label class="check" style="align-self:end"><input type="checkbox" id="fhConly" ${FHCONLY?'checked':''}><span>Only titles with no division (${blank})</span></label></div>
+   <div class="rt">${list.map(block).join('')}${lr.length?`<h3 class="rt-h">Words and phrases, in any part of the Code</h3>${lr.map(r=>rule(r,'')).join('')}`:''}${list.length||lr.length?'':'<p class="empty">Nothing matches.</p>'}</div>
+   ${fhImportHTML()}</div>`;
 }
-// ---------- keyword routing: words and phrases, each with the sections that should see a bill that uses them.
-let FHW=null, FHWQ='', FHWN=40, FHWERR='';
-const fhWordBills=(k,full)=>{const row=[{k,divs:['x'],full}];return (BILLS[UI.session]||[]).filter(b=>!b.file&&wordHits(b,row).length)};
-function fhWordPreview(k,full){if(!HiveAssess.wordTerms(k).length)return '';const l=fhWordBills(k,full);
-  return l.length?`<b>${plural(l.length,'bill')} this session:</b> ${l.slice(0,8).map(b=>`<a href="${billHref(b)}">${esc(shortNum(b.num))}</a>`).join(', ')}${l.length>8?` and ${l.length-8} more`:''}${l.length>60?'. That’s a lot: a longer phrase would narrow it down.':''}`:'No bills this session use it yet. New ones will be caught as they’re filed.'}
-// A list to import: a column of keywords and a column of divisions (headings like “Keyword” and “Division”).
+// The chapters of every title, which titles are open, and the keyword rule being added or changed.
+let FHCH=null,FHW=null,FHWOPEN=false,FHWERR='';const FHOPENT=new Set();
+const fhRuleKey=r=>`${String(r.k).toLowerCase()}|${String(r.c||'').toLowerCase()}`;
+const fhRuleRow=k=>wordRows().find(r=>fhRuleKey(r)===k);
+const fhWordBills=(k,c,full)=>{const row=[{k,c,divs:['x'],full}];return (BILLS[UI.session]||[]).filter(b=>!b.file&&wordHits(b,row).length)};
+function fhWordPreview(k,c,full){if(!HiveAssess.wordTerms(k).length)return '';const l=fhWordBills(k,c,full);
+  return l.length?`<b>${plural(l.length,'bill')} this session:</b> ${l.slice(0,8).map(b=>`<a href="${billHref(b)}">${esc(shortNum(b.num))}</a>`).join(', ')}${l.length>8?` and ${l.length-8} more`:''}${l.length>60?'. That’s a lot: a longer phrase or a section of Code would narrow it down.':''}`:'No bills this session match yet. New ones will be caught as they’re filed.'}
+// "Title 13", "13", "13-10" and "13-10 Utah Antitrust Act" (picked from the list) all mean the code itself.
+const fhCodeOf=v=>normCode((String(v||'').trim().replace(/^title\s+/i,'').match(/^\S+/)||[''])[0]);
+function fhRuleForm(){const E=FHW||{k:'',c:'',divs:[],full:false};
+  return `<form id="fhWordAdd" class="fh-caform rt-form"><h3>${FHW?'Change this rule':'Add a keyword rule'}</h3><div class="filters"><div class="field grow"><label for="fhWk">Word or phrase</label><input id="fhWk" maxlength="400" required value="${esc(E.k)}" placeholder="e.g. drone, unmanned aircraft" aria-describedby="fhWhelp"></div>
+     <div class="field"><label for="fhWc">And a section of Code <span class="tiny muted">(optional)</span></label><input id="fhWc" list="fhWcl" value="${esc(E.c||'')}" placeholder="e.g. 72 or 72-10" autocomplete="off"><datalist id="fhWcl">${codeRows().filter(r=>!/-/.test(r.c)).map(r=>`<option value="${esc(r.c)}">Title ${esc(r.c)}: ${esc(r.d)}</option>${((FHCH||{})[r.c]||[]).map(([c,d])=>`<option value="${esc(c)}">${esc(c)}: ${esc(d)}</option>`).join('')}`).join('')}</datalist></div>
+     <div class="field"><label for="fhWd">Goes to</label><select id="fhWd" ${FHW&&FHW.divs.length?'':'required'}><option value="">${FHW&&FHW.divs.length?'Keep its divisions':'Choose a division…'}</option>${fhOpts(E.divs)}</select></div></div>
+    <p class="tiny muted" id="fhWhelp">Separate words that mean the same thing with commas; any one is enough. Plurals count, and a star matches any ending: <b>prosecut*</b> finds prosecutor and prosecution. With a section of Code, a bill has to use the words <b>and</b> change that part of the Code. A rule adds its divisions to the ones the bill’s Code sections already go to.</p>
+    <label class="check"><input type="checkbox" id="fhWf" ${E.full?'checked':''}><span>Also look in the full bill text <span class="tiny muted">(finds more, including bills that only mention it in passing)</span></span></label>
+    <p class="small" id="fhWprev" role="status">${FHW?fhWordPreview(E.k,E.c,E.full):''}</p>
+    <p><button class="btn primary">${FHW?'Save':'Add rule'}</button> <button type="button" class="btn" id="fhWcancel">Cancel</button></p></form>`}
+// Bring in a spreadsheet: the office's routing workbook, or a list of keywords.
+function fhImportHTML(){const P=FHCODE&&FHCODE.rows;
+  return `<details class="rt-import" data-keep="rt-import" ${FHCODE||FHWERR?'open':''}><summary>Import a spreadsheet</summary>
+   <div class="filters"><div class="field"><label for="fhCodeFile">Code references and their divisions</label><input type="file" id="fhCodeFile" accept=".xlsx,.xls,.csv,.txt"></div><div class="field"><label for="fhWfile">Keywords and their divisions</label><input type="file" id="fhWfile" accept=".xlsx,.xls,.csv,.txt"></div></div>
+   <p class="tiny muted">For Code references, the <b>first sheet</b> needs a column of references (13 or 13-10) and a Division column, with Send To and CC email columns if you have them. A division the site doesn’t have becomes a new section with its own emails. Chapters that go where their title goes are folded into the title. You’ll see a preview first. A keyword list needs Keyword and Division columns, and can have a Code column.</p>
+   ${FHCODE&&FHCODE.err?`<p class="small" role="alert" style="color:var(--maroon)">${esc(FHCODE.err)}</p>`:''}${FHWERR?`<p class="small" role="alert" style="color:var(--maroon)">${esc(FHWERR)}</p>`:''}
+   ${P?`<div class="fh-prev small"><b>${esc(FHCODE.file)}</b>${FHCODE.sheet?` (sheet “${esc(FHCODE.sheet)}”)`:''}: ${plural(P.length,'Code reference')}${FHCODE.named?` · names for ${plural(FHCODE.named,'email address','email addresses')} from the email directory`:''} · ${P.filter(r=>r.divs.length).length} matched to a division the site already has · ${P.filter(r=>r.send.length||r.cc.length).length} with emails${FHCODE.skipped?` · ${FHCODE.skipped} rows skipped (no Code reference)`:''}
+     ${FHCODE.unmatched.length?`<div style="margin-top:6px"><b>Division names the site doesn’t know:</b> ${FHCODE.unmatched.map(u=>`${esc(u.name)} (${plural(u.codes.length,'code')}${u.send.length||u.cc.length?`, ${FH_CUSTOM.some(d=>d.name.toLowerCase()===u.name.toLowerCase())?'updates its section, adding':'becomes a new section emailing'} ${esc(fhPeopleStr(u.send.length?u.send:u.cc))}${u.send.length?'':' (the sheet lists them only as CC, so they’ll get the requests)'}`:', no emails: pick a division for these rows after importing'})${(u.shared||[]).length?` <span style="color:var(--maroon)">${ic('alert')}always listed together with ${esc(u.shared.join(', '))}, so they share these addresses: check them under Sections and their emails after importing</span>`:''}`).join('; ')}</div>`:''}
+     ${P.some(r=>r.divs.length||r.txt.length)?'':'<div style="margin-top:6px">This file has no division column, so there’s nothing to route yet. Add a Division column and upload it again.</div>'}</div>
+    <div class="tablewrap" style="max-height:280px;overflow:auto"><table class="compact"><thead><tr><th>Code</th><th>Description</th><th>Division</th><th>Emails</th></tr></thead><tbody>${P.slice(0,300).map(r=>`<tr><td>${esc(r.c)}</td><td class="small">${esc(r.d)}</td><td class="small">${r.divs.map(divName).map(esc).join(', ')||(r.txt.length?`<i>${esc(r.txt.join(', '))}</i>`:'<span class="muted">—</span>')}</td><td class="tiny">${esc(fhPeopleStr(r.send))}${r.cc.length?` · CC ${esc(fhPeopleStr(r.cc))}`:''}</td></tr>`).join('')}</tbody></table></div>${P.length>300?`<p class="tiny muted">Showing 300 of ${P.length}.</p>`:''}
+    <label class="check"><input type="checkbox" id="fhCodeRepl" ${FHCODE.replace?'checked':''}><span>Replace every Code row in the table with this file, including changes made here. Unchecked: add these and update matching references. Keyword rules stay either way.</span></label>
+    <p><button class="btn primary" id="fhCodeApply">Import ${plural(P.length,'reference')}</button> <button class="btn" id="fhCodeCancel">Cancel</button></p>`:''}</details>`}
+// A list to import: a column of keywords and a column of divisions (headings like “Keyword” and “Division”), and maybe a Code column.
 function fhWordParse(sheets){
   const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-  for(const sh of sheets){for(let i=0;i<Math.min(sh.rows.length,15);i++){const h=sh.rows[i].map(norm);const kc=h.findIndex(x=>/^(key ?words?|words?|phrases?|terms?|topics?)\b/.test(x)),dc=h.findIndex((x,j)=>j!==kc&&/division|section|team|goes to|send to|assigned/.test(x));
+  for(const sh of sheets){for(let i=0;i<Math.min(sh.rows.length,15);i++){const h=sh.rows[i].map(norm);const kc=h.findIndex(x=>/^(key ?words?|words?|phrases?|terms?|topics?)\b/.test(x)),cc=h.findIndex((x,j)=>j!==kc&&/\bcode\b/.test(x)),dc=h.findIndex((x,j)=>j!==kc&&j!==cc&&/division|section|team|goes to|send to|assigned/.test(x));
     if(kc<0||dc<0)continue;const rows=[],miss=new Set();
-    for(const r of sh.rows.slice(i+1)){const k=String(r[kc]||'').trim();if(!k)continue;const names=String(r[dc]||'').split(/[;\n]+/).map(x=>x.trim()).filter(Boolean);
-      const divs=[...new Set(names.flatMap(n=>{const u=fhAllUnits().find(d=>norm(d.name)===norm(n))||fhAllUnits().find(d=>d.id===fhMatchDivs(n)[0]);if(!u)miss.add(n);return u?[u.id]:[]}))];rows.push({k,divs})}
+    for(const r of sh.rows.slice(i+1)){const k=String(r[kc]||'').trim();if(!k)continue;const names=String(r[dc]||'').split(/[;\n]+/).map(x=>x.trim()).filter(Boolean),L=fhDivs();
+      const divs=[...new Set(names.flatMap(n=>{const u=L.find(d=>norm(d.name)===norm(n))||L.find(d=>d.id===fhMatchDivs(n)[0]);if(!u)miss.add(n);return u?[u.id]:[]}))];rows.push({k,c:cc>=0?fhCodeOf(r[cc]):'',divs})}
     return {rows,miss:[...miss]}}}
   throw new Error('Couldn’t find a Keyword column and a Division column in that file. Put those headings on the first row and try again.')}
-function fhWordCard(){
-  const R=wordRows(),q=FHWQ.toLowerCase(),list=R.filter(r=>!q||r.k.toLowerCase().includes(q)||(r.divs||[]).some(d=>divName(d).toLowerCase().includes(q)));const E=FHW||{k:'',divs:[],full:false};
-  return `<div class="card" id="fhWordCard"><h2>Keyword routing</h2><p class="desc">Words and phrases, and the division that should see any bill that uses them. The Inbox looks at a bill’s title, summary and highlighted provisions. It adds these divisions to the ones from the Code routing table, so a bill about drones can reach the right people whichever title of the Code it changes.</p>
-   <form id="fhWordAdd" class="fh-caform"><div class="filters"><div class="field grow"><label for="fhWk">${FHW?'Change these words':'Word or phrase'}</label><input id="fhWk" maxlength="400" required value="${esc(E.k)}" placeholder="e.g. drone, unmanned aircraft" aria-describedby="fhWhelp"></div>
-     <div class="field"><label for="fhWd">Goes to</label><select id="fhWd" ${FHW?'':'required'}><option value="">${FHW?'Keep its divisions':'Choose a division…'}</option>${fhOpts(E.divs,'',true)}</select></div></div>
-    <p class="tiny muted" id="fhWhelp">Separate words that mean the same thing with commas; any one is enough. Whole words and plurals count, so “art” finds “arts” but not “party”. Add a star for any ending: <b>prosecut*</b> finds prosecutor and prosecution.</p>
-    <label class="check"><input type="checkbox" id="fhWf" ${E.full?'checked':''}><span>Also look in the full bill text <span class="tiny muted">(finds more, including bills that only mention it in passing)</span></span></label>
-    <p class="small" id="fhWprev" role="status">${FHW?fhWordPreview(E.k,E.full):''}</p>
-    <p><button class="btn primary">${FHW?'Save':'Add'}</button>${FHW?' <button type="button" class="btn" id="fhWcancel">Cancel</button>':''}</p></form>
-   <details><summary class="small">Import a list</summary><div class="filters"><div class="field"><label for="fhWfile">Spreadsheet with Keyword and Division columns</label><input type="file" id="fhWfile" accept=".xlsx,.xls,.csv,.txt"></div></div></details>
-   ${FHWERR?`<p class="small" role="alert" style="color:var(--maroon)">${esc(FHWERR)}</p>`:''}
-   ${R.length?`<div class="filters" style="margin-top:14px"><div class="field grow"><label for="fhWq">Find</label><input id="fhWq" value="${esc(FHWQ)}" placeholder="Keyword or division"></div></div>
-    <div>${list.slice(0,FHWN).map(r=>`<div class="cr-row kw-row"><b>${esc(r.k)}</b><span class="small muted">${r.full?'Full text':'Title and summary'}</span><span>${(r.divs||[]).map(d=>`<span class="chip" tabindex="0" data-full="${esc(divName(d)+'\n'+fhWho(d))}">${esc(divName(d))} <button type="button" class="linkbtn tiny" data-wrm="${esc(r.k)}|${esc(d)}" aria-label="Remove ${esc(divName(d))}">${ic('x')}</button></span>`).join(' ')}<select data-wadd="${esc(r.k)}" aria-label="Add a division for ${esc(r.k)}"><option value="">${(r.divs||[]).length?'+ Add…':'Pick a division…'}</option>${fhOpts(r.divs,'',true)}</select></span><span class="kw-act"><button class="btn sm" data-wedit="${esc(r.k)}" aria-label="Edit ${esc(r.k)}">Edit</button><button class="btn sm" data-wdel="${esc(r.k)}" aria-label="Delete ${esc(r.k)}">Delete</button></span></div>`).join('')}</div>
-    ${list.length>FHWN?`<p><button class="btn sm" id="fhWmore">Show more (${list.length-FHWN} left)</button></p>`:list.length?'':'<p class="empty">No keywords match.</p>'}`:''}</div>`;
-}
-function fhWordWire(on){
-  const row=k=>wordRows().find(r=>r.k===k),set=(r,was,msg)=>fhAct('hive/wordroutes',{action:'set',row:r,was},msg);let t;
-  const prev=()=>{clearTimeout(t);t=setTimeout(()=>{const el=$('fhWprev');if(el)el.innerHTML=fhWordPreview($('fhWk').value,$('fhWf').checked)},250)};
-  on('fhWk','oninput',prev);on('fhWf','onchange',prev);on('fhWcancel','onclick',()=>{FHW=null;route(true)});
-  on('fhWordAdd','onsubmit',async e=>{e.preventDefault();const k=$('fhWk').value.trim(),d=$('fhWd').value;if(!HiveAssess.wordTerms(k).length){toast('Enter a word or phrase of at least two letters');return}
+// Everything on the Routing Table that has its own buttons and menus.
+function fhRouteWire(on){
+  const set=(r,was,msg)=>fhAct('hive/wordroutes',{action:'set',row:r,was},msg);let t;
+  on('fhRtCsv','onclick',fhRtCsvDlg);
+  on('fhRtAdd','onclick',()=>{FHWOPEN=!FHWOPEN||!!FHW;FHW=null;route(true);const i=$('fhWk');if(i)i.focus()});
+  app.querySelectorAll('[data-rtopen]').forEach(b=>b.onclick=()=>{const c=b.dataset.rtopen;b.getAttribute('aria-expanded')==='true'?FHOPENT.delete(c):FHOPENT.add(c);route(true);const n=app.querySelector(`[data-rtopen="${CSS.escape(c)}"]`);if(n)n.focus({preventScroll:true})});
+  app.querySelectorAll('[data-rtpull]').forEach(b=>b.onclick=()=>{b.disabled=true;const c=b.dataset.rtpull;fhAct('hive/coderoutes',{action:'set',row:{c,divs:[]}},`${c} has its own row. Pick its division.`).then(r=>{if(!r){b.disabled=false;return}const s=app.querySelector(`[data-cradd="${CSS.escape(c)}"]`);if(s){s.scrollIntoView({block:'center'});s.focus({preventScroll:true})}})});
+  const prev=()=>{clearTimeout(t);t=setTimeout(()=>{const el=$('fhWprev');if(el)el.innerHTML=fhWordPreview($('fhWk').value,fhCodeOf($('fhWc').value),$('fhWf').checked)},250)};
+  on('fhWk','oninput',prev);on('fhWc','oninput',prev);on('fhWf','onchange',prev);on('fhWcancel','onclick',()=>{FHW=null;FHWOPEN=false;route(true)});
+  on('fhWordAdd','onsubmit',async e=>{e.preventDefault();const k=$('fhWk').value.trim(),c=fhCodeOf($('fhWc').value),d=$('fhWd').value;if(!HiveAssess.wordTerms(k).length){toast('Enter a word or phrase of at least two letters');return}
     if(document.activeElement)document.activeElement.blur(); // the page waits to refresh while someone is typing
-    const was=FHW?FHW.k:'',divs=[...new Set([...(FHW?FHW.divs:(row(k)||{divs:[]}).divs),...(d?[d]:[])])];
-    if(await set({k,divs,full:$('fhWf').checked},was,`${was?'Saved':'Added'} “${k}”`)){FHW=null;route(true)}});
+    const same=fhRuleRow(fhRuleKey({k,c})),divs=[...new Set([...(FHW?FHW.divs:[]),...(same?same.divs:[]),...(d?[d]:[])])];
+    if(await set({k,c,divs,full:$('fhWf').checked},FHW?{k:FHW.k,c:FHW.c}:null,`${FHW?'Saved':'Added'} “${k}”${c?` in ${c}`:''}`)){FHW=null;FHWOPEN=false;route(true)}});
   on('fhWfile','onchange',async e=>{const f=e.target.files[0];if(!f)return;FHWERR='';try{const p=fhWordParse(await fhReadAllSheets(f)),ok=p.rows.filter(r=>r.divs.length);
-      if(ok.length)await fhAct('hive/wordroutes',{action:'merge',rows:ok},`Imported ${plural(ok.length,'keyword row')}`);
-      if(p.miss.length)FHWERR=`${ok.length?'Some rows weren’t':'Nothing was'} imported, because the site doesn’t have ${p.miss.length===1?'a division':'divisions'} called ${p.miss.slice(0,8).join(', ')}. Add ${p.miss.length===1?'it':'them'} under Sections and their emails, then import again.`}catch(err){FHWERR=err.message}route(true)});
-  on('fhWq','oninput',e=>{FHWQ=e.target.value;FHWN=40;const p=e.target.selectionStart;route();const i=$('fhWq');if(i){i.focus();i.setSelectionRange(p,p)}});
-  on('fhWmore','onclick',()=>{FHWN+=80;route(true)});
-  app.querySelectorAll('[data-wadd]').forEach(x=>x.onchange=()=>{const r=row(x.dataset.wadd);if(r&&x.value)set({...r,divs:[...(r.divs||[]),x.value]},'',`“${r.k}” also goes to ${divName(x.value)}`)});
-  app.querySelectorAll('[data-wrm]').forEach(b=>b.onclick=()=>{const i=b.dataset.wrm.lastIndexOf('|'),r=row(b.dataset.wrm.slice(0,i)),d=b.dataset.wrm.slice(i+1);if(r)set({...r,divs:(r.divs||[]).filter(x=>x!==d)},'',`Removed ${divName(d)} from “${r.k}”`)});
-  app.querySelectorAll('[data-wedit]').forEach(b=>b.onclick=()=>{FHW={...row(b.dataset.wedit)};route(true);const c=$('fhWordCard');if(c)c.scrollIntoView({block:'start'});const i=$('fhWk');if(i)i.focus({preventScroll:true})});
-  app.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=()=>{const k=b.dataset.wdel;if(!confirm(`Delete “${k}” from keyword routing?`))return;fhAct('hive/wordroutes',{action:'delete',k},`Deleted “${k}”`)});
+      if(ok.length)await fhAct('hive/wordroutes',{action:'merge',rows:ok},`Imported ${plural(ok.length,'keyword rule')}`);
+      if(p.miss.length)FHWERR=`${ok.length?'Some rows weren’t':'Nothing was'} imported, because these aren’t on the Sections and their emails list: ${p.miss.slice(0,8).join(', ')}. Add ${p.miss.length===1?'it':'them'} there, then import again.`}catch(err){FHWERR=err.message}route(true)});
+  app.querySelectorAll('[data-wadd]').forEach(x=>x.onchange=()=>{const r=fhRuleRow(x.dataset.wadd);if(r&&x.value)set({...r,divs:[...(r.divs||[]),x.value]},null,`“${r.k}” also goes to ${divName(x.value)}`)});
+  app.querySelectorAll('[data-wrm]').forEach(b=>b.onclick=()=>{const r=fhRuleRow(b.dataset.wrm),d=b.dataset.wd;if(r)set({...r,divs:(r.divs||[]).filter(x=>x!==d)},null,`Removed ${divName(d)} from “${r.k}”`)});
+  app.querySelectorAll('[data-wedit]').forEach(b=>b.onclick=()=>{const r=fhRuleRow(b.dataset.wedit);if(!r)return;FHW={...r};FHWOPEN=true;route(true);const i=$('fhWk');if(i){i.scrollIntoView({block:'center'});i.focus({preventScroll:true})}});
+  app.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=()=>{const r=fhRuleRow(b.dataset.wdel);if(!r||!confirm(`Delete the rule for “${r.k}”?`))return;fhAct('hive/wordroutes',{action:'delete',k:r.k,c:r.c||''},`Deleted “${r.k}”`)});
+}
+// Download .csv: the Routing Table as it stands, one row for each Code row or rule and division, with who gets the requests if wanted.
+function fhRtCsvDlg(){
+  let dlg=$('fhCsvDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='fhCsvDlg';document.body.appendChild(dlg)}
+  dlg.innerHTML=`<form method="dialog" style="min-width:min(420px,100%)"><h2 style="margin-top:0">${ic('download')}Download the Routing Table</h2>
+   <p class="desc">Every title, the chapters with their own rows and the keyword rules, with the divisions each goes to.</p>
+   <fieldset style="border:0;padding:0;margin:0"><legend class="flabel">Also add the people who get the requests</legend>
+    <label class="check"><input type="checkbox" id="fhRtN"><span>Names</span></label><label class="check"><input type="checkbox" id="fhRtE"><span>Email addresses</span></label></fieldset>
+   <div style="display:flex;gap:8px;margin-top:14px"><button type="button" class="btn primary" id="fhRtGo">Download Excel file</button><button type="button" class="btn" id="fhRtX">Cancel</button></div></form>`;
+  $('fhRtX').onclick=()=>dlg.close();
+  $('fhRtGo').onclick=()=>{const o=fhRtSheet($('fhRtN').checked,$('fhRtE').checked);xlsxDownload(`Routing Table ${fhMTday(new Date())}.xlsx`,o);dlg.close();toast('Downloaded the Routing Table')};
+  dlg.showModal();
+}
+function fhRtSheet(names,emails){
+  const R=codeRows(),W=wordRows(),rows=[];
+  const col=(l,k)=>l.map(x=>x[k]).filter(Boolean).join('\n');
+  const add=(c,d,k,where,divs)=>{for(const id of divs.length?divs:['']){const p=id?fhContact(id):{send:[],cc:[]},cc=id?fhCcAll(p):[];
+    rows.push([c,d,k,where,id?divName(id):'',...(names?[col(p.send,'n'),col(cc,'n')]:[]),...(emails?[col(p.send,'e'),col(cc,'e')]:[])])}};
+  const rule=r=>add(r.c||'Any',r.c?((R.find(x=>x.c===r.c)||{}).d||(((FHCH||{})[r.c.split('-')[0]]||[]).find(x=>x[0]===r.c)||[])[1]||''):'',r.k,r.full?'Full bill text':'Title and summary',r.divs||[]);
+  for(const r of R){const t=R.find(x=>x.c===r.c.split('-')[0]);add(r.c,r.d||'','','',(r.divs||[]).length?r.divs:(/-/.test(r.c)&&t&&t.divs)||[]);
+    // A rule sits under its own Code row, or under the title when its chapter doesn't have one.
+    W.filter(w=>w.c&&(w.c===r.c||(!/-/.test(r.c)&&w.c.startsWith(r.c+'-')&&!R.some(x=>x.c===w.c)))).forEach(rule)}
+  W.filter(w=>!w.c).forEach(rule);
+  return {head:['Utah Code','Description','Word or phrase','Where it looks','Division',...(names?['Send to (names)','CC (names)']:[]),...(emails?['Send to (emails)','CC (emails)']:[])],rows,foot:'Attorney Work Product / Attorney-Client Communication',sheet:'Routing Table'};
 }
 async function fhCodeApply(){
   const P=FHCODE;if(!P||!P.rows)return;
@@ -565,8 +602,8 @@ async function fhCodeApply(){
       for(const [l,k] of [[v.send,'send'],[v.cc,'cc']])for(const p of l)if(![...c[d].send,...c[d].cc].some(y=>y.e.toLowerCase()===p.e.toLowerCase()))c[d][k].push(p)}
       await api('hive/contacts',{contacts:c})}
     // 3. The routing table itself.
-    await api('hive/coderoutes',{action:$('fhCodeRepl')&&$('fhCodeRepl').checked?'replace':'merge',rows,file:P.file});
-    toast(`Imported ${plural(rows.length,'Code reference')}${Object.keys(made).length?` and ${plural(Object.keys(made).length,'new section')}`:''}`);
+    const res=await api('hive/coderoutes',{action:$('fhCodeRepl')&&$('fhCodeRepl').checked?'replace':'merge',rows,file:P.file})||{};
+    toast(`Imported ${plural(rows.length-(res.skipped||[]).length,'Code reference')}${res.folded?` (${res.folded} folded into their titles)`:''}${(res.skipped||[]).length?`; skipped ${res.skipped.slice(0,5).join(', ')}, not in the Utah Code`:''}${Object.keys(made).length?` and ${plural(Object.keys(made).length,'new section')}`:''}`);
     FHCODE=null;await fhLoad(true);
   }catch(e){toast(e.message);if(btn)btn.disabled=false}
 }
@@ -584,19 +621,18 @@ const fhPeopleParse=t=>String(t||'').split(/[,;\n]+/).map(x=>x.trim()).filter(Bo
   const l=x.match(/[^\s<>"]+@[^\s<>"]+/g)||[];if(l.length===1){const n=x.replace(l[0],'').replace(/^["\s]+|["\s]+$/g,'');return [{n,e:l[0]}]}return l.length?l.map(e=>({n:'',e})):[{n:'',e:x}]}).filter(x=>/@/.test(x.e));
 // Hive settings: automatic summaries on or off (the suggested divisions stay either way).
 function fhOptsCard(){const on=fhSummaries();
-  return `<div class="card"><h2>Automatic summaries</h2><p class="desc">The automatic assessment on each Inbox card (whether a bill is likely to have each kind of impact, and why), the same assessment in the divisions’ request emails, and the explanations filled in for them on the Probable impact form. Turning it off doesn’t change routing: the suggested divisions still come from the Code routing table and the bill’s subject.</p>
+  return `<div class="card"><h2>Automatic summaries</h2><p class="desc">The automatic assessment on each Inbox card (whether a bill is likely to have each kind of impact, and why), the same assessment in the divisions’ request emails, and the explanations filled in for them on the Probable impact form. Turning it off doesn’t change routing: the suggested divisions still come from the Routing Table and the bill’s subject.</p>
    <label class="check"><input type="checkbox" id="fhOptSum" ${on?'checked':''}><span><b>${on?'On':'Off'}:</b> show automatic summaries</span></label><p class="tiny muted">Applies to bills queued from now on; requests already sent keep what they had.</p></div>`}
 let FHOUT=null;
 function fhSettings(){
   if(!FHOUT){api('hive/outbox').then(j=>{FHOUT=j;route(true)}).catch(()=>{FHOUT={outbox:[]}})}
   return `<div class="fh-settings">
+   ${fhCodeCard()}
    <div class="card"><h2>Outbox</h2>${FH.email?`<div class="email-state ${FH.email.on?'on':'off'}" role="status"><b>Send emails: ${FH.email.on?'On':'Off'}</b> <span>${FH.email.on?'':'Nothing is sent; every email is saved here, marked “Not sent: email is turned off.”'} Allowed domains: ${esc((FH.email.domains||[]).join(', '))}.${isAdmin()?' Change it under <a href="#admin">Admin → Email</a>.':''}</span></div>`:''}<p class="desc">${FH.mailReady?`Every email the site has sent, newest first${FH.mailVia==='outlook'?' (through Outlook)':FH.mailVia==='resend'?' (through Resend)':''}.`:'Email isn’t connected yet (IT needs to connect the office’s Outlook mailbox; see docs/IT-HANDOFF.md), so emails wait here. Open one to see exactly what a division would get, and use its links to test answering.'}</p>
     ${FHOUT&&FHOUT.outbox.length?`<div class="rows">${FHOUT.outbox.slice(0,30).map(m=>`<div class="row" style="grid-template-columns:110px minmax(0,1fr) auto"><span class="small">${fmtMD(new Date(m.at))} ${fmtTime(new Date(m.at))}</span><div class="what" style="font-size:14.5px">${esc(m.subject)}<span class="sub">to ${esc(m.to_addr)}</span></div><div class="r">${m.sent?'<span class="pill pass">Sent</span>':m.error?`<span class="pill warn" title="${esc(m.error)}">Failed</span>`:/email is turned off/.test(m.note||'')?'<span class="pill muted">Not sent: email is off</span>':/no valid recipients/.test(m.note||'')?'<span class="pill warn">Not sent: no valid recipients</span>':'<span class="pill muted">Waiting</span>'}${m.note&&/Skipped/.test(m.note)?`<span class="pill warn" title="${esc(m.note)}">Skipped ${(m.note.match(/Skipped/g)||[]).length}</span>`:''}<button class="btn sm" data-fhmail="${m.id}">Open</button></div></div>`).join('')}</div>`:'<p class="empty">No emails yet.</p>'}</div>
    ${fhOptsCard()}
    ${fhAccCard()}
    ${fhWorkbookCard()}
-   ${fhCodeCard()}
-   ${fhWordCard()}
    ${fhSectionsCard()}
    ${typeof hiveAdminHTML==='function'?hiveAdminHTML():''}</div>`;
 }
@@ -604,8 +640,8 @@ function fhSettings(){
 // copied). Sections the site doesn't have elsewhere can be added here; they show up in the routing table's menus.
 function fhSectionsCard(){
   const list=fhDivs();
-  return `<div class="card"><h2>Sections and their emails</h2><p class="desc">Every section the Hive sends requests to, and who gets them. When a bill’s Code sections aren’t in the routing table, the Inbox guesses from these sections only. <b>Send</b> people are on the To line and answer; <b>CC</b> people (directors) are copied on the request and every reminder. Add a section for a team that isn’t in the routing table yet (a task force, a working group, one person who handles a topic), then give it Code references in the routing table above.</p>
-    ${list.length?`<div class="rows">${list.map(d=>{const c=fhContact(d.id);const cu=FH_CUSTOM.some(x=>x.id===d.id);return `<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(d.name)}<span class="sub">To: ${esc(fhPeopleStr(c.send)||'nobody yet')}${fhCcAll(c).length?' · CC: '+esc(fhPeopleStr(fhCcAll(c))):''}</span></div><div class="r"><button class="btn sm" data-fhcuedit="${esc(d.id)}">Edit</button><button class="btn sm" data-fhsecdel="${esc(d.id)}" aria-label="Remove ${esc(d.name)}">${ic('x')}Remove</button></div></div>`}).join('')}</div>`:'<p class="empty">No sections yet. Upload the routing table above.</p>'}
+  return `<div class="card"><h2>Sections and their emails</h2><p class="desc">Every section the Hive sends requests to, and who gets them. When a bill’s Code sections don’t have a division in the Routing Table, the Inbox guesses from these sections only. <b>Send</b> people are on the To line and answer; <b>CC</b> people (directors) are copied on the request and every reminder. Add a section for a team that isn’t here yet (a task force, a working group, one person who handles a topic), then pick it in the Routing Table above. Only the sections listed here can be picked there.</p>
+    ${list.length?`<div class="rows">${list.map(d=>{const c=fhContact(d.id);const cu=FH_CUSTOM.some(x=>x.id===d.id);return `<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(d.name)}<span class="sub">To: ${esc(fhPeopleStr(c.send)||'nobody yet')}${fhCcAll(c).length?' · CC: '+esc(fhPeopleStr(fhCcAll(c))):''}</span></div><div class="r"><button class="btn sm" data-fhcuedit="${esc(d.id)}">Edit</button><button class="btn sm" data-fhsecdel="${esc(d.id)}" aria-label="Remove ${esc(d.name)}">${ic('x')}Remove</button></div></div>`}).join('')}</div>`:'<p class="empty">No sections yet. Add one below.</p>'}
     <form id="fhCuForm" class="fh-cuform"><input type="hidden" id="fhCuId" value=""><div class="field"><label for="fhCuName">Section name</label><input id="fhCuName" maxlength="80" placeholder="e.g. Opioid Settlement Team" required></div>
      <div class="field"><label for="fhCuSend">Send (To)</label><input id="fhCuSend" placeholder="Name &lt;name@agutah.gov&gt;, …" required></div>
      <div class="field"><label for="fhCuCc">CC <span class="tiny muted">(optional)</span></label><input id="fhCuCc" placeholder="Copied on every request"></div>
@@ -685,22 +721,15 @@ function fhBind(){
   app.querySelectorAll('[data-fhfin]').forEach(b=>b.onclick=()=>{FHFIN=b.dataset.fhfin;route(true)});
   app.querySelectorAll('[data-fhfinrev]').forEach(x=>x.onchange=()=>fhAct('hive/finreview',{id:x.dataset.fhfinrev,done:x.checked},x.checked?'Marked reviewed':'Moved back to To review'));
   on('fhCodeFile','onchange',async e=>{const f=e.target.files[0];if(!f)return;try{FHCODE=fhCodeParse(await fhReadAllSheets(f),f)}catch(err){FHCODE={err:err.message}}route(true)});
-  fhWordWire(on);
+  fhRouteWire(on);
   on('fhCodeCancel','onclick',()=>{FHCODE=null;route(true)});
   on('fhCodeApply','onclick',fhCodeApply);
-  on('fhCaDiv','onchange',e=>{$('fhCaNew').hidden=e.target.value!=='__new'});
-  on('fhCodeAdd','onsubmit',async e=>{e.preventDefault();const c=normCode($('fhCaCode').value);if(!CODE_RE.test(c)){toast('Enter a Code reference like 67-5 or 13-2-6');return}
-    let d=$('fhCaDiv').value;
-    if(d==='__new'){const name=$('fhCaName').value.trim(),send=fhPeopleParse($('fhCaSend').value),cc=fhPeopleParse($('fhCaCc').value);if(!name||!send.length){toast('Give the new section a name and at least one email for Send');return}
-      try{const r=await api('hive/customdiv',{name,send,cc});d=r.id}catch(err){toast(err.message);return}}
-    await fhAct('hive/coderoutes',{action:'set',row:{c,d:$('fhCaDesc').value.trim(),divs:d?[d]:[],src:'hand'}},`Added ${c}${d?' → '+divName(d):''}`)});
-  on('fhCq','oninput',e=>{FHCQ=e.target.value;FHCN=40;const p=e.target.selectionStart;route();const i=$('fhCq');if(i){i.focus();i.setSelectionRange(p,p)}});
-  on('fhConly','onchange',e=>{FHCONLY=e.target.checked;FHCN=40;route(true)});
-  on('fhCmore','onclick',()=>{FHCN+=80;route(true)});
+  on('fhCq','oninput',e=>{FHCQ=e.target.value;const p=e.target.selectionStart;route();const i=$('fhCq');if(i){i.focus();i.setSelectionRange(p,p)}});
+  on('fhConly','onchange',e=>{FHCONLY=e.target.checked;route(true)});
   const crRow=c=>codeRows().find(r=>r.c===c);
   app.querySelectorAll('[data-cradd]').forEach(x=>x.onchange=()=>{const r=crRow(x.dataset.cradd);if(!r||!x.value)return;fhAct('hive/coderoutes',{action:'set',row:{...r,divs:[...(r.divs||[]),x.value]}},`${r.c} → ${divName(x.value)}`)});
   app.querySelectorAll('[data-crrm]').forEach(b=>b.onclick=()=>{const [c,d]=b.dataset.crrm.split('|');const r=crRow(c);if(!r)return;fhAct('hive/coderoutes',{action:'set',row:{...r,divs:(r.divs||[]).filter(x=>x!==d)}},`Removed ${divName(d)} from ${c}`)});
-  app.querySelectorAll('[data-crdel]').forEach(b=>b.onclick=()=>{const c=b.dataset.crdel;if(!confirm(`Delete ${c} from the routing table?`))return;fhAct('hive/coderoutes',{action:'delete',c},`Deleted ${c}`)});
+  app.querySelectorAll('[data-crdel]').forEach(b=>b.onclick=()=>{const c=b.dataset.crdel;const r=crRow(c);if(r&&(r.divs||[]).length&&!confirm(`Put ${c} back under Title ${c.split('-')[0]}? It will go where the title goes, not to ${r.divs.map(divName).join(' and ')}.`))return;fhAct('hive/coderoutes',{action:'delete',c},`${c} is back under Title ${c.split('-')[0]}`)});
   on('fhCuForm','onsubmit',async e=>{e.preventDefault();const send=fhPeopleParse($('fhCuSend').value),cc=fhPeopleParse($('fhCuCc').value),id=$('fhCuId').value;
     if(!send.length){toast('Add at least one email address for Send');return}
     if(id&&!FH_CUSTOM.some(x=>x.id===id)){const r=await fhAct('hive/contacts',{contacts:{[id]:{send,cc,dir:[]}}},`${divName(id)} saved`);if(r)route(true);return}
@@ -708,8 +737,8 @@ function fhBind(){
   app.querySelectorAll('[data-fhcuedit]').forEach(b=>b.onclick=()=>{const d=fhDivs().find(x=>x.id===b.dataset.fhcuedit);if(!d)return;const c=fhContact(d.id);const cu=FH_CUSTOM.some(x=>x.id===d.id);
     $('fhCuId').value=d.id;$('fhCuName').value=d.name;$('fhCuName').readOnly=!cu;$('fhCuSend').value=fhPeopleStr(c.send);$('fhCuCc').value=fhPeopleStr(fhCcAll(c));$('fhCuSave').textContent='Save changes';$('fhCuCancel').style.display='';$(cu?'fhCuName':'fhCuSend').focus()});
   on('fhCuCancel','onclick',()=>route(true));
-  app.querySelectorAll('[data-fhsecdel]').forEach(b=>b.onclick=async()=>{const d=fhDivs().find(x=>x.id===b.dataset.fhsecdel);if(!d)return;const n=codeRows().filter(r=>(r.divs||[]).includes(d.id)).length;
-    if(!confirm(`Remove ${d.name} and its emails?${n?` It comes off ${plural(n,'row')} in the routing table, so those Code references won’t suggest it anymore.`:''} Requests already sent to it keep their answers.`))return;
+  app.querySelectorAll('[data-fhsecdel]').forEach(b=>b.onclick=async()=>{const d=fhDivs().find(x=>x.id===b.dataset.fhsecdel);if(!d)return;const n=[...codeRows(),...wordRows()].filter(r=>(r.divs||[]).includes(d.id)).length;
+    if(!confirm(`Remove ${d.name} and its emails?${n?` It comes off ${plural(n,'row')} in the Routing Table, so those won’t suggest it anymore.`:''} Requests already sent to it keep their answers.`))return;
     b.disabled=true;if(!await fhAct('hive/section',{action:'remove',id:d.id},`Removed ${d.name}`))b.disabled=false});
   app.querySelectorAll('[data-fhmail]').forEach(b=>b.onclick=async()=>{try{const j=await api('hive/outbox-one?id='+b.dataset.fhmail);const m=j.mail;fhOpenDlg(`<h2 style="font-size:17px">${esc(m.subject)}</h2><p class="small muted">To ${esc(m.to_addr)} · ${fmtLong(new Date(m.at))}${m.error?` · <span style="color:var(--maroon)">${esc(m.error)}</span>`:''}</p>${m.note?`<p class="small" style="white-space:pre-wrap;color:var(--maroon)">${esc(m.note)}</p>`:''}<iframe sandbox="allow-popups allow-popups-to-escape-sandbox" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:8px" srcdoc="${esc(m.html.replace(/<a /g,'<a target="_blank" '))}"></iframe>`)}catch(e){toast(e.message)}});
 }

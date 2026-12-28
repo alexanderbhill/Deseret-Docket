@@ -42,9 +42,9 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 - **Bills → Settings (admins):** the shared bill tracker workbook, importing the office's Excel tracker, association
   positions, and the Session wrap-up switch.
 - **Budget → Settings (admins):** the office budget request.
-- **Hive → Settings** (each tile starts folded up): the Outbox, automatic summaries, the suggestion accuracy meter (hide it or
+- **Hive → Settings** (every tile but the first starts folded up): the **Routing Table**, the Outbox, automatic summaries, the suggestion accuracy meter (hide it or
   start it over), the **Hive workbook** (a SharePoint Share link and the columns to fill in; `sync_tracker.py` writes it
-  four times a day), Code-to-division routing, **Sections and their emails**, and (admins) the FiNS email intake.
+  four times a day), **Sections and their emails**, and (admins) the FiNS email intake.
 - **Waggle → Settings:** who gets the interns' reports, where interns watch floor time, and (admins) the Legislature's intern list.
   Floor times change daily, so each day's plan has its own; interns always go to floor time.
 
@@ -112,6 +112,7 @@ scheduled jobs, backups) is in **`docs/IT-HANDOFF.md`** (also `docs/IT-HANDOFF.d
 - `sessions`: start and sine die (11:59 p.m. on the last night) for the countdown bar, plus key deadlines.
 - `pronouns`: she/he for legislator cards, by legislator id. Anyone not listed is guessed from their first name.
 - `newsFeeds`: the newspaper RSS feeds used for each bill's News tab.
+  A story is tied to a bill by its number, or by its title only when the story is also about legislation (`about_bill` in `intel_update.py`).
 - `legNews`: the Utah signals and exclusions for Updates → Legislature in the news.
 
 The Session wrap-up tab turns on by itself in the last week of a session; an admin can switch it on early
@@ -130,28 +131,28 @@ request. `/apis/aide` gives Apis's public forms that person's name and work emai
 ## Hive in short
 
 1. An admin turns on **Can open the Hive** for the point of contact (Admin → Edit).
-2. The Hive sends only to the sections its **Code-to-division routing** table names (plus sections added by hand under
-   **Sections and their emails**), in one A-to-Z list; it doesn't use the office's departments, and it never falls back to
-   accounts in a section (`contactsFor(…, { accounts: false })`). Each section's Send and CC people are set from the
-   routing workbook or under Sections and their emails.
-   **Code-to-division routing** (settings key `hive_coderoutes`) is the first thing the Inbox looks at to suggest a
-   division. Upload the office's routing workbook (Bill Routing by Division with Emails) or add rows by hand. The
-   **first sheet** is the routing table: its heading row is found under any title lines, the Code reference column by
-   its values, plus Description, Division(s) (one per line; "Division (agency)" is read as the division) and Send To / CC
-   email columns. Each division keeps its own emails, even on a row that names several. A division the site doesn't
-   know becomes a custom division with its emails; emails for a division the site has are added to its contacts. Other
-   sheets are only references: an email directory (Name and Email columns) puts names on the addresses, and a Fiscal
-   Note Rules sheet adds whole Code titles and chapters the first sheet doesn't list (rules marked "ok" only). A bill
-   matches the most specific row a Code section it changes falls under (`63G-2-201` under `63G-2`, then title `63G`).
-   Bills with no matching row go by the keywords below, then fall back to the AI or subject suggestion. `POST /api/hive/coderoutes`.
-   **Keyword routing** (settings key `hive_wordroutes`, `POST /api/hive/wordroutes`) sends bills by what they say instead of
-   which section they change. Each row is one or more words separated by commas (any one is enough) and its divisions.
-   Whole words in any case, plurals included; a star matches any ending (`prosecut*`). A row looks at the title, summary
-   and highlighted provisions, or at the full bill text when **Also look in the full bill text** is checked. Keyword
-   divisions are added to the Code table's, never instead of them. The matching is in `site/assess.js` (`wordHits`), shared by
-   the browser and the server; the server doesn't load whole bill texts, so the browser names the full-text rows it matched.
-   Every Utah Code title (53, 53E and 53F separately) is in the table (`lib/utah-code.js`, from le.utah.gov's Code index); the ones nobody
-   has given a division yet show under **Only rows with no division** and don't route anything until someone does.
+2. The Hive sends only to the sections listed under **Sections and their emails**, in one A-to-Z list; it doesn't use the
+   office's departments, and it never falls back to accounts in a section (`contactsFor(…, { accounts: false })`). The
+   Routing Table's menus offer exactly that list. An office division joins it when the table names it or someone adds it by
+   name, and stays until it's removed there (settings key `hive_listed`).
+   **Routing Table** (Hive → Settings, first tile; settings key `hive_coderoutes`, `POST /api/hive/coderoutes`) lists every
+   title of the Utah Code. Clicking a title's number lists its chapters (`GET /api/hive/code`); **Give it its own row**
+   lets a chapter go to its own divisions, and every other chapter goes where the title goes. A bill matches the most
+   specific row with a division (`63G-2-201` under `63G-2`, then title `63G`). Names always come from the Legislature's
+   Code index (`lib/utah-code.js`; run `python3 tools/build_code.py` when the Code changes). `lib/routes.js` folds chapters
+   that go where their title goes into the title, for uploads and, once per database, for tables from before Dec. 27, 2026
+   (`titlesOnly` in `lib/hive.js`; the earlier table is kept under the settings key `hive_coderoutes_before`).
+   **Keyword rules** (settings key `hive_wordroutes`, `POST /api/hive/wordroutes`) are part of the table: one or more words
+   separated by commas (any one is enough), an optional section of Code the bill also has to change, and divisions. A rule
+   with a section shows under it; the rest are at the bottom. Whole words in any case, plurals included; a star matches any
+   ending (`prosecut*`). A rule looks at the title, summary and highlighted provisions, or at the full bill text when
+   **Also look in the full bill text** is checked. Its divisions are added to the Code rows', never instead of them. The
+   matching is in `site/assess.js` (`wordHits`), shared by the browser and the server; the server doesn't load whole bill
+   texts, so the browser names the full-text rules it matched. Bills nothing matches fall back to the AI or subject suggestion.
+   **Import a spreadsheet** reads the office's routing workbook: the **first sheet** has a Code reference column, Division(s)
+   (one per line; "Division (agency)" is read as the division) and Send To / CC email columns. A division the site doesn't
+   know becomes a custom division with its emails. Other sheets are only references (an email directory, Fiscal Note Rules).
+   **Download .csv** exports the table, with names and emails if wanted.
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press
    Enter. Everything queued in one sitting goes out as one email per bill and division (with that bill's PDF attached) when the POC leaves the
    dashboard, signs out, presses **Send now**, or after 10 idle minutes.
@@ -176,6 +177,7 @@ request. `/apis/aide` gives Apis's public forms that person's name and work emai
    Entered in FiNS (`POST /api/hive/finsdone`, who and when are logged) and Reviewed by Finance. Finance can't route,
    remind or change settings, and never gets contact lists, recipient emails or tokens.
    Each division's first email attaches the bill PDF and links to the bill on le.utah.gov.
+   Each email also names the other divisions that have the same bill.
 5. Unanswered requests get a reminder every 24 hours, up to 7, to the same To and CC people. **Remind** on a card sends one
    now and asks whether it replaces the next automatic one or goes in addition. (Older contacts had a separate division
    director list; it's still copied, and shows as CC once the contacts are saved again.)

@@ -6,8 +6,8 @@
        b        the bill: { session, num, title, description, version, docs, secs, sug, fn, agd }
        hp       the bill's "Highlighted provisions" text ('' when not known)
        ai       the data update's AI entry for the bill, if any
-       rows     the Code-to-division routing table rows: [{ c, d, divs }]
-       words    the keyword routing rows: [{ k: 'drone, unmanned aircraft*', divs, full }]
+       rows     the Routing Table's Code rows: [{ c, d, divs }]
+       words    its keyword rules: [{ k: 'drone, unmanned aircraft*', c: '72-10', divs, full }]; c is optional
        text     the bill's full text, for rows with full: true ('' when not known)
        divOk    (id) => true for a division the site knows
        routeOk  (id) => true for a division the Hive can send to
@@ -37,7 +37,7 @@
   }
   const textOf = (b, hp) => [b.title, b.description, hp].join(' ');
 
-  // ---------- Code-to-division routing
+  // ---------- the Routing Table
   const secUnder = (s, c) => { s = String(s).toLowerCase(); c = String(c).toLowerCase(); return s === c || s.startsWith(c + '-'); };
   // The most specific row over a section. For routing (routed=true) only rows with a division count.
   function codeRowFor(rows, sec, routed) { let best = null; for (const r of rows || []) if (secUnder(sec, r.c) && (!routed || (r.divs || []).length) && (!best || r.c.length > best.c.length)) best = r; return best; }
@@ -49,7 +49,7 @@
     const divs = [...new Set(codes.flatMap((r) => r.divs))].filter((d) => !routeOk || routeOk(d));
     return { divs, codes };
   }
-  // ---------- keyword routing
+  // ---------- keyword rules
   // A row's words are separated by commas; any one of them is enough. Whole words only, in any case; a plural counts
   // ("drone" finds "drones"), and a star stands for any ending ("prosecut*").
   const wordCache = new Map();
@@ -64,11 +64,13 @@
     }
     return re;
   }
+  // A rule tied to a section of the Code only counts for bills that change something in it.
+  const ruleCode = (b, r) => !r.c || (b.secs || []).some((s) => secUnder(s, r.c));
   // The rows whose words are in the bill: [{ k, divs, hit: the word that matched, where: 'summary' | 'text' }]
   function wordHits(b, rows, hp, text) {
     const sum = textOf(b, hp || ''), out = [];
     for (const r of rows || []) {
-      if (!(r.divs || []).length) continue;
+      if (!(r.divs || []).length || !ruleCode(b, r)) continue;
       const terms = wordTerms(r.k), s = terms.find((t) => wordRe(t).test(sum)), f = !s && r.full && text ? terms.find((t) => wordRe(t).test(text)) : null;
       if (s || f) out.push({ ...r, hit: s || f, where: s ? 'summary' : 'text' });
     }
@@ -77,7 +79,7 @@
   // "Utah Code 63G-2-201, 63G-2-202 (Title 63G, Chapter 2: Government Records Access and Management Act)"
   function codeChapters(secs, rows) {
     if (!secs.length) return '';
-    const named = [...new Map(secs.map((s) => { const r = codeRowFor(rows, s); return r ? [r.c, `${r.c} ${r.d}`] : null; }).filter(Boolean)).values()].slice(0, 3);
+    const named = [...new Map(secs.map((s) => { const r = codeRowFor(rows, s); return r ? [r.c, `${/-/.test(r.c) ? '' : 'Title '}${r.c} ${r.d}`] : null; }).filter(Boolean)).values()].slice(0, 3);
     return `Utah Code ${secs.slice(0, 6).join(', ')}${secs.length > 6 ? ` and ${secs.length - 6} more` : ''}${named.length ? ` (${named.join('; ')})` : ''}`;
   }
 
@@ -148,9 +150,9 @@
     // full-text rows the browser already matched (the server doesn't load a bill's whole text).
     const seen = new Set((o.textWords || []).map((k) => String(k).toLowerCase()));
     const wh = wordHits(b, o.words, o.hp || '', o.text || '');
-    for (const w of o.words || []) if (w.full && (w.divs || []).length && seen.has(w.k.toLowerCase()) && !wh.some((x) => x.k === w.k)) wh.push({ ...w, hit: wordTerms(w.k)[0], where: 'text' });
+    for (const w of o.words || []) if (w.full && (w.divs || []).length && seen.has(w.k.toLowerCase()) && ruleCode(b, w) && !wh.some((x) => x.k === w.k && (x.c || '') === (w.c || ''))) wh.push({ ...w, hit: wordTerms(w.k)[0], where: 'text' });
     const wd = [...new Set(wh.flatMap((w) => w.divs))].filter((d) => !o.routeOk || o.routeOk(d));
-    if (cr.divs.length || wd.length) { r.divs = [...new Set([...cr.divs, ...wd])]; r.route = { src: cr.divs.length ? 'code' : 'words', codes: cr.codes.map((c) => c.c).slice(0, 6), words: wh.map((w) => ({ k: w.k, hit: w.hit, where: w.where })).slice(0, 6) }; }
+    if (cr.divs.length || wd.length) { r.divs = [...new Set([...cr.divs, ...wd])]; r.route = { src: cr.divs.length ? 'code' : 'words', codes: cr.codes.map((c) => c.c).slice(0, 6), words: wh.map((w) => ({ k: w.k, ...(w.c ? { c: w.c } : {}), hit: w.hit, where: w.where })).slice(0, 6) }; }
     else r.route = { src: r.src === 'ai' ? 'ai' : 'keywords', codes: [] };
     r.fins = finsSuggest(b, r, o.hp || '', o.rows);
     return r;

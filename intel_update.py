@@ -71,6 +71,18 @@ def parse_feed(raw, name):
     return items
 
 
+# A story is about a bill when it gives the bill's number (HB 88, House Bill 88). The bill's title alone isn't enough: many
+# are ordinary phrases or the names of crimes ("Domestic Violence in the Presence of a Child"), so a title only counts when
+# the story also says it's about legislation or names the bill's sponsor as a legislator.
+LAWMAKING = re.compile(r"\b(?:(?i:legislation|legislature|legislative|lawmakers?|legislators?|capitol hill|general session)|(?i:house|senate|joint|concurrent|proposed) (?i:bill|resolution)|(?i:this|the|a|new|proposed|his|her|their) bills?(?! [A-Z]))\b")
+
+
+def about_bill(text, num_rx, title_rx, sponsor_rx):
+    if num_rx.search(text):
+        return True
+    return bool(title_rx and title_rx.search(text) and (LAWMAKING.search(text) or (sponsor_rx and sponsor_rx.search(text))))
+
+
 def bill_matchers(bills):
     out = []
     for b in bills:
@@ -84,7 +96,9 @@ def bill_matchers(bills):
             pats.append(rf"\b{long}\s+0*{n}\b")
         title = b.get("t", "")
         tre = re.compile(r"\b" + re.escape(title) + r"\b", re.I) if len(title.split()) >= 4 else None
-        out.append((b["n"], re.compile("|".join(pats), re.I), tre))
+        last = re.sub(r"^(?:Rep|Sen)\.\s*", "", b.get("sp") or "").split(",")[0].strip()
+        sre = re.compile(r"\b(?:Rep\.?|Representative|Sen\.?|Senator)\s+(?:[A-Z][\w.'-]*\s+){0,2}" + re.escape(last) + r"\b") if last else None
+        out.append((b["n"], re.compile("|".join(pats), re.I), tre, sre))
     return out
 
 
@@ -231,10 +245,13 @@ def build_media(out, prev):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat()[:16]
     matchers = bill_matchers(bills)
     per = {num: list(v.get("items", [])) for num, v in (old.get("bills") or {}).items()} if old.get("session") == session else {}
+    # Stories kept from earlier updates have to pass today's test too.
+    tests = {m[0]: m[1:] for m in matchers}
+    per = {num: [x for x in lst if num in tests and about_bill(f"{x.get('t', '')} {x.get('d', '')}", *tests[num])] for num, lst in per.items()}
     for it in items:
         text = f"{it['t']} {it['d']}"
-        for num, rx, tre in matchers:
-            if rx.search(text) or (tre and tre.search(text)):
+        for num, *rx in matchers:
+            if about_bill(text, *rx):
                 lst = per.setdefault(num, [])
                 if not any(x["u"] == it["u"] for x in lst):
                     lst.append({**it, "s": sentiment(text)})

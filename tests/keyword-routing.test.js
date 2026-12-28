@@ -45,7 +45,7 @@ test("settings API: add, change, import, delete; full Hive access only; removing
   assert.equal((await call({ action: "set", row: { k: "x", divs: D } }, users.finance)).status, 403);
   assert.equal((await call({ action: "set", row: { k: " , ", divs: D } })).status, 400);
   assert.equal((await call({ action: "set", row: { k: "Drone,  drone, UAV", divs: [...D, "<bad>"], full: true } })).status, 200);
-  assert.deepEqual(await rows(), [{ k: "drone, UAV", divs: D, full: true }]);
+  assert.deepEqual(await rows(), [{ k: "drone, UAV", c: "", divs: D, full: true }]);
   await call({ action: "set", was: "drone, UAV", row: { k: "drone", divs: D } });
   await call({ action: "merge", rows: [{ k: "DRONE", divs: E }, { k: "bank", divs: E }, { k: "none", divs: [] }] });
   assert.deepEqual((await rows()).map((r) => [r.k, r.divs]), [["bank", E], ["drone", [...D, ...E]]]);

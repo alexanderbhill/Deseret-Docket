@@ -1,6 +1,8 @@
 /* Icons and visual pieces: line icons, the bill progress tracker and the at-a-glance chips. */
 'use strict';
 const ICONS={
+  signpost:'M12 2v3M12 11v2M12 19v3M5 5h11l3 3-3 3H5zM19 13H8l-3 3 3 3h11z',
+  summary:'M4 5h9M4 10h6M4 15h5M4 20h13M16.5 6.5l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4z',
   share:'M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4',
   flag:'M5 21V4M5 4h11l-2 4 2 4H5',
   pin:'M12 21s-7-7.6-7-12a7 7 0 0 1 14 0c0 4.4-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5',
@@ -71,7 +73,7 @@ const ICONS_RAW={
 const ic=(n,cls='')=>ICONS_RAW[n]?`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS_RAW[n]}</svg>`:ICONS[n]?`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[n]}"/></svg>`:'';
 
 // Headings that get an icon wherever they appear.
-const H2ICON={'Keyword routing':'search','Code-to-division routing':'list','Today’s updates':'bell','Hearings':'calendar','New bill files':'file','Spreadsheet':'table','Media availabilities':'mic','Get updates by email':'mail',
+const H2ICON={'Routing Table':'signpost','Automatic summaries':'summary','Today’s updates':'bell','Hearings':'calendar','New bill files':'file','Spreadsheet':'table','Media availabilities':'mic','Get updates by email':'mail',
   'Floor calendar watch':'list','Most talked-about bills':'news','Bills':'list','Budget':'chart',
   'Hive':'hive','Learn the Legislature':'book','Who is sponsoring the most legislation':'users','Summary':'file','In plain English':'spark',
   'What the AG office will have to do':'scale','Fiscal note':'dollar','What has changed':'clock','Committee hearings':'calendar','Floor calendar':'list',
