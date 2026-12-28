@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Request the Attorney General">
+<meta property="og:description" content="Invite the Utah Attorney General to your event or meeting.">
+<meta property="og:url" content="https://deseret-docket.pages.dev/apis/request.html">
+<meta property="og:image" content="https://deseret-docket.pages.dev/apis/brand/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>Request the Attorney General</title>
+<link rel="icon" type="image/svg+xml" href="brand/apis-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/apis.css">
+<style>
+  .form{max-width:760px;margin:0 auto}
+  .fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+  .fgrid .full{grid-column:1/-1}
+  @media(max-width:600px){.fgrid{grid-template-columns:minmax(0,1fr)}}
+  .sec{font-family:var(--serif);font-size:22px;color:var(--navy);margin:22px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+  .sec:first-child{border-top:0;margin-top:0;padding-top:0}
+  .req{color:var(--maroon)}
+  .err{color:var(--maroon);font-size:13.5px;margin-top:4px}
+  body.embed .mast{display:none}
+  .done{text-align:center;padding:40px 10px}
+</style>
+</head>
+<body>
+<header class="mast gut" style="padding-bottom:18px"><div class="wrap form"><div class="brand" style="gap:14px"><span id="mk"></span><span><h1 style="font-size:28px">Request the Attorney General</h1><span class="sub">Office of the Utah Attorney General · Event and meeting requests</span></span></div></div></header>
+<main class="gut"><div class="form">
+  <div class="card" id="intro"><p style="margin:0">Invite Attorney General Derek Brown to speak, attend or meet with your group. Please send requests at least four weeks ahead. We’ll reply by email. Fields marked <span class="req">*</span> are required.</p></div>
+  <form class="card" id="f" novalidate></form>
+</div></main>
+<script src="js/brand.js"></script>
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/request-form.js"></script>
+<script>
+{
+  if (new URLSearchParams(location.search).has('embed')) document.body.classList.add('embed');
+  document.getElementById('mk').innerHTML = markTile('comb', 50);
+  const f = document.getElementById('f');
+  const fld = (x) => {
+    const lab = `<label for="f-${x.id}">${esc(x.label)}${x.req ? ' <span class="req">*</span>' : ''}</label>`;
+    const hint = x.hint ? `<div class="hint">${esc(x.hint)}</div>` : '';
+    let inp;
+    if (x.type === 'select') inp = `<select id="f-${x.id}" name="${x.id}" ${x.req ? 'required' : ''}><option value="">Choose…</option>${x.options.map((o) => `<option>${esc(o)}</option>`).join('')}</select>`;
+    else if (x.type === 'textarea') inp = `<textarea id="f-${x.id}" name="${x.id}" ${x.req ? 'required' : ''}></textarea>`;
+    else if (x.type === 'checks') return `<fieldset class="field full" style="border:0;padding:0;margin:0 0 12px"><legend class="flabel">${esc(x.label)}</legend>${x.options.map((o, i) => `<label class="check"><input type="checkbox" name="${x.id}" value="${esc(o)}"> ${esc(o)}</label>`).join('')}</fieldset>`;
+    else if (x.type === 'agree') return `<div class="field full"><label class="check"><input type="checkbox" id="f-${x.id}" name="${x.id}" required> <span>${esc(x.label)} <span class="req">*</span></span></label><div class="err" data-err="${x.id}"></div></div>`;
+    else if (x.type === 'date' || x.type === 'time') inp = `<input id="f-${x.id}" name="${x.id}" type="${x.type}" ${x.req ? 'required' : ''}>`;
+    else if (x.type === 'file') inp = `<input id="f-${x.id}" name="${x.id}" type="file" accept="${x.accept || ''}" style="padding:8px 0">`;
+    else inp = `<input id="f-${x.id}" name="${x.id}" type="${x.type}" ${x.req ? 'required' : ''} autocomplete="${{ email: 'email', tel: 'tel' }[x.type] || 'on'}">`;
+    return `<div class="field ${x.half ? '' : 'full'}">${lab}${inp}${hint}<div class="err" data-err="${x.id}"></div></div>`;
+  };
+  let html = '', open = false;
+  for (const x of REQ_FIELDS) {
+    if (x.section) { if (open) html += '</div>'; html += `<h2 class="sec">${esc(x.section)}</h2><div class="fgrid">`; open = true; }
+    else html += fld(x);
+  }
+  f.innerHTML = html + '</div><button class="btn primary" type="submit" style="margin-top:10px">Send request</button> <span class="small muted" id="st"></span>';
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    document.querySelectorAll('[data-err]').forEach((x) => x.textContent = '');
+    const data = {}; let bad = null;
+    for (const x of REQ_FIELDS.filter((y) => y.id)) {
+      if (x.type === 'checks') data[x.id] = [...f.querySelectorAll(`[name=${x.id}]:checked`)].map((c) => c.value);
+      else if (x.type === 'agree') data[x.id] = f.querySelector(`#f-${x.id}`).checked;
+      else if (x.type === 'file') { const fl = f.querySelector(`#f-${x.id}`).files[0]; data[x.id] = fl ? { name: fl.name, size: fl.size, type: fl.type } : null; }
+      else data[x.id] = f.querySelector(`#f-${x.id}`).value.trim();
+      const empty = x.type === 'agree' ? !data[x.id] : x.type === 'file' ? !data[x.id] : !data[x.id] || (Array.isArray(data[x.id]) && !data[x.id].length);
+      if (x.req && empty) { f.querySelector(`[data-err=${x.id}]`).textContent = 'Please fill this in.'; bad = bad || x.id; }
+      if (x.type === 'email' && data[x.id] && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data[x.id])) { f.querySelector(`[data-err=${x.id}]`).textContent = 'Check this email address.'; bad = bad || x.id; }
+    }
+    if (data.date && data.date < today()) { f.querySelector('[data-err=date]').textContent = 'Please choose a future date.'; bad = bad || 'date'; }
+    if (bad) { f.querySelector('#f-' + bad)?.focus(); return; }
+    document.getElementById('st').textContent = 'Sending…';
+    let ok = false;
+    try { const r = await fetch('api/requests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) }); ok = r.ok; } catch { ok = false; }
+    if (!ok) { // no backend yet (demo): keep it in this browser so it shows up in Comb here
+      Store.load(); DB().comb.requests.push({ id: 'r-' + uid(), submitted: today(), status: 'new', local: true, data }); Store.save();
+    }
+    document.getElementById('intro').remove();
+    f.outerHTML = `<div class="card done"><h2 class="serif" style="font-size:28px">Thank you, ${esc(firstName(data.reqName))}.</h2><p>Your request for <b>${esc(data.eventName)}</b> on ${esc(fmtLong(data.date))} was received. We’ll reply to <b>${esc(data.reqEmail)}</b>.</p></div>`;
+    scrollTo(0, 0);
+  });
+}
+</script>
+</body>
+</html>

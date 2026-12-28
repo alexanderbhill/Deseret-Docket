@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Parent permission form, 2027–2028">
+<meta property="og:description" content="Sign the parent permission form for the Utah Attorney General’s Student Advisory Council.">
+<meta property="og:url" content="https://deseret-docket.pages.dev/apis/permission.html">
+<meta property="og:image" content="https://deseret-docket.pages.dev/apis/brand/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>Parent Permission Form, 2027–2028 · Student Advisory Council</title>
+<link rel="icon" type="image/svg+xml" href="brand/apis-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&family=Dancing+Script:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/apis.css">
+<style>
+  .form{max-width:760px;margin:0 auto}
+  .fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+  @media(max-width:600px){.fgrid{grid-template-columns:minmax(0,1fr)}}
+  .sec{font-family:var(--serif);font-size:22px;color:var(--navy);margin:0 0 10px;padding:8px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:6px}
+  .legal{font-family:var(--serif);font-size:16.5px;line-height:1.55;margin:4px 0 14px}
+  .req{color:var(--maroon)}
+  .err{color:var(--maroon);font-size:13.5px;margin-top:4px}
+  .radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--field);border-radius:8px;margin:6px 0;cursor:pointer;background:#fff}
+  .radio input{width:18px;height:18px;margin-top:3px;flex:none}
+  .radio:has(input:checked){border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy);background:var(--blue-bg)}
+  body.embed .mast{display:none}
+  .done{text-align:center;padding:30px 10px}
+  .done ol{text-align:left;max-width:520px;margin:14px auto}
+</style>
+</head>
+<body>
+<header class="mast gut" style="padding-bottom:18px"><div class="wrap form"><div class="brand" style="gap:14px"><span id="mk"></span><span><h1 style="font-size:28px">Parent Permission Form</h1><span class="sub">Utah Attorney General’s Student Advisory Council · <span id="yr"></span></span></span></div></div></header>
+<main class="gut"><div class="form">
+  <div class="card" id="intro"><p style="margin:0">Please fill this out and sign it below. It takes about a minute, works on a phone, and gives you the signed official form as a PDF. Prefer paper? <button type="button" class="linkbtn" id="blank">Print the blank form</button>, sign it and email it to <span id="mailto1"></span>.</p></div>
+  <form id="f" novalidate>
+    <div class="card">
+      <h2 class="sec">Parent Permission</h2>
+      <div class="fgrid">
+        <div class="field"><label for="child">Child name <span class="req">*</span></label><input id="child" autocomplete="off" required><div class="err" data-err="child"></div></div>
+        <div class="field"><label for="parent">Parent name <span class="req">*</span></label><input id="parent" autocomplete="name" required><div class="err" data-err="parent"></div></div>
+        <div class="field"><label for="email">Your email <span class="req">*</span></label><input id="email" type="email" autocomplete="email" required><div class="hint">So we can match the form to your child and reach you.</div><div class="err" data-err="email"></div></div>
+      </div>
+      <p class="legal">If selected, I give my child permission to participate in the Attorney General’s Student Advisory Council. I understand that my child will be required to attend an hour-long meeting once a month on a Wednesday at the Utah State Capitol (or virtually for students living far from Salt Lake City) and lead a civic engagement project in their community.</p>
+      <div class="field"><div class="flabel">Parent signature <span class="req">*</span></div><div id="sig1"></div><div class="err" data-err="sig1"></div></div>
+    </div>
+    <div class="card">
+      <h2 class="sec">Photo Release</h2>
+      <p class="legal">By participating in the Attorney General’s Student Advisory Council, attendees acknowledge that photographs, videos, or other recordings may be taken during the session. This form grants permission for captured images or footage to be used for promotional, educational, or organizational purposes, including but not limited to websites, social media, printed materials, and publications. Participants who do not wish to be photographed or recorded are encouraged to indicate their preference on the form, and their wishes will be respected.</p>
+      <fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="flabel">Select an option <span class="req">*</span></legend>
+        <label class="radio"><input type="radio" name="photo" value="yes"> <span>Yes, I consent to my child being photographed or filmed.</span></label>
+        <label class="radio"><input type="radio" name="photo" value="no"> <span>No, I do not consent to my child being photographed or filmed.</span></label>
+        <div class="err" data-err="photo"></div></fieldset>
+      <div class="field"><div class="flabel">Parent’s signature <span class="req">*</span></div>
+        <label class="check"><input type="checkbox" id="same" checked> <span>Use the same signature as above</span></label>
+        <div id="sig2" hidden></div><div class="err" data-err="sig2"></div></div>
+    </div>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="esign"> <span>I agree that signing here is my electronic signature and has the same effect as signing the paper form by hand. <span class="req">*</span></span></label>
+      <div class="err" data-err="esign"></div>
+      <button class="btn primary" type="submit" style="margin-top:10px">Sign and get my copy</button> <span class="small muted" id="st"></span>
+    </div>
+  </form>
+</div></main>
+<script src="js/brand.js"></script>
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/permission.js"></script>
+<script>
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('embed')) document.body.classList.add('embed');
+  document.getElementById('mk').innerHTML = agSeal(64);
+  document.getElementById('yr').textContent = COHORT.label;
+  const m1 = document.getElementById('mailto1'); m1.innerHTML = mailLink(); const who = Aide.load().then(() => { m1.innerHTML = mailLink(); });
+  document.getElementById('blank').onclick = async () => { await who; PermissionPDF.openBlank(); };
+  for (const k of ['child', 'parent', 'email']) if (q.get(k)) document.getElementById(k).value = q.get(k);
+  const s1 = SigPad(document.getElementById('sig1'), { label: 'Parent signature' });
+  const s2host = document.getElementById('sig2'); let s2 = null;
+  document.getElementById('same').onchange = (e) => { s2host.hidden = e.target.checked; if (!e.target.checked && !s2) s2 = SigPad(s2host, { label: 'Parent’s signature, photo release' }); };
+  const f = document.getElementById('f');
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    document.querySelectorAll('[data-err]').forEach((x) => x.textContent = '');
+    const v = (id) => document.getElementById(id).value.trim();
+    const data = { child: v('child'), parent: v('parent'), email: v('email'), photo: (f.querySelector('[name=photo]:checked') || {}).value || '' };
+    const same = document.getElementById('same').checked;
+    let bad = null; const err = (k, t) => { f.querySelector(`[data-err=${k}]`).textContent = t; bad = bad || k; };
+    if (!data.child) err('child', 'Please add your child’s name.');
+    if (!data.parent) err('parent', 'Please add your name.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email)) err('email', 'Please check this email address.');
+    if (s1.empty()) err('sig1', 'Please sign here.');
+    if (!data.photo) err('photo', 'Please choose yes or no.');
+    if (!same && (!s2 || s2.empty())) err('sig2', 'Please sign here, or tick “Use the same signature”.');
+    if (!document.getElementById('esign').checked) err('esign', 'Please tick this box to sign electronically.');
+    if (bad) { (document.getElementById(bad) || f.querySelector(`[data-err=${bad}]`)).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    const st = document.getElementById('st'); st.textContent = 'Preparing your signed form…'; await who; const to = Aide.email;
+    const rec = Object.assign({ id: 'sl-' + uid(), date: today(), signedAt: new Date().toISOString(), sig1: s1.png(), sig2: same ? null : s2.png() }, data);
+    let pdf;
+    try { pdf = await PermissionPDF.build(rec); } catch (x) { st.textContent = ''; alert('Sorry, the signed form couldn’t be made in this browser (' + x.message + '). Please print the blank form and sign it by hand.'); return; }
+    const blob = new Blob([pdf], { type: 'application/pdf' }), fname = `Permission form - ${data.child}.pdf`;
+    let sent = false;
+    try { const fd = new FormData(); fd.append('data', JSON.stringify(Object.assign({}, rec, { sig1: undefined, sig2: undefined }))); fd.append('pdf', blob, fname); const r = await fetch('api/permission', { method: 'POST', body: fd }); sent = r.ok; } catch { sent = false; }
+    // No backend yet: keep it in this browser so it shows in Teneral when signed on the coordinator's computer.
+    try { Store.load(); const sac = DB().sac; const mem = sac.members.find((m) => (m.parentEmail && m.parentEmail.toLowerCase() === data.email.toLowerCase()) || m.name.replace(/ \(sample\)/, '').toLowerCase() === data.child.toLowerCase());
+      rec.matched = !!mem; sac.slips.push(rec); if (mem) mem.slip = { name: 'Signed online', date: rec.date, method: 'digital', photo: data.photo, sigId: rec.id }; Store.save(); } catch {}
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click();
+    const mail = `mailto:${to}?subject=${encodeURIComponent('Signed permission form: ' + data.child)}&body=${encodeURIComponent(`Hello,\n\nAttached is the signed Student Advisory Council parent permission form for ${data.child}.\n\nThank you,\n${data.parent}`)}`;
+    document.getElementById('intro').remove();
+    f.outerHTML = `<div class="card done"><h2 class="serif" style="font-size:28px">Thank you, ${esc(data.parent.split(' ')[0])}.</h2>
+      ${sent ? `<p>We received the signed form for <b>${esc(data.child)}</b>. A copy is downloading for your records.</p><p><a class="btn" href="${url}" download="${esc(fname)}">Download my copy</a></p>`
+      : `<p>Your signed form for <b>${esc(data.child)}</b> is ready. One last step:</p><ol><li><a href="${url}" download="${esc(fname)}">Download the signed form</a> (it may already be in your downloads).</li><li><a href="${mail}">Email it to ${esc(to || 'the Office of the Utah Attorney General')}</a> and attach the PDF.</li></ol><p><a class="btn primary" href="${url}" download="${esc(fname)}">Download signed form</a> <a class="btn" href="${mail}">Open an email</a></p>`}</div>`;
+    scrollTo(0, 0);
+  });
+}
+</script>
+</body>
+</html>

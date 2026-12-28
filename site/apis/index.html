@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apis</title>
+<meta name="description" content="Apis">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Apis">
+<meta property="og:title" content="Apis">
+<meta property="og:description" content="The guide, the Student Advisory Council, the vehicle and mileage, briefing cards and more.">
+<meta property="og:url" content="https://deseret-docket.pages.dev/apis/">
+<meta property="og:image" content="https://deseret-docket.pages.dev/apis/brand/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Apis bee and the word Apis">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://deseret-docket.pages.dev/apis/brand/og.png">
+<meta name="theme-color" content="#002147">
+<link rel="icon" type="image/svg+xml" href="brand/apis-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/apis.css">
+</head>
+<body>
+<header class="mast gut"><div class="wrap">
+  <div class="mast-top"><a class="brand" href="#retinue" id="brand"><span id="logo"></span><h1>Apis</h1></a><div class="conn" id="conn"></div></div>
+  <nav class="tabs" id="nav" aria-label="Sections"></nav>
+</div></header>
+<main class="gut"><div class="wrap" id="page"><p class="lede">Loading…</p></div></main>
+<footer class="gut"><div class="wrap foot">Apis · When the Sample data switch is on, every sample person, email and event is made up and labeled “sample”.</div></footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="js/brand.js"></script>
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/counties.js"></script>
+<script src="js/graph.js"></script>
+<script src="js/edit.js"></script>
+<script src="js/form.js"></script>
+<script src="js/request-form.js"></script>
+<script src="js/permission.js"></script>
+<script src="js/events.js"></script>
+<script src="js/retinue.js"></script>
+<script src="js/teneral.js"></script>
+<script src="js/swarm.js"></script>
+<script src="js/comb.js"></script>
+<script src="js/extras.js"></script>
+<script>
+(async () => {
+  document.getElementById('logo').innerHTML = LOGO.apis(40);
+  Store.load();
+  await Graph.init();
+  await Store.connect();
+  render();
+})();
+</script>
+</body>
+</html>

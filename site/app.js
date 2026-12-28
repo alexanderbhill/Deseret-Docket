@@ -91,7 +91,7 @@ const isAdmin=()=>ME&&ME.role==='admin';
 function wrapVisible(){if(ME&&ME.flags&&ME.flags.wrap)return true;const now=Date.now();return Object.values((CONFIG&&CONFIG.sessions)||{}).some(x=>{const d=pd(x.sineDie);return d&&now>=d-7*864e5&&now<=d+120*864e5})}
 // The Hive: admins, accounts with "Can open the Hive" (the Executive Team gets it automatically), and
 // interns an admin has given some panels to look at (Admin → Edit). The Bills-page column alone doesn't count.
-// The Apis tab: only the aide-de-camp (Executive → Aide-de-camp) has it. It opens /apis/, which checks again on the server (functions/apis).
+// The Apis tab: only the aide-de-camp (Executive → Aide-de-camp) has it. It opens /apis/, which checks again on the server (functions/apis; the pages are in site/apis).
 const canApis=()=>!!ME&&!!(ME.perms&&ME.perms.apis);
 const canHive=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.hive)||(Array.isArray(ME.hivePanels)&&ME.hivePanels.some(p=>p!=='billcol')));
 const canFnCol=()=>!!ME&&(isAdmin()||!!(ME.perms&&ME.perms.hive)||ME.hivePanels==='all'||!isInternSection(ME.section)||(Array.isArray(ME.hivePanels)&&ME.hivePanels.includes('billcol')));

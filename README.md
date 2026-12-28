@@ -120,13 +120,22 @@ on the Admin page.
 
 ## The Apis tab
 
-It belongs to one person: whoever's section is **Executive → Aide-de-camp** (Admin → Accounts → Edit → Section; admins set in
-`DOCKET_USERS` pick it under Your account → Your profile). It's automatic, nobody else gets it (admins included), only an admin can
-set it, and giving it to someone takes it off whoever had it. The tab, to the left of Updates, opens `/apis/`: the whole
-[Apis](https://github.com/alexanderbhill/apis) site, passed through `functions/apis/[[path]].js`, which checks the position on every
-request. `/apis/aide` gives Apis's public forms that person's name and work email, and `/apis/apply`, `/apis/permission` and
-`/apis/request` send anyone to the public forms. Optional settings: `APIS_ORIGIN` (where Apis is hosted) and `APIS_KEY`
-(the same random string as `DOCKET_KEY` in the Apis project, so Apis knows who is asking and stops opening on its own address).
+Apis is the aide-de-camp's workspace: the Student Advisory Council, the vehicle and mileage log, event briefing cards, photos,
+thank-you notes and birthdays. It belongs to one person: whoever's section is **Executive → Aide-de-camp** (Admin → Accounts →
+Edit → Section; admins set in `DOCKET_USERS` pick it under Your account → Your profile). It's automatic, nobody else gets it (admins
+included), only an admin can set it, and giving it to someone takes it off whoever had it. The tab, to the left of Updates, opens `/apis/`.
+
+- `site/apis/` – its pages: `index.html` (the workspace), three public forms (`apply.html`, `permission.html`, `request.html`), and
+  `js/` with a file per tab. Its look is its own (`css/apis.css`). Apiary → Maintaining says which file controls what.
+- `functions/apis/[[path]].js` – who may open what, checked on every request. The forms, and the files they load, need no sign-in.
+- `lib/apis.js`, `lib/apis-graph.js` – its server code. It saves in this site's database, in tables that start with `apis_`, which
+  no other part of the site reads: they hold students' records.
+- Emails from Apis go out from the aide's own mailbox when they press Send. They aren't part of the Outbox or the
+  **Send emails** switch.
+- Settings (all optional): `APIS_OUTLOOK` (`on` once IT has added the permissions in docs/IT-HANDOFF.md, job 7; until then emails
+  open as Outlook drafts), `GOOGLE_MAPS_KEY` (driving miles), `APPLY_OPENS` and `APPLY_CLOSES` (the council application's dates,
+  `YYYY-MM-DD`), `APIS_PUBLIC` (the forms' address, if it isn't this site's `/apis/`), and `MS_MILEAGE_DRIVE_ID` and
+  `MS_MILEAGE_ITEM_ID` (only if the workbook's Share link can't be used).
 
 ## Hive in short
 

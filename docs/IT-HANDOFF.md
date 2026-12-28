@@ -18,8 +18,9 @@ run on the office's own systems, with staff signing in using their **office Micr
 | 4 | Make a shared mailbox for FiNS emails | Exchange admin + the office's FiNS contact | New bills arriving from FiNS |
 | 5 | Let the site update the shared Excel bill tracker | SharePoint admin | The workbook |
 | 6 | Host the site, run its scheduled jobs, back it up | Server / platform team | Running it in-house |
+| 7 | Turn on Apis, the aide-de-camp's workspace | Entra, Exchange and SharePoint admins; web team | Its Outlook email, calendars, mileage log and public forms |
 
-All six can be done while the site is still on Cloudflare, so each one can be tested before the move. Each section
+All seven can be done while the site is still on Cloudflare, so each one can be tested before the move. Each section
 below ends with **Done when**, so you know it worked.
 
 The settings each job produces are collected in **Appendix A**. Decisions IT or leadership need to make are in
@@ -232,6 +233,27 @@ of starting fresh, its own routing carries over and the starting data isn't used
 
 ---
 
+## 7. Turn on Apis
+
+Apis is the workspace for the Attorney General's aide-de-camp. It's part of this site, at `/apis/`, and uses the same server,
+database and sign-in, so there's nothing separate to host. It works without this job; these steps connect it to Outlook, the
+mileage workbook, Google Maps and the public.
+
+1. Send `/apis/*` to the server code, like `/api/*`.
+2. On the app registration from job 1, add the application permissions `Mail.Read`, `Mail.Send` and `Calendars.ReadWrite`, and
+   add the aide-de-camp's mailbox to the group that limits which mailboxes the app can use. Then set `APIS_OUTLOOK` to `on`.
+   No access to the Attorney General's mailbox is needed: his calendar is shared with the aide in Outlook, and Apis reads it
+   from there. Check that the app can read a calendar shared with the aide.
+3. Give the app write access to the SharePoint site with the mileage workbook, the same way as job 5.
+4. Create a Google Maps key limited to the Routes API and save it as `GOOGLE_MAPS_KEY`.
+5. Let people outside the office open `/apis/apply`, `/apis/permission` and `/apis/request` without signing in, along with
+   `/apis/css/*`, `/apis/js/*`, `/apis/brand/*`, `/apis/forms/*` and `/apis/api/*`. The server still refuses anything private.
+
+**Done when:** the aide-de-camp's tab says **Microsoft 365 connected** and shows this week's events, a test trip lands in the
+workbook, and each form can be sent from a phone off the office network.
+
+---
+
 ## Appendix A. Settings
 
 On Cloudflare these are under **Pages → deseret-docket → Settings → Variables and secrets** (type Secret). In-house,
@@ -250,15 +272,14 @@ use environment variables or the office's secrets store. Never put them in the c
 | `LEG_TOKEN` | 6 | The Utah Legislature API token (the site may only call it four times a weekday) |
 | `MS_SIGNIN` | 2 | `on` to show **Sign in with your office Microsoft account** |
 | `DOCKET_USERS` | — | Emergency admin logins with a username and password (from `python3 make_password.py`). Keep one in case Microsoft sign-in is down. |
-| `APIS_KEY` | — | Only if the office uses Apis: the same random string as `DOCKET_KEY` in the Apis project. See the Apis setup guide. |
-| `APIS_ORIGIN` | — | The address Apis is hosted at, once it isn't `apis-ag.pages.dev` |
-| `APIS_PUBLIC` | — | The public address of the Apis forms, if it isn't the same as `APIS_ORIGIN` |
+| `APIS_OUTLOOK` | 7 | `on` once Apis has its Outlook permissions |
+| `GOOGLE_MAPS_KEY` | 7 | Driving miles for the mileage log |
+| `APPLY_OPENS`, `APPLY_CLOSES` | 7 | The council application's dates, as `YYYY-MM-DD` |
+| `APIS_PUBLIC` | — | The public forms' address, only if it isn't this site's `/apis/` |
 | `RESEND_API_KEY`, `MAIL_FROM` | — | An outside email service, used only if Outlook isn't connected |
 
-**Apis.** The aide-de-camp, and only the aide-de-camp, gets a tab that opens Apis, their workspace, at `/apis/`. It follows the
-person's section: **Admin → Accounts → Edit → Section → Aide-de-camp**. Giving it to a new aide takes it off the last one. The server
-code passes those requests to the Apis site, so an in-house install needs to send `/apis/*` to the server code too. Apis has its own
-setup guide (`docs/IT-HANDOFF.md` in the Apis repository).
+**Apis.** The aide-de-camp, and only the aide-de-camp, gets the Apis tab. It follows the person's section: **Admin → Accounts → Edit →
+Section → Aide-de-camp**. Giving it to a new aide takes it off the last one, and what's saved in Apis stays for the new one.
 
 ## Appendix B. Checklist to confirm everything works
 
@@ -283,7 +304,8 @@ setup guide (`docs/IT-HANDOFF.md` in the Apis repository).
 - Email answer links work without signing in. Each one is a random 160-bit code for one division and one bill, works
   only for that request, and expires after 45 days. Those pages are hidden from search engines and can't be embedded
   in other sites.
-- The app can use only the site's two mailboxes (job 1, step 5) and the one SharePoint site (job 5).
+- The app can use only the site's two mailboxes (job 1, step 5), the aide-de-camp's (job 7), and the SharePoint sites it's given (jobs 5 and 7).
+- Apis holds students' records, and they're minors. Only the aide-de-camp can open them, not other admins.
 - Every Hive action (sent, reminded, answered, rerouted, entered in FiNS) is logged with who and when, every email is
   kept in the Outbox, and every FiNS email the site reads is logged.
 - The site doesn't send office information to any AI service.

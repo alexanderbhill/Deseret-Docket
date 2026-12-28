@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Student Advisory Council application, 2027–2028">
+<meta property="og:description" content="Apply to the Utah Attorney General’s Student Advisory Council.">
+<meta property="og:url" content="https://deseret-docket.pages.dev/apis/apply.html">
+<meta property="og:image" content="https://deseret-docket.pages.dev/apis/brand/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>Student Advisory Council application, 2027–2028</title>
+<link rel="icon" type="image/svg+xml" href="brand/apis-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/apis.css">
+<style>
+  .form{max-width:760px;margin:0 auto}
+  .fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+  .fgrid .full{grid-column:1/-1}
+  @media(max-width:600px){.fgrid{grid-template-columns:minmax(0,1fr)}}
+  .sec{font-family:var(--serif);font-size:22px;color:var(--navy);margin:22px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+  .sec:first-child{border-top:0;margin-top:0;padding-top:0}
+  .req{color:var(--maroon)}
+  .err{color:var(--maroon);font-size:13.5px;margin-top:4px}
+  body.embed .mast{display:none}
+  .done{text-align:center;padding:40px 10px}
+</style>
+</head>
+<body>
+<header class="mast gut" style="padding-bottom:18px"><div class="wrap form"><div class="brand" style="gap:14px"><span id="mk"></span><span><h1 style="font-size:28px">Student Advisory Council</h1><span class="sub">Office of the Utah Attorney General · <span id="yr"></span> application</span></span></div></div></header>
+<main class="gut"><div class="form">
+  <div class="card" id="intro"><p style="margin:0" id="introText"></p><p class="small muted" style="margin:8px 0 0">Fields marked <span class="req">*</span> are required. <span id="ask"></span></p></div>
+  <form class="card" id="f" novalidate></form>
+</div></main>
+<script src="js/brand.js"></script>
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/form.js"></script>
+<script>
+{
+  if (new URLSearchParams(location.search).has('embed')) document.body.classList.add('embed');
+  document.getElementById('mk').innerHTML = agSeal(64);
+  document.getElementById('yr').textContent = COHORT.label;
+  Aide.load().then(() => { const q = document.getElementById('ask'); if (q && Aide.email) q.innerHTML = `Questions? Email ${mailLink()}.`; });
+  const formLink = new URL('permission.html', document.baseURI).href;
+  document.getElementById('introText').textContent = FORM_INTRO;
+  const f = document.getElementById('f');
+  const linkBox = (u) => `<div class="linkbox"><input type="text" readonly value="${esc(u)}" aria-label="Permission form link" onfocus="this.select()"><button type="button" class="btn" data-copy="${esc(u)}">Copy link</button><a class="btn" href="${esc(u)}" target="_blank" rel="noopener">Open it</a></div>`;
+  document.addEventListener('click', async (e) => { const b = e.target.closest('[data-copy]'); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; } catch { b.parentElement.querySelector('input').select(); b.textContent = 'Press Ctrl+C or ⌘C'; } setTimeout(() => { b.textContent = 'Copy link'; }, 2500); });
+  const fld = (x) => {
+    const req = x.req ? ' <span class="req">*</span>' : '';
+    const hint = x.hint ? `<div class="hint">${esc(x.hint)}</div>` : '';
+    if (x.type === 'parentLink') return `<div class="field full"><div class="flabel">${esc(x.label)}</div><p class="small" style="margin:0 0 8px">Your parent or guardian needs to sign a permission form. Send them this link. It takes about a minute, and it works on a phone.</p>${linkBox(formLink)}</div>`;
+    const wrap = (inner, full) => `<div class="field ${x.half && !full ? '' : 'full'}" data-wrap="${x.id}" ${x.showIf ? 'hidden' : ''}>${x.note ? `<p class="tip" style="margin:0 0 10px">${esc(x.note)}</p>` : ''}${inner}<div class="err" data-err="${x.id}"></div></div>`;
+    if (x.type === 'radio') return wrap(`<fieldset style="border:0;padding:0;margin:0"><legend class="flabel">${esc(x.label)}${req}</legend><div class="row">${x.options.map((o) => `<label class="check" style="margin-right:14px"><input type="radio" name="${x.id}" value="${esc(o)}"> ${esc(o)}</label>`).join('')}</div></fieldset>`, true);
+    if (x.type === 'agree') return wrap(`<label class="check"><input type="checkbox" id="f-${x.id}"> <span>${esc(x.label)}${req}</span></label>`, true);
+    const lab = `<label for="f-${x.id}">${esc(x.label)}${req}</label>`;
+    let inp;
+    if (x.type === 'textarea') inp = `<textarea id="f-${x.id}" maxlength="3000"></textarea>`;
+    else inp = `<input id="f-${x.id}" type="${x.type}" autocomplete="${{ email: 'email', tel: 'tel', date: 'bday' }[x.type] || 'on'}" ${x.type === 'date' ? `max="${addDays(today(), -365 * 12)}"` : ''} ${x.id === 'zip' ? 'inputmode="numeric" maxlength="5"' : ''}>`;
+    return wrap(lab + inp + hint);
+  };
+  let html = '', open = false;
+  for (const x of FORM_FIELDS) {
+    if (x.section) { if (open) html += '</div>'; html += `<h2 class="sec">${esc(x.section)}</h2><div class="fgrid">`; open = true; }
+    else html += fld(x);
+  }
+  f.innerHTML = html + '</div><button class="btn primary" type="submit" style="margin-top:10px">Submit application</button> <span class="small muted" id="st"></span>';
+  const val = (x) => x.type === 'radio' ? (f.querySelector(`[name=${x.id}]:checked`)?.value || '') : x.type === 'agree' ? f.querySelector(`#f-${x.id}`).checked : f.querySelector(`#f-${x.id}`).value.trim();
+  const shown = (x) => !x.showIf || val(FORM_FIELDS.find((y) => y.id === x.showIf[0])) === x.showIf[1];
+  f.addEventListener('change', () => { for (const x of FORM_FIELDS.filter((y) => y.showIf)) f.querySelector(`[data-wrap=${x.id}]`).hidden = !shown(x); });
+  // is the application window open? (set by the office: APPLY_OPENS / APPLY_CLOSES)
+  fetch('api/apply').then((r) => r.ok ? r.json() : null).then((w) => { if (w && w.open === false) { document.getElementById('intro').insertAdjacentHTML('beforeend', `<p class="pill warn" style="margin-top:10px">Applications are closed${w.opens ? `. They open again ${esc(fmtDate(w.opens, { month: 'long', day: 'numeric', year: 'numeric' }))}` : ''}.</p>`); f.hidden = true; } }).catch(() => {});
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    f.querySelectorAll('[data-err]').forEach((x) => x.textContent = '');
+    const data = {}, err = (id, m) => { f.querySelector(`[data-err=${id}]`).textContent = m; bad = bad || id; };
+    let bad = null;
+    for (const x of FORM_FIELDS.filter((y) => y.id && y.type !== 'parentLink')) {
+      if (!shown(x)) continue;
+      const v = val(x);
+      data[x.id] = v;
+      if (x.req && !v) { err(x.id, 'Please answer this question.'); continue; }
+      if (x.type === 'email' && v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) err(x.id, 'Check this email address.');
+      if (x.type === 'tel' && v) { const p = cleanPhone(v); if (!p) err(x.id, 'Enter a 10-digit phone number.'); else data[x.id] = p; }
+      if (x.pattern && v && !new RegExp(x.pattern).test(v)) err(x.id, x.patternMsg);
+      if (x.type === 'date' && v) { const a = ageOn(v); if (a < 13 || a > 20) err(x.id, 'Check this date. It should be your birthdate.'); }
+    }
+    if (data.email && data.parentEmail && data.email.toLowerCase() === data.parentEmail.toLowerCase()) err('parentEmail', 'Use your parent or guardian’s own email, not yours.');
+    if (bad) { (f.querySelector('#f-' + bad) || f.querySelector(`[name=${bad}]`))?.focus(); return; }
+    data.school = cleanSchool(data.school);
+    document.getElementById('st').textContent = 'Sending…';
+    let ok = false, msg = '';
+    try { const fd = new FormData(); fd.append('data', JSON.stringify(data)); const r = await fetch('api/apply', { method: 'POST', body: fd }); ok = r.ok; if (!ok && r.status !== 404 && r.status !== 405) msg = (await r.json().catch(() => ({}))).error || ''; } catch { ok = false; }
+    if (msg) { document.getElementById('st').textContent = msg; return; }
+    if (!ok) { Store.load(); DB().sac.applications.push({ id: 'a-' + uid(), submitted: today(), status: 'pending', local: true, data }); Store.save(); } // demo: no backend yet
+    document.getElementById('intro').remove();
+    f.outerHTML = `<div class="card done"><h2 class="serif" style="font-size:28px">Thank you, ${esc(data.firstName)}.</h2><p>Your application was received. We’ll email you at <b>${esc(data.email)}</b> after applications close.</p><p><b>One more step:</b> your parent or guardian needs to sign the permission form. Send them this link:</p>${linkBox(`${formLink}?${new URLSearchParams({ child: appName(data), parent: data.parentName, email: data.parentEmail })}`)}<p class="small muted">Are they with you right now? Press <b>Open it</b> and they can sign on this device.</p></div>`;
+    scrollTo(0, 0);
+  });
+}
+</script>
+</body>
+</html>

@@ -3,6 +3,9 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-28','Apis is part of Deseret Docket',[
+   'The aide-de-camp’s workspace now runs on this site, with the same sign-in and database, instead of on a site of its own. The tab works the same, and what the aide enters is saved for whoever has the position next.',
+   'The Student Advisory Council application, the parent permission form and the event request form are at /apis/apply, /apis/permission and /apis/request.']],
  ['2026-12-28','One Routing Table for the Hive',[
    'Hive → Settings opens with the <b>Routing Table</b>. It lists the titles of the Utah Code; click a title’s number to see its chapters and give one a row of its own. The rest of the title keeps going where the title goes.',
    'Keyword rules are part of the table now, and a rule can need both a word or phrase <b>and</b> a section of Code. The menus offer only the sections under Sections and their emails.',
