@@ -1,6 +1,7 @@
 // Keyword routing: what counts as a match, how it joins the Code routing table, and the settings API.
 import test from "node:test";
 import assert from "node:assert/strict";
+import "../site/search.js";
 import "../site/assess.js";
 import { makeEnv, callApi, users } from "./helpers.js";
 import * as api from "../functions/api/[[route]].js";

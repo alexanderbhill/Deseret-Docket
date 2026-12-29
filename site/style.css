@@ -79,6 +79,7 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 .btn:disabled{opacity:.5;cursor:default}
 .linkbtn{background:none;border:0;color:var(--link);text-decoration:underline;cursor:pointer;padding:0;font-size:inherit}
 .field label,.flabel{display:block;font-weight:600;font-size:14px;margin-bottom:5px}
+.findlab{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.findlab .linkbtn{font-size:12px}
 input[type=text],input[type=search],input[type=email],input[type=password],input[type=time],input:not([type]),select,textarea{background:var(--surface);border:1px solid var(--field);border-radius:7px;padding:8px 11px;min-height:40px}
 textarea{width:100%;min-height:96px;resize:vertical}
 .filters{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px}

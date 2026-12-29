@@ -289,7 +289,7 @@ function cleanOpts(o, signedIn) {
     files: !!o.files, fiscal: o.fiscal !== false,
     scope: scopes.includes(o.scope) ? o.scope : "all",
     bills: (Array.isArray(o.bills) ? o.bills : []).map((b) => String(b).toUpperCase().replace(/[^A-Z0-9]/g, "")).filter((b) => /^[A-Z]{2,4}\d{1,4}$/.test(b)).slice(0, 200),
-    words: (Array.isArray(o.words) ? o.words : []).map((w) => String(w).trim().slice(0, 60)).filter(Boolean).slice(0, 50),
+    words: (Array.isArray(o.words) ? o.words : []).map((w) => String(w).trim().slice(0, 200)).filter(Boolean).slice(0, 50),
   };
 }
 // Email updates for a signed-in account always go to the email on the account (checked when the account was approved),
@@ -1364,11 +1364,12 @@ export async function onRequest(context) {
         if (body.action === "delete") { map.delete(ruleKey(body)); note = `deleted ${say(body)}`; }
         else if (body.action === "set") {
           if (body.row && body.row.c && !codeRef(body.row.c)) return bad("That section isn’t in the Utah Code. Enter one like 13 or 13-10, or leave it blank.");
+          const wrong = HA.wordError(String((body.row && body.row.k) || "").slice(0, 400)); if (wrong) return bad(`${wrong}.`);
           const r = clean(body.row); if (!r) return bad("Enter a word or phrase, like drone or student loan.");
           if (was && was.k) map.delete(ruleKey(was));
           map.set(ruleKey(r), r); note = `${say(r)} → ${r.divs.join(", ") || "no division"}`;
         } else if (body.action === "merge") {
-          const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 1000).map(clean).filter((r) => r && r.divs.length);
+          const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 1000).map(clean).filter((r) => r && r.divs.length && !HA.wordError(r.k));
           if (!rows.length) return bad("No keywords with a division in that file.");
           for (const r of rows) { const o = map.get(ruleKey(r)); map.set(ruleKey(r), o ? { ...o, divs: [...new Set([...o.divs, ...r.divs])].slice(0, 12), full: o.full || r.full } : r); }
           note = `imported ${rows.length} rows`;

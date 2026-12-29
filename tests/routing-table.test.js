@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import "../site/search.js";
 import "../site/assess.js";
 import { makeEnv, callApi, users, seedCard } from "./helpers.js";
 import { foldRoutes, codeRef, codeName } from "../lib/routes.js";

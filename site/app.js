@@ -178,28 +178,53 @@ function codeQ(q){
   q=q.replace(/\btitle\s+(\w+)\s*,?\s*chapter\s+(\w+)/i,'$1-$2').replace(/[‐-–]/g,'-');
   const m=q.match(/^((?:utah code(?: ann\.?)?|u\.?\s?c\.?(?:\s?a\.?)?|code|sections?|sec\.?|§+|title|chapter)\s*)*((?:[hj]r)?\d+[a-z]?(?:-\d+[a-z]?(?:-\d+[a-z]?(?:\.\d+)?)?)?)(?:\([0-9a-z]+\))*$/i);
   return m&&(m[1]||m[2].includes('-')||/^\d+[a-z]$/i.test(m[2]))?m[2].toLowerCase():''}
-const billHay=b=>[agActOf(b),posName(posOf(b)),b.num,b.title,b.sponsor,b.floor,b.own,b.act,b.description,noteOf(b),deptsOf(b).map(deptName).join(' '),divsOf(b).map(divName).join(' '),desigOf(b).join(' '),assignOf(b).join(' '),assignOf(b).map(pn).join(' ')].join(' ').toLowerCase();
+const billDetails=b=>[agActOf(b),posName(posOf(b)),b.num,b.title,b.sponsor,b.floor,b.own,b.act,b.description,noteOf(b),deptsOf(b).map(deptName).join(' '),divsOf(b).map(divName).join(' '),desigOf(b).join(' '),assignOf(b).join(' '),assignOf(b).map(pn).join(' ')];
+const billHay=b=>billDetails(b).join(' ').toLowerCase();
 // What's in the Find box, as one or more searches. Commas mean "any of these", unless the whole thing is a name or title.
+// One that uses a connector (search.js: &, /10, +s, %, enforc! …) has q, and is looked for in the bill as a whole.
 let SRCH={sig:null,t:[]};
 function searchTerms(){
   const q=(FLT.find||'').trim().replace(/\s+/g,' '),sig=q+'|'+UI.session+'|'+(BILLS[UI.session]||[]).length;if(SRCH.sig===sig)return SRCH.t;
-  const one=!q.includes(',')||codeQ(q)||allRows(UI.session).some(b=>[b.title,b.sponsor,b.floor,b.own,b.description].join('\n').toLowerCase().includes(q.toLowerCase()));
-  const t=(one?[q]:q.split(',')).map(x=>x.trim()).filter(Boolean).map(raw=>{
+  const one=!DocketSearch.hasOps(q)&&(!q.includes(',')||codeQ(q)||allRows(UI.session).some(b=>[b.title,b.sponsor,b.floor,b.own,b.description].join('\n').toLowerCase().includes(q.toLowerCase())));
+  const t=(one?[q]:DocketSearch.split(q)).map(x=>x.trim()).filter(Boolean).map(raw=>{
+    if(DocketSearch.hasOps(raw)){const c=DocketSearch.compile(raw);return {raw:c.raw,code:'',meta:'',re:c.re,q:c,err:c.err}}
     const num=billNumQ(raw),code=num?'':codeQ(raw),bare=raw.replace(/^["“]|["”]$/g,'').trim();
     return {raw:bare,code,meta:num||bare.toLowerCase(),re:!num&&!code&&/[a-z].*[a-z]/i.test(bare)?termRe(bare):null}});
   SRCH={sig,t};return t;
 }
-const detailHit=(b,T)=>{const h=billHay(b);return T.some(t=>h.includes(t.meta))};
+const detailHit=(b,T)=>{const h=billHay(b);return T.some(t=>t.q?whereHit(b,t)==='details':h.includes(t.meta))};
+// Inside a search with connectors, a bill number or a section of Code means the bill itself, not words in it.
+const codeKnown=b=>raw=>{const n=billNumQ(raw);if(n)return b.num.toLowerCase()===n;const c=codeQ(raw);return c?(b.secs||[]).some(s=>{s=s.toLowerCase();return s===c||s.startsWith(c+'-')}):undefined};
+const billPool=b=>(b.file?null:TEXT[b.session]?.[b.num])||[['Title',b.title||'',''],['General description',b.description||'','']];
+// A search with connectors, over the text with the bill's changes marked in it, then again without what it strikes out.
+const qFind=(q,text,known)=>DocketSearch.find(q,text.replace(STRIP_ALL,''),known)||(/\u0001/.test(text)?DocketSearch.find(q,text.replace(CUT_STRUCK,' '),known):null);
+// Where a search with connectors is met: 'details' (number, title, sponsor, Code section, office information), 'text' when
+// it takes the bill text, or ''. The two count together, so "Smith & drone" can be a sponsor and a word in the bill.
+function whereHit(b,t){
+  if(!t.q.ast)return '';if(SRCH.sig!==msig){matchCache.clear();msig=SRCH.sig}
+  const k='w|'+t.raw+'|'+b.key;if(matchCache.has(k))return matchCache.get(k);
+  const known=codeKnown(b),sep=` ${DocketSearch.SEC} `,det=billDetails(b).filter(Boolean).join(sep),inDet=qFind(t.q,det,known);
+  const w=inDet&&!t.q.not?'details':qFind(t.q,det+sep+DocketSearch.doc(billPool(b)).text,known)?(inDet?'details':'text'):'';
+  matchCache.set(k,w);return w}
+// The places in the bill text that meet it: each is one part of the bill, or the run of parts it takes to get from one word to the other.
+function qPlaces(b,t,pool){
+  if(!whereHit(b,t))return [];
+  const known=codeKnown(b),out=new Map();
+  const run=(clean,struck)=>{const parts=pool.map(p=>[p[0],clean(p[1])]),d=DocketSearch.doc(parts);let i=0;
+    for(const [s,e] of DocketSearch.find(t.q,d.text,known)||[]){while(i+1<d.at.length&&d.at[i+1]<=s)i++;let j=i;while(j+1<d.at.length&&d.at[j+1]<e)j++;
+      const k=i+'-'+j,o=out.get(k);if(o)o.struck=struck&&o.struck;else out.set(k,{term:t.raw,where:pool[i][0],raw:pool.slice(i,j+1).map(p=>p[1]).join(' '),inDef:pool[i][2].includes('d'),struck,t})}};
+  run(x=>x.replace(STRIP_ALL,''),true);run(x=>x.replace(CUT_STRUCK,' '),false);return [...out.values()]}
 // Every place in the bill that the Find box's words or Code sections turn up (words the bill strikes out count too).
 function matchesFor(b){
   const T=searchTerms(); if(SRCH.sig!==msig){matchCache.clear();msig=SRCH.sig}
   if(!T.length||b.file) return [];
   if(matchCache.has(b.key)) return matchCache.get(b.key);
-  const out=[], pool=TEXT[b.session]?.[b.num]||[['Title',b.title,''],['General description',b.description||'','']];
+  const out=[], pool=billPool(b);
   for(const t of T){
+    if(t.q){out.push(...qPlaces(b,t,pool));continue}
     if(t.code){for(const c of b.secs){const k=c.toLowerCase();if(k===t.code||k.startsWith(t.code+'-'))out.push({term:t.raw,where:'Section '+c,raw:`Amends, enacts, or repeals Section ${c}.`,code:c})}continue}
     if(!t.re) continue;
-    for(const p of pool) if(t.re.test(p[1].replace(STRIP_ALL,''))) out.push({term:t.raw,where:p[0],raw:p[1],inDef:p[2].includes('d'),struck:!t.re.test(p[1].replace(CUT_STRUCK,' '))});
+    for(const p of pool) if(t.re.test(p[1].replace(STRIP_ALL,''))) out.push({term:t.raw,where:p[0],raw:p[1],inDef:p[2].includes('d'),struck:!t.re.test(p[1].replace(CUT_STRUCK,' ')),t});
   }
   matchCache.set(b.key,out); return out;
 }
@@ -480,7 +505,7 @@ function tagsFor(b){const t=[];
   if(b.vd&&b.vd.at&&b.vd.at.slice(0,10)>=ymd(new Date(Date.now()-3*864e5))) t.push('<span class="pill ink">New version</span>');
   const m=matchesFor(b);
   if(m.length){const cs=[...new Set(m.filter(x=>x.code).map(x=>x.code))],n=m.length-m.filter(x=>x.code).length;
-    t.push(`<a class="pill muted tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|text|search" data-full="${esc(m.slice(0,5).map(x=>x.code?x.raw:`${x.where}: ${snipText(x.raw,x.term)}`).join('\n\n')+(m.length>5?`\n\nand ${m.length-5} more`:'')+'\n\nClick to see every place.')}">${ic('search')}${[cs.length?`Changes ${cs.slice(0,2).map(esc).join(', ')}${cs.length>2?` +${cs.length-2}`:''}`:'',n?`${n} in the text`:''].filter(Boolean).join(' · ')}</a>`)}
+    t.push(`<a class="pill muted tagx" href="${billHref(b)}" data-jump="${esc(b.key)}|text|search" data-full="${esc(m.slice(0,5).map(x=>x.code?x.raw:`${x.where}: ${snipText(x)}`).join('\n\n')+(m.length>5?`\n\nand ${m.length-5} more`:'')+'\n\nClick to see every place.')}">${ic('search')}${[cs.length?`Changes ${cs.slice(0,2).map(esc).join(', ')}${cs.length>2?` +${cs.length-2}`:''}`:'',n?`${n} in the text`:''].filter(Boolean).join(' · ')}</a>`)}
   if(typeof billExtraTags==='function'){const x=billExtraTags(b);if(x)t.push(x)}
   return t.length?`<div class="tags">${t.join('')}</div>`:''}
 function priCell(b){
@@ -622,7 +647,7 @@ function filteredBills(){
   if(FLT.sponsor){const id=FLT.sponsor;rows=rows.filter(b=>b.spId===id||b.flId===id||(legById(id)&&legMatchName(legById(id),b.sponsor)))}
   const T=searchTerms(); FOUND={details:0,text:0};
   // FLT.nt: leave out bills whose only match is a word in the bill text
-  if(T.length) rows=rows.filter(b=>{if(detailHit(b,T)){FOUND.details++;return true}const m=matchesFor(b);if(m.some(x=>x.code)){FOUND.details++;return true}if(!m.length)return false;FOUND.text++;return !FLT.nt});
+  if(T.length) rows=rows.filter(b=>{if(detailHit(b,T)){FOUND.details++;return true}const m=matchesFor(b);if(m.some(x=>x.code)){FOUND.details++;return true}if(!m.length&&!T.some(t=>t.q&&whereHit(b,t)))return false;FOUND.text++;return !FLT.nt});
   const s=SORTS[FLT.sort.col]||SORTS.num; rows.sort((a,b)=>FLT.sort.dir*s(a,b)||SORTS.num(a,b));
   return rows;
 }
@@ -656,8 +681,9 @@ function pageBillSettings(){
 // Under the filters while something is in the Find box: how many matched where, with a way to leave the bill text out.
 function findLine(){
   const T=searchTerms();if(!T.length)return '';
-  const words=T.some(t=>t.re);
-  return `<p class="small" id="findLine">${T.map(t=>t.code?`Utah Code <b>${esc(t.code.toUpperCase().replace(/^(\d+(?:[A-Z](?=-|$))?)(.*)$/,(m,a,r)=>a+r.toLowerCase()))}</b>`:`<b>“${esc(t.raw)}”</b>`).join(' or ')}: ${plural(FOUND.details,'bill')} by number, title, sponsor, Code section, or office information${words?`; ${FOUND.text.toLocaleString()} more only in the bill text${FOUND.text?`. <button type="button" class="linkbtn" id="findText">${FLT.nt?'Show those too':'Leave those out'}</button>`:''}`:''}</p>`;
+  const words=T.some(t=>t.re),wrong=T.filter(t=>t.err);
+  if(wrong.length)return `<p class="small" id="findLine" role="alert" style="color:var(--maroon)">${wrong.map(t=>`<b>${esc(t.raw)}</b>: ${esc(t.err)}.`).join(' ')} <button type="button" class="linkbtn" data-searchtips>Search connectors</button></p>`;
+  return `<p class="small" id="findLine">${T.map(t=>t.code?`Utah Code <b>${esc(t.code.toUpperCase().replace(/^(\d+(?:[A-Z](?=-|$))?)(.*)$/,(m,a,r)=>a+r.toLowerCase()))}</b>`:t.q?`<b>${esc(t.raw)}</b>`:`<b>“${esc(t.raw)}”</b>`).join(' or ')}: ${plural(FOUND.details,'bill')} by number, title, sponsor, Code section, or office information${words?`; ${FOUND.text.toLocaleString()} more only in the bill text${FOUND.text?`. <button type="button" class="linkbtn" id="findText">${FLT.nt?'Show those too':'Leave those out'}</button>`:''}`:''}</p>`;
 }
 function pageBills(){
   const S=UI.session; const rows=filteredBills(); const cols=visibleCols();
@@ -674,7 +700,7 @@ function pageBills(){
     <div class="field"><span class="flabel">${ic('layers')}Division</span>${msHTML('divisions','flt:div',FLT.div,true,'Any')}</div>
     <div class="field"><span class="flabel">${ic('users')}Association</span>${msHTML('designations','flt:desig',FLT.desig,true,'Any')}</div>`:''}
     ${canSee('priority')?`<div class="field"><label for="fPri">${ic('priority')}Priority</label><select id="fPri"><option value="">Any</option>${CONFIG.priorities.map(p=>`<option value="${p.id}" ${FLT.pri[0]===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}<option value="none" ${FLT.pri[0]==='none'?'selected':''}>No priority</option></select></div>`:''}
-    <div class="field grow"><label for="fFind">${ic('search')}Find</label><input type="search" id="fFind" value="${esc(FLT.find)}" placeholder="HB 101, sponsor, 13-11, or words in the bill" title="Search by bill number, title, sponsor, committee or note; by Utah Code title, chapter or section (Title 13, 13-11, 76-5-102); or by any word or phrase in the bill text. Separate several with commas."></div>
+    <div class="field grow"><span class="findlab"><label for="fFind">${ic('search')}Find</label><button type="button" class="linkbtn tiny" data-searchtips>Search connectors</button></span><input type="search" id="fFind" value="${esc(FLT.find)}" placeholder="HB 101, sponsor, 13-11, or attorney general /10 enforc!" title="Search by bill number, title, sponsor, committee or note; by Utah Code title, chapter or section (Title 13, 13-11, 76-5-102); or by any word or phrase in the bill text. Separate several with commas. Westlaw’s connectors work: &amp;, /10, /s, /p, %, enforc!"></div>
     ${legislatorFilter()}
     ${colMenu()}${typeof freezeMenu==='function'?freezeMenu():''}
     ${canCsv()?`<button type="button" class="btn" id="csvBtn" title="Download the bills shown as “${esc(trackerFile())}.xlsx”">${ic('download')}Download Excel file</button>`:''}
@@ -736,7 +762,7 @@ function emailForm(manage,mine){
      ${signed?`<label><input type="radio" name="emScope" value="office" ${e.scope==='office'?'checked':''}><span>Office list</span></label>
      <label><input type="radio" name="emScope" value="mine" ${e.scope==='mine'?'checked':''}><span>Assigned to me</span></label>`:''}
      <label><input type="radio" name="emScope" value="list" ${e.scope==='list'?'checked':''}><span>Ones I pick</span></label></div>
-    <div class="row2" style="display:${e.scope==='list'?'flex':'none'};margin-left:0;margin-top:10px" id="emListRow"><input id="emBills" value="${esc(e.bills)}" placeholder="Bills: HB 20, SB 101" style="flex:1;min-width:180px" aria-label="Bills"><input id="emWords" value="${esc(e.words)}" placeholder="Or words: victim, firearm" style="flex:1;min-width:180px" aria-label="Words"></div>
+    <div class="row2" style="display:${e.scope==='list'?'flex':'none'};margin-left:0;margin-top:10px" id="emListRow"><input id="emBills" value="${esc(e.bills)}" placeholder="Bills: HB 20, SB 101" style="flex:1;min-width:180px" aria-label="Bills"><input id="emWords" value="${esc(e.words)}" placeholder="Or words: victim, attorney general /10 enforc!" style="flex:1;min-width:180px" aria-label="Words"><button type="button" class="linkbtn tiny" data-searchtips>Search connectors</button></div>
    </div>
    <p class="small muted">Emails link to the public bill pages and never include the office’s positions or notes.${manage||mine?'':' We’ll send one email first to confirm it’s you.'}</p>
    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn primary">${mine?(mine.on?'Save':'Turn on email updates'):manage?'Save':'Sign up'}</button>${manage?'<button type="button" class="btn danger" id="emUnsub">Unsubscribe</button>':''}${mine&&mine.on?'<button type="button" class="btn danger" id="emOff">Turn off all email updates</button>':''}</div>
@@ -749,7 +775,8 @@ function readEM(){
     scope:(document.querySelector('input[name=emScope]:checked')||{}).value||'all',bills:g('emBills').value,words:g('emWords').value};
 }
 const emToApi=e=>({daily:e.daily,time:e.time,days:e.days,eve:e.eve,eveTime:e.eveTime,wrap:e.wrap,wrapTime:e.wrapTime,files:e.files,fiscal:e.fiscal,scope:e.scope,
-  bills:e.bills.split(/[,;\s]+(?=[A-Za-z])/).map(s=>s.replace(/\s+/g,'')).filter(Boolean),words:e.words.split(/[,;]/).map(s=>s.trim()).filter(Boolean)});
+  bills:e.bills.split(/[,;\s]+(?=[A-Za-z])/).map(s=>s.replace(/\s+/g,'')).filter(Boolean),words:DocketSearch.split(e.words)});
+const emWordsErr=e=>e.scope==='list'?DocketSearch.split(e.words).map(w=>DocketSearch.compile(w).err).find(Boolean)||'':'';
 const emFromApi=o=>({...EM_DEFAULT(),...o,bills:(o.bills||[]).map(shortNum).join(', '),words:(o.words||[]).join(', ')});
 function updateRows(items){
   return `<div class="rows">${items.map(({b,c})=>`<div class="row"><a class="k" href="${billHref(b)}">${esc(billLabel(b))}</a>
@@ -1147,17 +1174,40 @@ const clock=s=>{s=Math.max(0,Math.floor(s||0));const h=Math.floor(s/3600),m=Math
 const vAt=(t,sec)=>t.video?`${t.video}#t=${Math.max(0,Math.floor(sec))}s`:t.page;
 const AG_JS=/\b(?:(?:assistant|deputy|chief deputy|solicitor)\s+)?attorney\s*-?\s*general(?:'s)?(?:\s+office)?\b|\bAG'?s\s+office\b|\bA\.G\.(?=\s)|\bsolicitor\s+general\b|\boffice\s+of\s+the\s+attorney\b/gi;
 const markAG=t=>esc(t).replace(AG_JS,m=>`<mark>${m}</mark>`);
-function markTerms(t){let h=esc(t);for(const x of searchTerms().filter(x=>x.re)){h=h.replace(new RegExp(x.re.source,'gi'),m=>`<mark>${m}</mark>`)}return h}
-function snipText(raw,term){const p=raw.replace(STRIP_ALL,'').replace(/\s+/g,' '),m=termRe(term).exec(p);if(!m)return p.slice(0,140);const a=Math.max(0,m.index-60),z=m.index+m[0].length+60;return (a?'…':'')+p.slice(a,z)+(z<p.length?'…':'')}
-function snippet(raw,term){
-  const re=termRe(term); const plain=raw.replace(STRIP_ALL,''); const m=re.exec(plain); if(!m) return esc(plain.slice(0,160));
-  const map=[];for(let i=0;i<raw.length;i++){if(raw[i]!=='\u0001'&&raw[i]!=='\u0002')map.push(i)}
-  const a=Math.max(0,m.index-80),z=Math.min(plain.length,m.index+m[0].length+80);
-  const ra=map[a],rz=z<plain.length?map[z]:raw.length,ms=map[m.index],me=map[m.index+m[0].length-1]+1;
+function markTerms(t){const T=searchTerms().filter(x=>x.re);if(!T.length)return esc(t);let out='',i=0;for(const m of String(t).matchAll(new RegExp(T.map(x=>`(?:${x.re.source})`).join('|'),'gi'))){if(!m[0])continue;out+=esc(t.slice(i,m.index))+`<mark>${esc(m[0])}</mark>`;i=m.index+m[0].length}return out+esc(t.slice(i))}
+// The part of a place in the bill worth showing, and the words in it to mark: [from, to, [[start, end], …]].
+function hitWindow(x,plain,pad){
+  const all=[...plain.matchAll(new RegExp(x.t.re.source,'gi'))].filter(m=>m[0]).map(m=>[m.index,m.index+m[0].length]);if(!all.length)return null;
+  let [s,e]=all[0];if(x.t.q){const l=DocketSearch.find(x.t.q,plain);if(l&&l.length)[s,e]=l.reduce((a,b)=>b[1]-b[0]<a[1]-a[0]?b:a)}
+  const a=Math.max(0,s-pad),z=Math.min(plain.length,e+pad);return [a,z,x.t.q?all.filter(m=>m[0]>=a&&m[1]<=z):[[s,e]]]}
+function snipText(x){const p=x.raw.replace(STRIP_ALL,'').replace(/\s+/g,' '),w=hitWindow(x,p,60);if(!w)return p.slice(0,140);return (w[0]?'…':'')+p.slice(w[0],w[1])+(w[1]<p.length?'…':'')}
+function snippet(x){
+  const raw=x.raw,plain=raw.replace(STRIP_ALL,''),w=hitWindow(x,plain,80);if(!w)return esc(plain.slice(0,160));
+  const [a,z,marks]=w,map=[];for(let i=0;i<raw.length;i++){if(raw[i]!=='\u0001'&&raw[i]!=='\u0002')map.push(i)}
+  const rz=z<plain.length?map[z]:raw.length;
   const render=s=>{let out='',st=false;for(const ch of s){if(ch==='\u0001'){if(!st){out+='<s class="struck">';st=true}}else if(ch==='\u0002'){if(st){out+='</s>';st=false}}else out+=esc(ch)}return out+(st?'</s>':'')};
-  let open=false;for(let i=0;i<ra;i++){if(raw[i]==='\u0001')open=true;else if(raw[i]==='\u0002')open=false}
-  return (a>0?'…':'')+render((open?'\u0001':'')+raw.slice(ra,ms))+'<mark>'+render(raw.slice(ms,me))+'</mark>'+render(raw.slice(me,rz))+(z<plain.length?'…':'');
+  // Each stretch is drawn on its own, so a stretch that starts inside struck text says so.
+  const piece=(i,j)=>{const before=raw.slice(0,i);return render((before.lastIndexOf('\u0001')>before.lastIndexOf('\u0002')?'\u0001':'')+raw.slice(i,j))};
+  let out='',at=map[a];for(const [s,e] of marks){const ms=map[s],me=map[e-1]+1;out+=piece(at,ms)+'<mark>'+piece(ms,me)+'</mark>';at=me}
+  return (a>0?'…':'')+out+piece(at,rz)+(z<plain.length?'…':'');
 }
+// Search connectors: what the Find box, the Hive's keyword rules and the email word list understand.
+function searchTips(){
+  let d=$('tipsDlg');if(!d){d=document.createElement('dialog');d.id='tipsDlg';document.body.appendChild(d)}
+  const rows=[['attorney general','That phrase. Quotation marks are optional.'],['drone, unmanned aircraft','Either one. OR in capitals does the same.'],
+   ['enforc!','Any ending: enforce, enforced, enforcement. A star works too: enforc*'],['withdr*w','A star inside a word is any one letter: withdraw, withdrew'],['#damage','That word without its plural'],
+   ['attorney general /10 enforc!','Within 10 words of each other, in either order (1 to 255)'],['attorney general +10 enforc!','Within 10 words, in that order'],
+   ['attorney general /s penalty','In the same sentence. +s keeps the order.'],['attorney general /p penalty','In the same numbered subsection, such as (1) and everything under it. +p keeps the order.'],
+   ['drone & privacy','Both, anywhere in the bill. AND in capitals does the same.'],['drone % toy','The first without the second. BUT NOT in capitals does the same.'],
+   ['attorney general /10 (enforc! OR prosecut!)','Parentheses group words']];
+  d.innerHTML=`<form method="dialog"><h2 style="margin-top:0">Search connectors</h2><p class="desc">These are Westlaw’s, and they work in Find on the Bills page, the Hive’s keyword rules and the word list for email updates.</p>
+   <table class="compact"><thead><tr><th>Type</th><th>To find</th></tr></thead><tbody>${rows.map(([k,t])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(t)}</td></tr>`).join('')}</tbody></table>
+   <p class="small"><b>Different from Westlaw:</b> a space means a phrase, not “or.” AND, OR and NOT only count in capitals, so “fish and game” is a phrase.</p>
+   <p class="small muted">With several connectors, the closest ones go first: OR, then + and / with a number, /s, /p, &amp;, and % last. A comma outside parentheses starts a separate search. Email updates look at a bill’s title and summary only.</p>
+   <p><button class="btn primary">Close</button></p></form>`;
+  d.showModal();
+}
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-searchtips]');if(t){e.preventDefault();searchTips()}});
 function changesCard(b){
   const vd=b.vd, cmp=b.cmp; if(!vd&&!cmp) return '';
   const terms=searchTerms().filter(x=>x.re).map(x=>x.re);
@@ -1294,7 +1344,7 @@ function billSecs(b,m,hs){
   add('hearings','discussed','What was discussed',discussionSection(b));
   add('hearings','testimony','Testimony and outreach',typeof outBillHTML==='function'?outBillHTML(b):'');
   add('text','textchanges','Latest text changes',changesCard(b));
-  add('text','search','Where your search appears',m.length?`<section><h2>Where your search appears</h2><p class="small muted">${plural(m.length,'place')} in ${esc(b.version||'the bill')} for ${searchTerms().map(t=>`“${esc(t.raw)}”`).join(' or ')}, from the Find box on the Bills page.</p><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Term</th><th>Where</th><th>Text</th></tr></thead><tbody>${m.slice(0,200).map(x=>`<tr><td><b>${esc(x.term)}</b>${x.inDef?' <span class="pill muted">definition</span>':''}${x.struck?' <span class="pill warn">struck</span>':''}</td><td>${esc(x.where)}</td><td>${x.code?esc(x.raw):snippet(x.raw,x.term)}</td></tr>`).join('')}</tbody></table></div></section>`:'');
+  add('text','search','Where your search appears',m.length?`<section><h2>Where your search appears</h2><p class="small muted">${plural(m.length,'place')} in ${esc(b.version||'the bill')} for ${searchTerms().map(t=>t.q?`<b>${esc(t.raw)}</b>`:`“${esc(t.raw)}”`).join(' or ')}, from the Find box on the Bills page.</p><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Term</th><th>Where</th><th>Text</th></tr></thead><tbody>${m.slice(0,200).map(x=>`<tr><td><b>${esc(x.term)}</b>${x.inDef?' <span class="pill muted">definition</span>':''}${x.struck?' <span class="pill warn">struck</span>':''}</td><td>${esc(x.where)}</td><td>${x.code?esc(x.raw):snippet(x)}</td></tr>`).join('')}</tbody></table></div></section>`:'');
   add('text','collisions','Bill collisions',X.collisions);
   add('text','docs','Documents',`<section class="docs"><h2>Documents</h2>${b.docs.map(g=>`<b>${esc(g[0])}</b><ul>${g[1].map(i=>{i=docPdf(i);const d=pd(i[1]);return `<li><a href="${esc(i[2])}" target="_blank" rel="noopener">${esc(i[0])}</a>${d?', '+MONTHS[d.getMonth()]+' '+d.getDate():''}</li>`}).join('')}</ul>`).join('')||'<p class="small muted">None yet.</p>'}</section>`);
   add('history','status','Status and actions',`<section><h2>Status and actions</h2><div class="tablewrap" style="border:0"><table class="compact"><thead><tr><th>Date</th><th>Action</th><th>Location</th><th>Vote</th></tr></thead><tbody>${b.hist.map(h=>{const d=pd(h[0]);return `<tr><td>${d?fmtMDY(d):''}</td><td>${esc(h[1])}</td><td>${esc(h[2])}</td><td>${esc(h[3])}</td></tr>`}).join('')}</tbody></table></div></section>`);
@@ -1418,7 +1468,7 @@ function bind(){
   app.querySelectorAll('form[data-orgdept]').forEach(f=>f.onsubmit=async e=>{e.preventDefault();const i=f.querySelector('input');const name=i.value.trim();if(!name)return;
     try{const j=await api('orgdivs',{action:'add',dept:f.dataset.orgdept,name});applyOrgDivs(j.orgDivs);toast(`Added ${name}`);i.value='';route(true)}catch(err){toast(err.message)}});
   app.querySelectorAll('input[name=emScope]').forEach(r=>r.onchange=()=>{$('emListRow').style.display=r.value==='list'&&r.checked?'flex':'none'});
-  on('emForm','onsubmit',async e=>{e.preventDefault();EM=readEM();const btn=e.target.querySelector('button.primary');btn.disabled=true;
+  on('emForm','onsubmit',async e=>{e.preventDefault();EM=readEM();const wrong=emWordsErr(EM);if(wrong){toast(`Words: ${wrong}.`);$('emWords').focus();return}const btn=e.target.querySelector('button.primary');btn.disabled=true;
     try{if(EMTOKEN&&location.hash.startsWith('#email-')){const r=await fetch('/api/sub',{method:'POST',headers:{'Content-Type':'application/json','X-Docket':'1'},body:JSON.stringify({t:EMTOKEN,opts:emToApi(EM)})});const j=await r.json();if(!r.ok)throw new Error(j.error);toast('Email settings saved')}
       else if(ME&&MYSUB&&MYSUB.email){const j=await api('mysub',{opts:emToApi(EM)});const was=MYSUB.on;MYSUB={...MYSUB,on:true};toast(was?'Email settings saved':`Email updates are on. They’ll go to ${j.email}.`);route(true)}
       else{const j=await api('subscribe',{email:EM.email,opts:emToApi(EM)});toast(j.wait?'We just sent a confirmation. Check your inbox (and spam folder).':`Check ${EM.email} for a confirmation link.`)}}

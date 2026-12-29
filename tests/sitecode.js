@@ -11,6 +11,7 @@ export function loadParser(root) {
   const r1 = src.indexOf("const codeRows="), r2 = src.indexOf("function autoAssess(");
   vm.createContext(ctx);
   ctx.globalThis = ctx;
+  vm.runInContext(readFileSync(root + "/site/search.js", "utf8"), ctx);
   vm.runInContext(readFileSync(root + "/site/assess.js", "utf8"), ctx);
   vm.runInContext(`const fhAllUnits=()=>[...CONFIG.divisions.filter(d=>d.dept!=='executive'||d.id==='ex-executive'),...FH_CUSTOM];const fhDivs=fhAllUnits;\n` + src.slice(r1, r2) + src.slice(a, b) + src.slice(m1, m2) + src.slice(p1, p2) +
     "\nthis.parse=fhCodeParse;this.codeRoute=codeRoute;this.people=fhPeopleParse;this.setRoutes=(r)=>{FH.codeRoutes.rows=r};", ctx);

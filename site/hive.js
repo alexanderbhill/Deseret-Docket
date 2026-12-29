@@ -51,7 +51,7 @@ function codeRoute(b){return HiveAssess.codeRoute(b,codeRows(),fhRouteOk)}
 const wordRows=()=>((FH&&FH.wordRoutes&&FH.wordRoutes.rows)||[]);
 // The bill's whole text without what it strikes out, for keyword rows that look past the summary.
 const FULLTX=new Map();
-function fullText(b){if(!(TEXT[b.session]||{})[b.num])return '';const k=b.session+b.num;if(!FULLTX.has(k)){if(FULLTX.size>1200)FULLTX.clear();FULLTX.set(k,TEXT[b.session][b.num].map(p=>p[1].replace(/\u0001[^\u0002]*\u0002/g,' ')).join(' '))}return FULLTX.get(k)}
+function fullText(b){if(!(TEXT[b.session]||{})[b.num])return '';const k=b.session+b.num;if(!FULLTX.has(k)){if(FULLTX.size>1200)FULLTX.clear();FULLTX.set(k,DocketSearch.doc(TEXT[b.session][b.num].map(p=>[p[0],p[1].replace(/\u0001[^\u0002]*\u0002/g,' ')])).text)}return FULLTX.get(k)}
 function wordHits(b,rows){const R=rows||wordRows();return HiveAssess.wordHits(b,R,hpText(b),R.some(r=>r.full)?fullText(b):'')}
 function autoAssess(b){return HiveAssess.assess(b,{words:wordRows(),text:wordRows().some(r=>r.full)?fullText(b):'',hp:hpText(b),ai:(AIDATA[b.session]||{})[b.num],rows:codeRows(),divOk:fhRouteOk,routeOk:fhRouteOk})}
 // Automatic summaries can be turned off under Hive → Settings (the division suggestions stay).
@@ -504,15 +504,15 @@ let FHCH=null,FHW=null,FHWOPEN=false,FHWERR='';const FHOPENT=new Set();
 const fhRuleKey=r=>`${String(r.k).toLowerCase()}|${String(r.c||'').toLowerCase()}`;
 const fhRuleRow=k=>wordRows().find(r=>fhRuleKey(r)===k);
 const fhWordBills=(k,c,full)=>{const row=[{k,c,divs:['x'],full}];return (BILLS[UI.session]||[]).filter(b=>!b.file&&wordHits(b,row).length)};
-function fhWordPreview(k,c,full){if(!HiveAssess.wordTerms(k).length)return '';const l=fhWordBills(k,c,full);
+function fhWordPreview(k,c,full){if(!HiveAssess.wordTerms(k).length)return '';const wrong=HiveAssess.wordError(k);if(wrong)return `<span style="color:var(--maroon)">${esc(wrong)}.</span>`;const l=fhWordBills(k,c,full);
   return l.length?`<b>${plural(l.length,'bill')} this session:</b> ${l.slice(0,8).map(b=>`<a href="${billHref(b)}">${esc(shortNum(b.num))}</a>`).join(', ')}${l.length>8?` and ${l.length-8} more`:''}${l.length>60?'. That’s a lot: a longer phrase or a section of Code would narrow it down.':''}`:'No bills this session match yet. New ones will be caught as they’re filed.'}
 // "Title 13", "13", "13-10" and "13-10 Utah Antitrust Act" (picked from the list) all mean the code itself.
 const fhCodeOf=v=>normCode((String(v||'').trim().replace(/^title\s+/i,'').match(/^\S+/)||[''])[0]);
 function fhRuleForm(){const E=FHW||{k:'',c:'',divs:[],full:false};
-  return `<form id="fhWordAdd" class="fh-caform rt-form"><h3>${FHW?'Change this rule':'Add a keyword rule'}</h3><div class="filters"><div class="field grow"><label for="fhWk">Word or phrase</label><input id="fhWk" maxlength="400" required value="${esc(E.k)}" placeholder="e.g. drone, unmanned aircraft" aria-describedby="fhWhelp"></div>
+  return `<form id="fhWordAdd" class="fh-caform rt-form"><h3>${FHW?'Change this rule':'Add a keyword rule'}</h3><div class="filters"><div class="field grow"><label for="fhWk">Word or phrase</label><input id="fhWk" maxlength="400" required value="${esc(E.k)}" placeholder="e.g. drone, or attorney general /10 enforc!" aria-describedby="fhWhelp"></div>
      <div class="field"><label for="fhWc">And a section of Code <span class="tiny muted">(optional)</span></label><input id="fhWc" list="fhWcl" value="${esc(E.c||'')}" placeholder="e.g. 72 or 72-10" autocomplete="off"><datalist id="fhWcl">${codeRows().filter(r=>!/-/.test(r.c)).map(r=>`<option value="${esc(r.c)}">Title ${esc(r.c)}: ${esc(r.d)}</option>${((FHCH||{})[r.c]||[]).map(([c,d])=>`<option value="${esc(c)}">${esc(c)}: ${esc(d)}</option>`).join('')}`).join('')}</datalist></div>
      <div class="field"><label for="fhWd">Goes to</label><select id="fhWd" ${FHW&&FHW.divs.length?'':'required'}><option value="">${FHW&&FHW.divs.length?'Keep its divisions':'Choose a division…'}</option>${fhOpts(E.divs)}</select></div></div>
-    <p class="tiny muted" id="fhWhelp">Separate words that mean the same thing with commas; any one is enough. Plurals count, and a star matches any ending: <b>prosecut*</b> finds prosecutor and prosecution. With a section of Code, a bill has to use the words <b>and</b> change that part of the Code. A rule adds its divisions to the ones the bill’s Code sections already go to.</p>
+    <p class="tiny muted" id="fhWhelp">Separate words that mean the same thing with commas; any one is enough. Plurals count, and <b>!</b> or <b>*</b> matches any ending: <b>prosecut!</b> finds prosecutor and prosecution. Westlaw’s connectors work too: <b>attorney general /10 enforc!</b> finds the two within 10 words of each other. <button type="button" class="linkbtn" data-searchtips>Search connectors</button>. With a section of Code, a bill has to use the words <b>and</b> change that part of the Code. A rule adds its divisions to the ones the bill’s Code sections already go to.</p>
     <label class="check"><input type="checkbox" id="fhWf" ${E.full?'checked':''}><span>Also look in the full bill text <span class="tiny muted">(finds more, including bills that only mention it in passing)</span></span></label>
     <p class="small" id="fhWprev" role="status">${FHW?fhWordPreview(E.k,E.c,E.full):''}</p>
     <p><button class="btn primary">${FHW?'Save':'Add rule'}</button> <button type="button" class="btn" id="fhWcancel">Cancel</button></p></form>`}
@@ -546,7 +546,7 @@ function fhRouteWire(on){
   app.querySelectorAll('[data-rtpull]').forEach(b=>b.onclick=()=>{b.disabled=true;const c=b.dataset.rtpull;fhAct('hive/coderoutes',{action:'set',row:{c,divs:[]}},`${c} has its own row. Pick its division.`).then(r=>{if(!r){b.disabled=false;return}const s=app.querySelector(`[data-cradd="${CSS.escape(c)}"]`);if(s){s.scrollIntoView({block:'center'});s.focus({preventScroll:true})}})});
   const prev=()=>{clearTimeout(t);t=setTimeout(()=>{const el=$('fhWprev');if(el)el.innerHTML=fhWordPreview($('fhWk').value,fhCodeOf($('fhWc').value),$('fhWf').checked)},250)};
   on('fhWk','oninput',prev);on('fhWc','oninput',prev);on('fhWf','onchange',prev);on('fhWcancel','onclick',()=>{FHW=null;FHWOPEN=false;route(true)});
-  on('fhWordAdd','onsubmit',async e=>{e.preventDefault();const k=$('fhWk').value.trim(),c=fhCodeOf($('fhWc').value),d=$('fhWd').value;if(!HiveAssess.wordTerms(k).length){toast('Enter a word or phrase of at least two letters');return}
+  on('fhWordAdd','onsubmit',async e=>{e.preventDefault();const k=$('fhWk').value.trim(),c=fhCodeOf($('fhWc').value),d=$('fhWd').value;if(!HiveAssess.wordTerms(k).length){toast('Enter a word or phrase of at least two letters');return}const wrong=HiveAssess.wordError(k);if(wrong){toast(wrong+'.');return}
     if(document.activeElement)document.activeElement.blur(); // the page waits to refresh while someone is typing
     const same=fhRuleRow(fhRuleKey({k,c})),divs=[...new Set([...(FHW?FHW.divs:[]),...(same?same.divs:[]),...(d?[d]:[])])];
     if(await set({k,c,divs,full:$('fhWf').checked},FHW?{k:FHW.k,c:FHW.c}:null,`${FHW?'Saved':'Added'} “${k}”${c?` in ${c}`:''}`)){FHW=null;FHWOPEN=false;route(true)}});

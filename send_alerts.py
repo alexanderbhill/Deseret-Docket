@@ -17,6 +17,9 @@ from zoneinfo import ZoneInfo
 MT = ZoneInfo("America/Denver")
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "site", "data")
+sys.path.append(HERE)  # python3 -I leaves this folder out
+import docket_search
+
 WINDOW = timedelta(hours=3)  # if the job was down, don't send an email more than 3 hours late
 e = html.escape
 
@@ -70,8 +73,7 @@ def bill_matches(b, opts, keys, session):
     if scope == "list":
         if short(b["n"]).replace(" ", "") in opts.get("bills", []) or b["n"] in opts.get("bills", []):
             return True
-        hay = (b.get("t", "") + " " + b.get("gd", "")).lower()
-        return any(re.search(r"\b" + re.escape(w.lower()) + r"\b", hay) for w in opts.get("words", []))
+        return any(docket_search.matches(w, b.get("t", ""), b.get("gd", "")) for w in opts.get("words", []))
     return True
 
 

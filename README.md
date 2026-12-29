@@ -153,8 +153,8 @@ included), only an admin can set it, and giving it to someone takes it off whoev
    (`titlesOnly` in `lib/hive.js`; the earlier table is kept under the settings key `hive_coderoutes_before`).
    **Keyword rules** (settings key `hive_wordroutes`, `POST /api/hive/wordroutes`) are part of the table: one or more words
    separated by commas (any one is enough), an optional section of Code the bill also has to change, and divisions. A rule
-   with a section shows under it; the rest are at the bottom. Whole words in any case, plurals included; a star matches any
-   ending (`prosecut*`). A rule looks at the title, summary and highlighted provisions, or at the full bill text when
+   with a section shows under it; the rest are at the bottom. Whole words in any case, plurals included; `!` or a star
+   matches any ending (`prosecut!`), and Westlaw's connectors work (`attorney general /10 enforc!`; see `site/search.js`). A rule looks at the title, summary and highlighted provisions, or at the full bill text when
    **Also look in the full bill text** is checked. Its divisions are added to the Code rows', never instead of them. The
    matching is in `site/assess.js` (`wordHits`), shared by the browser and the server; the server doesn't load whole bill
    texts, so the browser names the full-text rules it matched. Bills nothing matches fall back to the AI or subject suggestion.
@@ -486,5 +486,9 @@ office edits, Hive, Outreach, Interim and Learn). Counts only, signed-in account
   office watch list of words and Code chapters. Sort by the column, or pick Show → Watching.
 - **Find** searches bill details, Utah Code sections a bill changes (`13`-style numbers need “Title 13”; `13-11` and `76-5-102` work as is)
   and the words in the bill text. Commas mean “any of these.”
+- **Search connectors** (`site/search.js`): Westlaw's `/n`, `+n`, `/s`, `+s`, `/p`, `+p`, `&`, `%`, `OR`, parentheses, `!`, `*` and `#`
+  work in Find, the Hive's keyword rules and the word list for email updates. A space still means a phrase, and AND, OR and NOT
+  count only in capitals. `/p` is a numbered subsection with everything under it. `docket_search.py` is the same code for the email
+  job; `tests/search-cases.json` checks both, so change them together.
 - **Notes** and **What the AG office will have to do** on a bill's page are the Notes and AG office action columns, in the table,
   the Excel download and the shared workbook. They save when the person clicks away.

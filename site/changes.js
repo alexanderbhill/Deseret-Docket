@@ -3,6 +3,10 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-29','Westlaw connectors in every bill search',[
+   '<b>Find</b> on the Bills page, the Hive’s keyword rules and the word list for email updates now take Westlaw’s connectors: <b>/10</b> and <b>+10</b> (within that many words), <b>/s</b> and <b>/p</b> (same sentence or numbered subsection), <b>&amp;</b>, <b>%</b> (but not), OR and parentheses. For example, <b>attorney general /10 enforc!</b>',
+   '<b>!</b> or <b>*</b> at the end of a word finds any ending, a star inside a word is any one letter, and <b>#</b> before a word leaves out its plural.',
+   'A search that’s missing something, like a word after /10, says what to fix. <b>Search connectors</b> next to each box lists them all. Searches without connectors work the way they did.']],
  ['2026-12-28','Clearer Hive emails',[
    'The Hive’s emails list every division getting the bill, including the one the email is for, say more plainly what <b>No impact</b> means, and say whom to email if a bill needs substantive changes.',
    'A bill that came in by FiNS email no longer shows an automatic assessment, in the Inbox or in the email.']],

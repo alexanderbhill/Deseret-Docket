@@ -7,8 +7,8 @@
        hp       the bill's "Highlighted provisions" text ('' when not known)
        ai       the data update's AI entry for the bill, if any
        rows     the Routing Table's Code rows: [{ c, d, divs }]
-       words    its keyword rules: [{ k: 'drone, unmanned aircraft*', c: '72-10', divs, full }]; c is optional
-       text     the bill's full text, for rows with full: true ('' when not known)
+       words    its keyword rules: [{ k: 'drone, attorney general /10 enforc!', c: '72-10', divs, full }]; c is optional
+       text     the bill's full text, for rows with full: true (left out when it isn't at hand)
        divOk    (id) => true for a division the site knows
        routeOk  (id) => true for a division the Hive can send to
 
@@ -50,29 +50,24 @@
     return { divs, codes };
   }
   // ---------- keyword rules
-  // A row's words are separated by commas; any one of them is enough. Whole words only, in any case; a plural counts
-  // ("drone" finds "drones"), and a star stands for any ending ("prosecut*").
-  const wordCache = new Map();
-  const wordTerms = (k) => String(k || '').split(/[,;\n]+/).map((x) => x.replace(/["“”]/g, '').replace(/\s+/g, ' ').trim()).filter((x) => x.replace(/[^a-z0-9]/gi, '').length > 1);
-  function wordRe(term) {
-    let re = wordCache.get(term);
-    if (!re) {
-      const star = /\*$/.test(term), t = term.replace(/\*+/g, '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[-\s]+/g, '[-\\s]+').replace(/['’]/g, "['’]");
-      const body = star ? `${t}[A-Za-z0-9'’-]*` : /[^aeiou]y$/i.test(t) ? `${t.slice(0, -1)}(?:y|ies)` : `${t}(?:e?s)?`;
-      re = new RegExp(`(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])`, 'i');
-      wordCache.set(term, re);
-    }
-    return re;
-  }
+  // A row's searches are separated by commas; any one of them is enough. Whole words only, in any case; a plural counts
+  // ("drone" finds "drones"), ! or * stands for any ending ("prosecut*"), and Westlaw's connectors work (search.js).
+  const DS = () => globalThis.DocketSearch;
+  const wordTerms = (k) => DS().split(k).filter((x) => x.replace(/[^a-z0-9]/gi, '').length > 1);
+  // What's wrong with a row's searches, in words for the person typing it ('' when nothing is).
+  const wordError = (k) => wordTerms(k).map((t) => DS().compile(t).err).find(Boolean) || '';
   // A rule tied to a section of the Code only counts for bills that change something in it.
   const ruleCode = (b, r) => !r.c || (b.secs || []).some((s) => secUnder(s, r.c));
-  // The rows whose words are in the bill: [{ k, divs, hit: the word that matched, where: 'summary' | 'text' }]
+  // The rows whose words are in the bill: [{ k, divs, hit: the search that matched, where: 'summary' | 'text' }]
+  // text is the bill's whole text, '' when it has none, or undefined when it isn't at hand (the server). A full-text
+  // search that leaves something out (%) can only be answered with the whole text, so without it those don't match here.
   function wordHits(b, rows, hp, text) {
-    const sum = textOf(b, hp || ''), out = [];
+    const S = DS(), out = [], sum = [b.title, b.description, hp].filter(Boolean).join(` ${S.SEC} `), all = text ? `${sum} ${S.SEC} ${text}` : sum;
     for (const r of rows || []) {
       if (!(r.divs || []).length || !ruleCode(b, r)) continue;
-      const terms = wordTerms(r.k), s = terms.find((t) => wordRe(t).test(sum)), f = !s && r.full && text ? terms.find((t) => wordRe(t).test(text)) : null;
-      if (s || f) out.push({ ...r, hit: s || f, where: s ? 'summary' : 'text' });
+      const terms = wordTerms(r.k).map(S.compile), whole = (t) => r.full && t.not;
+      const s = terms.find((t) => !whole(t) && S.find(t, sum)), f = !s && r.full && text !== undefined ? terms.find((t) => (text || t.not) && S.find(t, all)) : null;
+      if (s || f) out.push({ ...r, hit: (s || f).raw, where: s ? 'summary' : 'text' });
     }
     return out;
   }
@@ -149,7 +144,7 @@
     // Code sections first, then keywords; a bill that matches both goes to the divisions from both. o.textWords names the
     // full-text rows the browser already matched (the server doesn't load a bill's whole text).
     const seen = new Set((o.textWords || []).map((k) => String(k).toLowerCase()));
-    const wh = wordHits(b, o.words, o.hp || '', o.text || '');
+    const wh = wordHits(b, o.words, o.hp || '', o.text);
     for (const w of o.words || []) if (w.full && (w.divs || []).length && seen.has(w.k.toLowerCase()) && ruleCode(b, w) && !wh.some((x) => x.k === w.k && (x.c || '') === (w.c || ''))) wh.push({ ...w, hit: wordTerms(w.k)[0], where: 'text' });
     const wd = [...new Set(wh.flatMap((w) => w.divs))].filter((d) => !o.routeOk || o.routeOk(d));
     if (cr.divs.length || wd.length) { r.divs = [...new Set([...cr.divs, ...wd])]; r.route = { src: cr.divs.length ? 'code' : 'words', codes: cr.codes.map((c) => c.c).slice(0, 6), words: wh.map((w) => ({ k: w.k, ...(w.c ? { c: w.c } : {}), hit: w.hit, where: w.where })).slice(0, 6) }; }
@@ -166,5 +161,5 @@
     const x = ((v && v[1]) || []).map((d) => d[2]).find((u) => PDF_RE.test(u || ''));
     return x ? x.replace(/\.xml$/i, '.pdf') : `https://le.utah.gov/Session/${String(b.session).slice(0, 4)}/bills/introduced/${b.num}.pdf`;
   }
-  globalThis.HiveAssess = { assess, early, finsSuggest, codeRoute, wordHits, wordTerms, wordRe, codeRowFor, codeChapters, impactKinds, billPdf, provisions, IMPACT_KINDS, EARLY_WHY };
+  globalThis.HiveAssess = { assess, early, finsSuggest, codeRoute, wordHits, wordTerms, wordError, codeRowFor, codeChapters, impactKinds, billPdf, provisions, IMPACT_KINDS, EARLY_WHY };
 })();
