@@ -165,9 +165,9 @@ included), only an admin can set it, and giving it to someone takes it off whoev
 3. New bills and every new substitute appear as cards in the **Inbox**. Confirm the division(s) and press
    Enter. Everything queued in one sitting goes out as one email per bill and division (with that bill's PDF attached) when the POC leaves the
    dashboard, signs out, presses **Send now**, or after 10 idle minutes.
-4. Divisions answer from the email: **No impact** (none of: state fiscal impact, regulatory burden on business, new
-   duties or caseload), **Probable impact** or **Wrong section** (who should get it). The links work without signing in, so anyone
-   with the email can answer for that section; the email says so. Each card's automatic assessment covers each of those kinds of impact separately (`kinds` on the card's
+4. Divisions answer from the email: **No impact** (no state fiscal impact, regulatory burden on business, or new
+   duties), **Probable impact** or **Wrong section** (who should get it). The links work without signing in, so anyone
+   with the email can answer for that section; the email says so, lists every division that has the bill, and says whom to email about substantive changes. A bill that came in by FiNS email shows no automatic assessment. Otherwise each card's automatic assessment covers each of those kinds of impact separately (`kinds` on the card's
    `ai`), with the specific provision, fiscal note line or Code section behind it.
    The **Probable impact** form has two parts. **Regulatory impact**: FiNS's regulatory burden question, Burden Estimate
    and Impact Explanation (up to 8,000 characters). **State fiscal impact**: yes or no. Yes opens **Personnel** (each new

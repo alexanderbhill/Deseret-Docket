@@ -93,13 +93,19 @@ test("an office division stays on the sections list when the table stops naming 
   const r = await post("hive/customdiv", { name, send: [{ n: "W", e: "w@agutah.gov" }], cc: [] });
   assert.equal(r.json.id, C[0]); assert.ok((await state()).listed.includes(C[0]));
 });
-test("the email says which other divisions have the bill", async () => {
+test("the email lists every division getting the bill, its own first", async () => {
   const card = { id: "a", num: "HB0012", version: "Introduced", session: "2027GS", title: "T", ai: "{}" }, req = { token: "t".repeat(40) };
-  const m = (others) => requestEmail("https://x", "SAC", [{ card, req, others }], "poc", false);
-  assert.match(m(["Commercial Enforcement"]).html, /Commercial Enforcement is also getting this bill\./);
-  assert.match(m(["Commercial Enforcement", "Tax"]).text, /Commercial Enforcement and Tax are also getting this bill\./);
-  assert.match(m(["A", "B", "C"]).text, /A, B, and C are also/);
-  for (const o of [[], undefined]) assert.doesNotMatch(m(o).html + m(o).text, /also getting/);
+  const m = (others, c = card) => requestEmail("https://x", "Education", [{ card: c, req, others }], "poc", false);
+  for (const k of ["html", "text"]) {
+    assert.match(m(["Commercial Enforcement"])[k], /Education and Commercial Enforcement are getting this bill\./);
+    assert.match(m(["B", "C"])[k], /Education, B, and C are getting this bill\./);
+    for (const o of [[], undefined]) assert.match(m(o)[k], /Education is getting this bill\./);
+    assert.match(m([])[k], /no state fiscal impact, regulatory burden on business, or new duties\./);
+    assert.match(m([])[k], /Wrong section[\s\S]*If this bill needs any substantive changes, please email Katie Hass and Daniel Burton\./);
+    // A bill that came in by FiNS email has no automatic assessment.
+    assert.match(m([])[k], /assessment:/i);
+    assert.doesNotMatch(m([], { ...card, src: "fins" })[k], /assessment:/i);
+  }
   // Through the real sending path: a division that said "wrong section" isn't named.
   await ensureHive(env.DB);
   const { id, reqs } = await seedCard(env.DB, { divisions: [...A, ...B, ...C] });
@@ -107,7 +113,7 @@ test("the email says which other divisions have the bill", async () => {
   await sendReminders(env, env.DB, "https://x", { cardId: id });
   const mails = env.DB.raw.prepare("SELECT subject, text FROM outbox").all();
   assert.ok(mails.length >= 2);
-  for (const x of mails) { assert.match(x.text, /[^\n]+ is also getting this bill\./); assert.doesNotMatch(x.text, /Water[^\n]* also getting/); }
+  for (const x of mails) { assert.match(x.text, /[^\n]+ and [^\n]+ are getting this bill\./); assert.doesNotMatch(x.text, /Water[^\n]* getting this bill/); }
 });
 test("news: a bill's title alone doesn't make a story about it", () => {
   const py = `

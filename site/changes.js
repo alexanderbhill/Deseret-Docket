@@ -3,6 +3,9 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-28','Clearer Hive emails',[
+   'The Hive’s emails list every division getting the bill, including the one the email is for, say more plainly what <b>No impact</b> means, and say whom to email if a bill needs substantive changes.',
+   'A bill that came in by FiNS email no longer shows an automatic assessment, in the Inbox or in the email.']],
  ['2026-12-28','Apis is part of Deseret Docket',[
    'The aide-de-camp’s workspace now runs on this site, with the same sign-in and database, instead of on a site of its own. The tab works the same, and what the aide enters is saved for whoever has the position next.',
    'The Student Advisory Council application, the parent permission form and the event request form are at /apis/apply, /apis/permission and /apis/request.']],
