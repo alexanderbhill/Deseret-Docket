@@ -204,7 +204,7 @@ function outDialog(kind,it,pre){
     if($('outDel'))$('outDel').onclick=async()=>{if(!confirm(`Delete this ${OUT_LABEL[k]}?`))return;try{const j=await api('outreach',{action:'delete',id:it.id});OUT=j.items;dlg.close();toast('Deleted');route(true)}catch(e){toast(e.message)}};
     const save=async mail=>{const q=$('of-subject-q');if(q&&q.value.trim()&&!q.hidden){const v=q.value.trim(),key=billNumQ(v)?normBill(v,UI.session):'';const chips=$('of-subject').querySelector('.cpk-chips');if(key&&BYKEY[key])chips.insertAdjacentHTML('beforeend',bpChip({k:key}));else if(BP['of-subject'].titles)chips.insertAdjacentHTML('beforeend',bpChip({t:v}));q.value=''}
       const item={...(it||{}),...outRead(k)};
-      if(k==='testimony'){const b=BYKEY[item.bill];if(!b||b.file){toast('Pick a numbered bill.');return}dlg.close();TESTOPEN=b.key;PENDJUMP={key:b.key,tab:'hearings',id:'testimony'};location.hash=billHref(b);route();return}
+      if(k==='testimony'){const b=BYKEY[item.bill];if(!b||b.file){toast('Pick a numbered bill.');return}dlg.close();TESTOPEN=b.key;PENDJUMP={key:b.key,tab:'office',id:'testimony'};location.hash=billHref(b);route();return}
       const about=item.bill||(item.bills||[]).length||item.subj||item.title;
       const need=k==='meet'?(!(item.legs||[]).length&&!item.others?'Pick who you talked with.':!about&&!item.topic?'Say what it was about.':''):k==='ask'?(!item.leg?'Pick who you asked.':!item.ask?'Write what you asked for.':''):k==='amend'?(!about?'Pick the bill, or type a title.':!item.change?'Describe the change.':''):k==='review'?(!about?'Pick the bill or bill file, or type a title for the draft.':''):k==='other'?(!item.what?'Write what happened.':''):k==='todo'?(!item.text?'Write what needs doing.':''):['wish','rumor'].includes(k)?(!item.summary?'Write it in a line.':''):(!item.com||!item.topic?'Pick the committee and the topic.':'');
       if(need){toast(need);return}
@@ -335,7 +335,7 @@ const OUT_TABS=[['','Bills & conversations','list'],['rumors','Rumored bills','n
 // Addresses from before Interim and the separate lists were folded into one page.
 function outMoved(view,sub){
   if(view==='interim')return '#outreach'+({rumors:'-rumors',wish:'-wish',study:'-study',activity:'-activity'}[sub]||'');
-  if(/^testimony-/.test(sub)){const k=sub.slice(10),b=BYKEY[k];if(b){TESTOPEN=k;if(typeof PENDJUMP!=='undefined')PENDJUMP={key:k,tab:'hearings',id:'testimony'};return billHref(b)}return '#outreach'}
+  if(/^testimony-/.test(sub)){const k=sub.slice(10),b=BYKEY[k];if(b){TESTOPEN=k;if(typeof PENDJUMP!=='undefined')PENDJUMP={key:k,tab:'office',id:'testimony'};return billHref(b)}return '#outreach'}
   return {drafts:'#outreach-log-drafts',meetings:'#outreach-log-meet',asks:'#outreach-log-ask',amendments:'#outreach-log-amend',testimony:'#outreach-log-testimony',people:'#outreach',interim:'#outreach-study'}[sub]||''}
 function pageOutreach(sub){
   if(!canInterim())return shell('',`<div class="card"><h2>Outreach</h2><p class="desc">Ask an admin to turn on Outreach for your account.${seeOutreach()?' What’s been done on a bill is on its own page, under Outreach and testimony.':''}</p></div>`);

@@ -41,7 +41,7 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 - **Bills → Settings (admins):** the shared bill tracker workbook, importing the office's Excel tracker, association
   positions, and the Session wrap-up switch.
 - **Budget → Settings (admins):** the office budget request.
-- **Hive → Settings** (every tile but the first starts folded up): the **Routing Table**, the Outbox, automatic summaries, the suggestion accuracy meter (hide it or
+- **Hive → Settings** (every tile starts folded up): the **Routing Table**, the Outbox, automatic summaries, the suggestion accuracy meter (hide it or
   start it over), the **Hive workbook** (a SharePoint Share link and the columns to fill in; `sync_tracker.py` writes it
   four times a day), **Sections and their emails** (the only list of departments and sections on the site; see below), and (admins) the FiNS email intake.
 - **Waggle → Settings:** who gets the interns' reports, where interns watch floor time, and (admins) the Legislature's intern list.

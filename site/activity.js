@@ -42,6 +42,6 @@ function actPage(){
 
 document.addEventListener('click',e=>{
   const a=e.target.closest&&e.target.closest('[data-actopen]');if(a){e.preventDefault();const it=(OUT||[]).find(x=>x.id===a.dataset.actopen);if(!it)return;
-    if(it.kind==='review'&&typeof revOpen==='function')revOpen(it.id);else if(it.kind==='wish'&&typeof wishOpen==='function')wishOpen(it.id);else if(it.kind==='testimony'){const b=BYKEY[outKey(it.bill)];if(b){TESTOPEN=b.key;PENDJUMP={key:b.key,tab:'hearings',id:'testimony'};location.hash=billHref(b)}}else outDialog(it.kind,it);return}
+    if(it.kind==='review'&&typeof revOpen==='function')revOpen(it.id);else if(it.kind==='wish'&&typeof wishOpen==='function')wishOpen(it.id);else if(it.kind==='testimony'){const b=BYKEY[outKey(it.bill)];if(b){TESTOPEN=b.key;PENDJUMP={key:b.key,tab:'office',id:'testimony'};location.hash=billHref(b)}}else outDialog(it.kind,it);return}
   const f=e.target.closest&&e.target.closest('[data-actf]');if(f){ACTF=f.dataset.actf;route(true)}
 });

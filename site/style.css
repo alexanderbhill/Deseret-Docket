@@ -1093,7 +1093,7 @@ dialog.demo-dlg::backdrop{background:rgba(0,33,71,.45)}
 /* ---------- Hive custom divisions */
 .fh-cuform{margin-top:14px;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end}
 .fh-cuform p{grid-column:1/-1;margin:0}
-.fh-cuform input{width:100%}
+.fh-cuform input:not([type=radio]):not([type=checkbox]){width:100%}
 .fh-caform{margin-top:10px}.fh-caform .filters{margin:0 0 10px}.fh-caform .field{min-width:0}.fh-caform .field.grow{flex:1 1 240px}.fh-caform select{max-width:100%}.fh-caform input:not([type=checkbox]){width:100%}.fh-caform p{margin:4px 0 0}
 
 /* ---------- Bill tracker workbook card (Updates) */
@@ -1959,19 +1959,21 @@ dialog.olog-dlg{width:min(760px,94vw)}
 .sec-part{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
 .sec-h{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.sec-part h3{margin:0;display:flex;gap:8px;align-items:center}
 .sec-dep{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--steel);margin:14px 0 2px}
-.sec-row{display:grid;grid-template-columns:12px minmax(0,1fr) 190px auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.sec-row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .sec-row .what .sub{display:block;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .sec-row .r{display:flex;gap:6px}
-.sec-row select{width:100%;font-size:14px;padding:5px 8px;min-height:34px}
 .sec-form{background:var(--row-alt);border-radius:10px;padding:14px;margin:10px 0}.sec-form h4{margin:0 0 8px}
 .sec-form .field{margin-bottom:10px}.sec-form .field input,.sec-form .field select{width:100%}
-.sec-bills{border:0;padding:0;margin:0 0 10px}
+.sec-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}.sec-form h4,.sec-bills{grid-column:1/-1}.sec-form h4,.sec-form .field{margin:0}
+.sec-bills{border:0;padding:0;margin:0;min-width:0;display:flex;flex-wrap:wrap;gap:4px 22px}.sec-bills legend{padding:0;margin-bottom:4px}.sec-bills .check{margin:0}
 .dp-row{display:flex;gap:8px;align-items:center;margin:6px 0}.dp-row input[type=color]{width:42px;height:34px;padding:2px}.dp-row input:not([type=color]){flex:1;min-width:0}
 @media (max-width:1080px){.ol-grid{grid-template-columns:1fr}.ol-side{order:-1}}
 @media (max-width:640px){
+  .sec-form{grid-template-columns:1fr}
   .olog>summary,.ol-sum{flex-wrap:wrap}.ol-main{flex:1 1 70%}.ol-r{grid-auto-flow:column;align-items:center;justify-content:space-between;width:100%;order:3}
-  .sec-row{grid-template-columns:12px minmax(0,1fr)}.sec-row select,.sec-row .r{grid-column:2}
+  .sec-row{grid-template-columns:12px minmax(0,1fr)}.sec-row .r{grid-column:2}
   .oe-w{margin-left:0}.td li{grid-template-columns:30px minmax(0,1fr)}.td-a{grid-column:2;justify-content:flex-start;max-width:none}
 }
 .rev-mark[hidden],.ol-empty[hidden]{display:none}
 .btn>.ic:only-child{margin:0}
+.testi>summary h2{flex:none}.testi>summary::after{margin-left:auto}.testi>summary{justify-content:flex-start!important}

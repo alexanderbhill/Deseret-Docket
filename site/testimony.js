@@ -12,12 +12,12 @@ document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest
 function testiSection(b){
   if(b.file||!ME||!(canTestify()||seeOutreach()))return '';
   if(!outLoad())return `<section><h2>Testimony</h2><p class="small muted">${OUT&&OUT.error?esc(OUT.error):'Loading…'}</p></section>`;
-  const t=testiOf(b),open=TESTOPEN===b.key&&canTestify();
+  const t=testiOf(b),open=TESTOPEN===b.key;
   if(!t&&!canTestify())return '';
-  return `<section><h2>Testimony</h2>${open?testiBuild(b)+`<p style="margin-top:8px"><button type="button" class="linkbtn small" id="tClose">Fold this up</button></p>`
-    :t?`<p><span class="pill ${TESTI_ST[t.status][0]}">${TESTI_ST[t.status][1]}</span>${t.testifier?` ${esc(t.testifier)}`:''}${t.signup?' · signed up to testify':''}${t.hearing?`<span class="small muted"> · ${esc(t.hearing)}</span>`:''}</p>${canTestify()?`<button type="button" class="btn sm primary" id="tOpen">${ic('pencil')}Open the testimony</button>`:`<details class="small"><summary>Read it</summary><p style="white-space:pre-wrap" class="serif">${esc(t.text)}</p></details>`}`
-    :`<p class="small muted">Drafts a two-minute statement from the office’s position, what the bill does, its fiscal note, and where the associations stand. Edit it, rehearse it, and save it for whoever’s testifying.</p><button type="button" class="btn sm primary" id="tOpen">${ic('mic')}Build testimony</button>`}
-    ${canTestify()?` <a class="btn sm" href="#packet-${esc(b.session)}-${esc(b.num)}">${ic('file')}Build a prep packet</a>`:''}</section>`;
+  // Folded to one line until it's clicked; then all of it shows, ready to edit.
+  const pill=t?`<span class="pill ${TESTI_ST[t.status][0]}">${TESTI_ST[t.status][1]}</span>${t.testifier?`<span class="small muted">${esc(t.testifier)}</span>`:''}`:'';
+  const full=canTestify()?testiBuild:()=>`<p class="small muted">${[t.testifier?esc(t.testifier):'',t.signup?'signed up to testify':'',t.hearing?esc(t.hearing):''].filter(Boolean).join(' · ')}</p><p style="white-space:pre-wrap" class="serif">${esc(t.text)}</p>`;
+  return `<section><details class="fh-fold testi" ${open?'open':''}><summary id="tFold"><h2>Testimony</h2>${pill}</summary>${open?full(b):''}</details></section>`;
 }
 const OUT_VERB={support:'supports','priority-support':'strongly supports',oppose:'opposes','priority-oppose':'strongly opposes',neutral:'is neutral on'};
 const outList=a=>a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+', and '+a[a.length-1];
@@ -88,9 +88,9 @@ function testiBuild(b){
 }
 function outStopTimer(){if(OUTTIMER){clearInterval(OUTTIMER.iv);OUTTIMER=null}}
 function testiBind(){
-  if(!location.hash.startsWith('#bill-')){outStopTimer();return}
-  on('tOpen','onclick',()=>{const b=BYKEY[curKey()];if(b){TESTOPEN=b.key;route(true)}});
-  on('tClose','onclick',()=>{TESTOPEN='';outStopTimer();route(true)});
+  if(!location.hash.startsWith('#bill-')){outStopTimer();TESTOPEN='';return}
+  if(TESTOPEN!==curKey())TESTOPEN='';
+  on('tFold','onclick',e=>{e.preventDefault();TESTOPEN=TESTOPEN?'':curKey();if(!TESTOPEN)outStopTimer();route(true);const f=$('tFold');if(f)f.focus({preventScroll:true})});
   const tx=$('tText');if(!tx||!TESTI)return;
   const sync=()=>{TESTI.text=tx.value;TESTI.testifier=$('tWho').value;TESTI.status=$('tStatus').value;TESTI.signup=$('tSignup').checked};
   // Picking a committee meeting fills in its committee and time and greets that committee's chair in the draft.

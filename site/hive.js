@@ -11,7 +11,7 @@ let FH=null, FHVIEW='inbox', FHI=0, FHFILTER='all', AIDATA={};
 // doesn't act on the next card before you've seen it.
 let FHSELS={}, FHCUR=null, FHN=0, FHBUSY=false, FHCOOL=0, FHADDOPEN=false;
 // Hive → Settings: which tiles are open (they start folded up).
-const FHSETOPEN=new Set(['Routing Table']); // open to start with; the rest are folded
+const FHSETOPEN=new Set(); // every tile starts folded; the ones someone opens stay open
 // Divisions someone set by hand on the Bills page come first; otherwise the Routing Table's.
 function fhSel(id,ai,b){const s=FHSELS[id]||(FHSELS[id]={divs:[],touched:false});if(!s.touched){const m=b&&setMeta(b,'divisions'),own=m&&m.src!=='hive'?divsOf(b).filter(fhRouteOk):[];s.divs=(own.length?own:(ai&&ai.divs)||[]).slice()}return s}
 // Answered list: which bills to show (fiscal impact first, so whoever enters answers in FiNS sees those) and Finance review's tab.
@@ -645,7 +645,6 @@ let FHSEC=null,FHDEPTS=null,FHSECERR='';
 function fhSectionsCard(){
   const get=secList().filter(d=>d.bills),not=secList().filter(d=>!d.bills);
   const row=d=>{const c=fhContact(d.id),cc=fhCcAll(c);return `<div class="sec-row"><span class="dot" style="--c:${deptColor(d.dept)}"></span><div class="what"><b>${esc(d.name)}</b><span class="sub">${c.send.length?`To: ${esc(fhPeopleStr(c.send))}`:d.bills?'<span style="color:var(--maroon)">To: nobody yet</span>':'No contact email'}${cc.length?' · CC: '+esc(fhPeopleStr(cc)):''}</span></div>
-    <select class="sec-dept" data-fhsecdept="${esc(d.id)}" aria-label="Department for ${esc(d.name)}">${d.dept?'':'<option value="">Pick a department…</option>'}${CONFIG.departments.map(x=>`<option value="${esc(x.id)}" ${d.dept===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
     <span class="r"><button class="btn sm" data-fhcuedit="${esc(d.id)}">${ic('pencil')}Edit</button>${d.fixed?'':`<button class="btn sm" data-fhsecdel="${esc(d.id)}" aria-label="Remove ${esc(d.name)}">${ic('x')}Remove</button>`}</span></div>`};
   const part=(t,desc,l,bills)=>`<div class="sec-part"><div class="sec-h"><h3>${ic(bills?'inbox':'users')}${t} <span class="tiny muted">${l.length}</span></h3><button type="button" class="btn sm primary" data-fhsecnew="${bills?1:0}">${ic('plus')}Add a section</button></div><p class="small muted">${desc}</p>
     ${FHSEC&&!FHSEC.id&&FHSEC.bills===bills?fhSecForm():''}${CONFIG.departments.concat({id:'',name:'No department yet'}).map(dp=>{const m=l.filter(x=>x.dept===dp.id);return m.length?`<div class="sec-dep">${esc(dp.name)}</div>${m.map(d=>FHSEC&&FHSEC.id===d.id?fhSecForm():row(d)).join('')}`:''}).join('')||'<p class="empty">None yet.</p>'}</div>`;
@@ -668,7 +667,6 @@ function fhDeptsHTML(){
   return `<div class="sec-part"><h3>${ic('building')}Departments</h3><form id="fhDpForm">${FHDEPTS.map((d,i)=>`<div class="dp-row"><input type="color" data-dpc="${i}" value="${esc(d.color)}" aria-label="Color for ${esc(d.name||'the new department')}"><input data-dpn="${i}" value="${esc(d.name)}" maxlength="60" aria-label="Department name" placeholder="Department name"><button type="button" class="btn sm" data-dpup="${i}" ${i?'':'disabled'} aria-label="Move ${esc(d.name)} up">↑</button><button type="button" class="btn sm" data-dpx="${i}" aria-label="Remove ${esc(d.name)}">${ic('x')}</button></div>`).join('')}
     <p><button type="button" class="btn sm" id="fhDpAdd">${ic('plus')}Add a department</button></p><p><button class="btn primary">Save departments</button> <button type="button" class="btn" id="fhDpCancel">Cancel</button></p></form></div>`;
 }
-const fhSecBody=(d,o={})=>{const c=fhContact(d.id);return {id:d.id,name:d.name,dept:d.dept,bills:!!d.bills,send:c.send,cc:fhCcAll(c),...o}};
 async function fhSecSave(body,msg){const r=await api('hive/section',body);toast(msg+(r.rows?`. It came off ${plural(r.rows,'row')} in the Routing Table.`:''));await fhLoad(true);return r}
 function fhSecWire(on){
   app.querySelectorAll('[data-fhsecnew]').forEach(b=>b.onclick=()=>{FHSEC={bills:b.dataset.fhsecnew==='1'};FHSECERR='';route(true);const i=$('fhCuName');if(i)i.focus()});
@@ -677,8 +675,6 @@ function fhSecWire(on){
   on('fhCuForm','onsubmit',async e=>{e.preventDefault();const br=document.querySelector('input[name=fhCuBills]:checked');const v={id:FHSEC.id||'',name:$('fhCuName').value.trim(),dept:$('fhCuDept').value,bills:!!br&&br.value==='1',send:fhPeopleParse($('fhCuSend').value),cc:fhPeopleParse($('fhCuCc').value)};
     if(document.activeElement)document.activeElement.blur();$('fhCuSave').disabled=true;
     try{const had=FHSEC;FHSEC=null;FHSECERR='';try{await fhSecSave(v,v.id?`${v.name} saved`:`Added ${v.name}`)}catch(err){FHSEC={...had,...v,send:fhPeopleStr(v.send),cc:fhPeopleStr(v.cc)};throw err}}catch(err){FHSECERR=err.message}route(true)});
-  app.querySelectorAll('[data-fhsecdept]').forEach(x=>x.onchange=async()=>{const d=secList().find(y=>y.id===x.dataset.fhsecdept);if(!d)return;try{
-      await fhSecSave(fhSecBody(d,{dept:x.value}),`${d.name} is in ${deptName(x.value)}`)}catch(err){toast(err.message)}route(true)});
   app.querySelectorAll('[data-fhsecdel]').forEach(b=>b.onclick=async()=>{const d=secList().find(x=>x.id===b.dataset.fhsecdel);if(!d)return;const n=[...codeRows(),...wordRows()].filter(r=>(r.divs||[]).includes(d.id)).length;
     if(!confirm(`Remove ${d.name} and its emails?${n?` It comes off ${plural(n,'row')} in the Routing Table, so those won’t suggest it anymore.`:''} Requests already sent to it keep their answers.`))return;
     b.disabled=true;if(!await fhAct('hive/section',{action:'remove',id:d.id},`Removed ${d.name}`))b.disabled=false});
