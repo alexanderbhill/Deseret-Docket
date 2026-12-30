@@ -9,6 +9,9 @@ Reads <data>/<session>/bills.json and text-*.json (and ai.json, if the data upda
   python3 -I tools/build_hive.py new-data      # in the data update, before the new data is swapped in
   python3 -I tools/build_hive.py site/data     # by hand
 
+It also writes <data>/<session>/hive/_hp.json, every bill's highlighted provisions in one file, for routing the whole Bills
+page on the server (lib/sections.js).
+
 Old files for bills that are gone are removed. Nothing is downloaded.
 """
 import glob, json, os, re, sys
@@ -41,7 +44,10 @@ def build(root, session):
         ai = {}
     out = os.path.join(d, "hive")
     os.makedirs(out, exist_ok=True)
-    keep = set()
+    keep = {"_hp.json"}
+    nums = {b.get("n") for b in bills}
+    with open(os.path.join(out, "_hp.json"), "w", encoding="utf-8") as f:
+        json.dump({n: t for n, t in sorted(hp.items()) if n in nums}, f, separators=(",", ":"), ensure_ascii=False)
     for b in bills:
         n = b.get("n") or ""
         if not NUM.match(n):
@@ -70,7 +76,7 @@ def build(root, session):
     for f in os.listdir(out):
         if f.endswith(".json") and f not in keep:
             os.remove(os.path.join(out, f))
-    return len(keep)
+    return len(keep) - 1
 
 
 def main():

@@ -266,6 +266,7 @@ use environment variables or the office's secrets store. Never put them in the c
 | `MS_CLIENT_SECRET` | 1 | The app's client secret (replace it before it expires) |
 | `MAIL_MAILBOX` | 3 | The mailbox the site sends from, e.g. `docket@agutah.gov`. Leave it empty and emails wait in the Outbox. |
 | `FINS_MAILBOX` | 4 | The FiNS mailbox, e.g. `fins@agutah.gov` |
+| `OUTLOOK_DRAFTS` | — | Optional. `on` lets **Send an email** in Outreach save the draft, with the bill's PDF, in the signed-in person's own Drafts folder. Add the application permission `Mail.ReadWrite` to the app from job 1 first, and add the people who use Outreach to the group that limits which mailboxes the app can use. Without it, people get a draft file or a filled-in message instead. |
 | `SESSION_SECRET` | 6 | A long random string that protects sign-ins. Changing it signs everyone out. |
 | `CRON_KEY` | 6 | 30+ random characters; the scheduled jobs send it to prove who they are |
 | `SITE_URL` | 6 | The site's address, used in links in emails |
@@ -277,6 +278,10 @@ use environment variables or the office's secrets store. Never put them in the c
 | `APPLY_OPENS`, `APPLY_CLOSES` | 7 | The council application's dates, as `YYYY-MM-DD` |
 | `APIS_PUBLIC` | — | The public forms' address, only if it isn't this site's `/apis/` |
 | `RESEND_API_KEY`, `MAIL_FROM` | — | An outside email service, used only if Outlook isn't connected |
+
+**Updating the office's copy.** When you merge a new version, keep your own `hiveSections` in `site/config.json`: saved bills and
+accounts point to the ids in it. Everything else in that file can take the new version. The database updates itself the first time
+the site runs.
 
 **Apis.** The aide-de-camp, and only the aide-de-camp, gets the Apis tab. It follows the person's section: **Admin → Accounts → Edit →
 Section → Aide-de-camp**. Giving it to a new aide takes it off the last one, and what's saved in Apis stays for the new one.

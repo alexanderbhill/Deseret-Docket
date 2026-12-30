@@ -3,6 +3,12 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-30','Outreach rebuilt, and one list of sections',[
+   '<b>Outreach</b> is now a list of bills with everything that’s been done on each one, next to a <b>To do</b> list. <b>Log something</b> is one form for conversations, asks, amendments, drafts and the rest. Rumored bills, the wish list and study items moved in from Interim.',
+   'Find a bill by number or title when you log something, or type a title and add the actual bill once it’s published. <b>Send an email</b> puts the text and the bill’s PDF in an Outlook draft.',
+   '<b>Hive → Settings → Sections and their emails</b> is the only list of divisions and departments. Bills get theirs from the <b>Routing Table</b>, or from how they were routed in the Inbox, and are assigned to each section’s <b>To</b> people. All of it can be changed by hand.',
+   'Notes are signed and dated. Testimony is built on the bill’s own page or from a hearing on Updates.',
+   'Bills you left out of the Hive can go back to the <b>Inbox</b> or to <b>Answered</b>, with a note on whether there was an impact. Bills and the Hive sort by what’s entered in FiNS, and Learn can look up a legislator’s sponsorships.']],
  ['2026-12-29','Westlaw connectors in every bill search',[
    '<b>Find</b> on the Bills page, the Hive’s keyword rules and the word list for email updates now take Westlaw’s connectors: <b>/10</b> and <b>+10</b> (within that many words), <b>/s</b> and <b>/p</b> (same sentence or numbered subsection), <b>&amp;</b>, <b>%</b> (but not), OR and parentheses. For example, <b>attorney general /10 enforc!</b>',
    '<b>!</b> or <b>*</b> at the end of a word finds any ending, a star inside a word is any one letter, and <b>#</b> before a word leaves out its plural.',
@@ -140,7 +146,7 @@ function aboutExtrasHTML(){
    <h4 class="out-sub">People</h4><div class="st-grid">${tile('accounts',n(S.accounts),S.pending?`${n(S.pending)} waiting for approval`:'')}${tile('used it today',n(S.activeToday))}${tile('used it this week',n(S.active7))}${tile('used it this month',n(S.active30))}${tile('email alert sign-ups',n(S.emailSubs))}</div>
    <h4 class="out-sub">Bills</h4><div class="st-grid">${tile(`bills in the ${esc(sessName(S0))}`,n(bills),`plus ${n(files)} bill files`)}${tile('on the office list',n(S.officeBills))}${tile('with an office position',n(S.positions))}${tile('with team notes',n(S.notes))}${tile('edits this week',n(S.edits7),`by ${plural(+S.editors7||0,'person','people')} · ${n(S.edits)} all time`)}</div>
    ${spark?`<div class="st-sparkwrap"><span class="tiny muted">Edits to office information, last 30 days</span>${spark}</div>`:''}
-   <h4 class="out-sub">Hive, Outreach, and Interim</h4><div class="st-grid">${tile('fiscal note requests',n(S.fiscalAsked),S.fiscalAsked?`${Math.round((S.fiscalAnswered||0)/S.fiscalAsked*100)}% answered`:'')}${tile('drafts reviewed',n(o.review))}${tile('meetings and calls logged',n(o.meet))}${tile('wish list ideas',n(o.wish))}${tile('rumored bills',n(o.rumor))}${tile('things logged this week',n(S.activity7))}</div>
+   <h4 class="out-sub">Hive and Outreach</h4><div class="st-grid">${tile('fiscal note requests',n(S.fiscalAsked),S.fiscalAsked?`${Math.round((S.fiscalAnswered||0)/S.fiscalAsked*100)}% answered`:'')}${tile('drafts reviewed',n(o.review))}${tile('meetings and calls logged',n(o.meet))}${tile('wish list ideas',n(o.wish))}${tile('rumored bills',n(o.rumor))}${tile('things logged this week',n(S.activity7))}</div>
    <h4 class="out-sub">Learn</h4><div class="st-grid">${tile('people playing the games',n(S.gamers))}${tile('meeting legislators',n(S.metPeople),S.metTotal?`${n(S.metTotal)} introductions in all`:'')}${tile('birthdays found',`${n(S.bdays)}<small> of ${legsN}</small>`)}</div>
    <p class="tiny muted">Counts only. “Used it” counts the accounts that opened the site, once an hour at most.</p>`}</div>`;
   return news+stats;

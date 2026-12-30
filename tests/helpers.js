@@ -47,9 +47,14 @@ export const assets = {
 
 // Tests start from an empty Hive (no starting routing data) unless they pass { seed: true }; tests/hive-seed.test.js
 // covers the starting data itself.
+let LAST = null;
 export function makeEnv(extra = {}) {
   const { seed, ...rest } = extra;
   const DB = fakeD1();
+  // The API makes its tables once per process (once per isolate on Cloudflare), so a test's second database starts with
+  // the tables the first one has by now.
+  if (LAST && !seed) for (const t of LAST.raw.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type DESC").all()) DB.raw.exec(t.sql);
+  LAST = DB;
   if (!seed) {
     DB.raw.exec("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT, by TEXT, at TEXT)");
     DB.raw.exec("INSERT INTO settings (k, v, by, at) VALUES ('hive_seeded', 'skipped in tests', 'test', '')");

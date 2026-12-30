@@ -68,7 +68,7 @@ function billExtraParts(b){
   if(col.length)o.collisions=`<section id="bs-collisions"><h2>Bill collisions</h2><p class="small muted">Other bills this session that amend the same Utah Code sections. Different wording in the same subsection usually needs a coordination clause.</p>${col.slice(0,8).map(x=>`<div class="coll ${x.nd?'hot':''}"><a class="billnum" href="${billHref(x.other)}">${esc(shortNum(x.other.num))}</a> <span class="serif">${esc(x.other.title)}</span><div class="small">Both amend Section ${esc(x.sec)}${x.nd?` · <b>different wording in ${esc(x.diff.join(', '))}${x.nd>x.diff.length?` and ${x.nd-x.diff.length} more`:''}</b>`:' · no conflicting wording found'}</div></div>`).join('')}</section>`;
   return o;
 }
-const BILL_TABS=[['overview','Overview'],['hearings','Hearings and debate'],['text','Bill text'],['history','History and votes'],['media','News']];const BTICON={overview:'home',hearings:'mic',text:'diff',history:'clock',media:'news'};
+const BILL_TABS=[['overview','Overview'],['office','Outreach and testimony'],['hearings','Hearings and debate'],['text','Bill text'],['history','History and votes'],['media','News']];const BTICON={overview:'home',office:'users',hearings:'mic',text:'diff',history:'clock',media:'news'};
 function billTabsNav(b,secs){
   if(b.file)return '';
   if(BILLTAB_KEY!==b.key){BILLTAB_KEY=b.key;BILLTAB='overview'}
@@ -76,7 +76,7 @@ function billTabsNav(b,secs){
   const m=(loadMedia()||{bills:{}}).bills[b.num]&&MEDIA.session===b.session?MEDIA.bills[b.num]:null;
   const label=k=>{const l=BILL_TABS.find(t=>t[0]===k)[1];return k==='media'&&m?`${l} (${m.items.length})`:l};
   const jump=secs&&secs.length?`<label class="sr" for="billJump">Jump to a section</label><select id="billJump" class="billjump"><option value="">Jump to…</option>${BILL_TABS.map(([k])=>{const ss=secs.filter(x=>x[0]===k);return ss.length?`<optgroup label="${esc(label(k))}">${ss.map(x=>`<option value="${k}|${x[1]}">${esc(x[2])}</option>`).join('')}</optgroup>`:''}).join('')}</select>`:'';
-  return `<nav class="billtabs" aria-label="Bill sections">${BILL_TABS.map(([k])=>`<button type="button" data-billtab="${k}" class="${BILLTAB===k?'on':''}" aria-pressed="${BILLTAB===k}">${ic(BTICON[k])}${esc(label(k))}</button>`).join('')}<span class="grow"></span>${jump}${ME?`<a class="btn sm" href="#packet-${esc(b.session)}-${esc(b.num)}">Prep packet</a>`:''}</nav>`;
+  return `<nav class="billtabs" aria-label="Bill sections">${BILL_TABS.filter(([k])=>k!=='office'||(secs||[]).some(x=>x[0]==='office')).map(([k])=>`<button type="button" data-billtab="${k}" class="${BILLTAB===k?'on':''}" aria-pressed="${BILLTAB===k}">${ic(BTICON[k])}${esc(label(k))}</button>`).join('')}<span class="grow"></span>${jump}${ME?`<a class="btn sm" href="#packet-${esc(b.session)}-${esc(b.num)}">Prep packet</a>`:''}</nav>`;
 }
 function meterSVG(score,n){
   const a=Math.PI*(1-(score+1)/2), r=70, cx=90, cy=86, x=cx+r*Math.cos(a), y=cy-r*Math.sin(a);

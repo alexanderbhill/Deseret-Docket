@@ -14,13 +14,15 @@ import { COOKIE, USER_COOKIE, findUser, checkPassword, makeSession, sessionUser,
 import { landingPage } from "../lib/landing.js";
 import { msSignIn, msLogin, msCallback } from "../lib/msauth.js";
 import { flushQueue, siteConfig } from "../lib/hive.js";
+import { sectionConfig } from "../lib/sections.js";
 import { ensureUsersTable, hashPassword, parseEnvAdmins, cleanPhone, setPhoneOp, AIDE_SECTION, onlyAideOps } from "../lib/auth.js";
 
 
+const sectionsCfg = (env, origin) => (env.DB ? sectionConfig(env, env.DB, origin) : siteConfig(env, origin));
 async function sectionList(env, origin) {
-  // The same division list the rest of the site uses, grouped by department.
+  // The sections under Hive → Settings → Sections and their emails, grouped by department, like everywhere else on the site.
   try {
-    const c = await siteConfig(env, origin);
+    const c = await sectionsCfg(env, origin);
     const dept = Object.fromEntries((c.departments || []).map((d) => [d.id, d.name]));
     return (c.divisions || []).filter((d) => !d.hidden && d.id !== AIDE_SECTION).map((d) => ({ id: d.id, name: d.name, group: dept[d.dept] || "Other" }));
   } catch { return []; }
@@ -62,7 +64,7 @@ export async function onRequest(context) {
     if (url.pathname === "/auth/login") return msLogin(env, url, safeNext(url.searchParams.get("next") || "/"));
     try {
       return await msCallback(env, url, request, {
-        siteConfig: () => siteConfig(env, url.origin),
+        siteConfig: () => sectionsCfg(env, url.origin),
         fail: (msg) => loginPage(env, url, msg, 401),
       });
     } catch (e) { return loginPage(env, url, "Microsoft sign-in didn't work. Try again, or ask an admin.", 500); }

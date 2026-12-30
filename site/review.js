@@ -1,4 +1,4 @@
-/* Draft review (Outreach → Draft review): tracking a draft from the drafter, out to the office's divisions for
+/* Draft review (Outreach → a bill → Draft): tracking a draft from the drafter, out to the office's divisions for
    comments, and back from whoever is handling it to the drafter and legislators.
    Each review shows whose turn it is:
      Waiting on us       just received (send it to the divisions), or every division answered (send the feedback back)
@@ -31,41 +31,6 @@ function revNext(it){const t=revTurn(it),asked=revAsked(it),n=(it.divisions||[])
   if(t==='us')return `<button class="btn sm primary" data-rev="compose" data-id="${esc(it.id)}">${ic('mail')}Send feedback back</button>`;
   if(t==='team')return `<button class="btn sm" data-rev="remind" data-id="${esc(it.id)}">${ic('bell')}Remind</button>`;
   if(t==='drafter')return `<button class="btn sm" data-rev="open" data-id="${esc(it.id)}" data-focus="next">New version came in</button>`;return ''}
-function revCard(it){const t=revTurn(it),asked=revAsked(it),b=BYKEY[it.bill];
-  const status=t==='us'&&!asked?'Received; not sent to divisions yet':t==='us'?'Every division answered':t==='team'?`${revIn(it)} of ${asked} divisions answered`:t==='drafter'?`Sent back${it.sent.to?' to '+it.sent.to:''} by ${it.sent.by}`:'Closed';
-  return `<div class="rev-card ${t}"><div class="rev-ctop"><div><a href="#" class="rev-title" data-rev="open" data-id="${esc(it.id)}">${b&&!b.file?`<b>${esc(billLabel(b))}</b> `:''}${esc(b?b.title:revName(it))}</a>
-     <div class="tiny muted">${[it.version,it.from?`${it.from} · ${REV_ROLE[it.fromRole]||''}`:REV_ROLE[it.fromRole],it.owner?'POC '+pn(it.owner):''].filter(Boolean).map(esc).join(' · ')}</div></div>
-     <span class="rev-age" title="How long it’s been in this state">${esc(revAge(revSince(it)))}</span></div>
-    <div class="small">${esc(status)} ${revFlag(it)}</div>
-    ${(it.divisions||[]).length?`<div class="rev-divs">${it.divisions.map(v=>revDiv(it,v)).join('')}</div>`:''}
-    <div class="rev-act">${revNext(it)}<button class="btn sm" data-rev="open" data-id="${esc(it.id)}">Open</button></div></div>`}
-
-function revPage(){
-  const all=outOf('review'), mine=OUTMINE?all.filter(outMine):all;
-  const lane=t=>mine.filter(it=>revTurn(it)===t).sort((a,b)=>(revSince(a)||'').localeCompare(revSince(b)||''));
-  const closed=mine.filter(it=>revTurn(it)==='closed').sort((a,b)=>(b.updated_at||'').localeCompare(a.updated_at||''));
-  const L=(t,desc)=>{const l=lane(t);return `<div class="rev-lane ${t}"><h3>${REV_TURN[t]} <span class="tiny muted">${l.length}</span></h3><p class="tiny muted">${desc}</p>${l.map(revCard).join('')||'<p class="empty small">Nothing here.</p>'}</div>`};
-  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><h2>Draft review</h2>
-     <p class="desc">Every draft the office is reviewing, sorted by whose turn it is. Log a draft when it comes in from the drafter, a sponsor, or a stakeholder; send it to the divisions; they answer from their email; then the point of contact sends the office’s feedback back. Oldest first in each column.</p></div>
-     <div style="display:flex;gap:8px;flex-wrap:wrap">${walkBtn('review')}</div></div>
-    <label class="check" style="margin-top:6px"><input type="checkbox" id="outMine" ${OUTMINE?'checked':''}><span>Only where I’m the point of contact</span></label></div>
-   <div class="rev-lanes">${L('us','Send it to the divisions, or send the feedback back.')}${L('team','Requests are out. One reminder goes out by itself on the due date.')}${L('drafter','Feedback went back. Log their reply, or start the next version.')}</div>
-   ${closed.length?`<details class="card"><summary><b>Closed</b> <span class="tiny muted">${closed.length}</span></summary><div class="rows" style="margin-top:8px">${closed.map(it=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(revName(it))}<span class="sub">${[it.version,it.from,it.sent&&it.sent.at?'sent back '+outDate(it.sent.at.slice(0,10)):''].filter(Boolean).map(esc).join(' · ')}</span></div><div class="r"><button class="btn sm" data-rev="open" data-id="${esc(it.id)}">Open</button></div></div>`).join('')}</div></details>`:''}`;
-}
-function revOverview(){
-  const all=outOf('review').filter(it=>revTurn(it)!=='closed');
-  const n=t=>all.filter(it=>revTurn(it)===t).length;
-  const us=all.filter(it=>revTurn(it)==='us').sort((a,b)=>(revSince(a)||'').localeCompare(revSince(b)||'')).slice(0,4);
-  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><h2 style="margin:0">Draft review</h2><a class="btn sm" href="#outreach-drafts">All drafts →</a></div>
-   ${all.length?`<div class="rev-sum">${['us','team','drafter'].map(t=>`<a href="#outreach-drafts" class="rev-n ${t}"><b>${n(t)}</b><span>${REV_TURN[t]}</span></a>`).join('')}</div>
-   ${us.length?`<div class="rows">${us.map(it=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(revName(it))}<span class="sub">${esc(revAsked(it)?'Every division answered':'Not sent to divisions yet')} · ${esc(revAge(revSince(it)))} ${revFlag(it)}</span></div><div class="r">${revNext(it)}</div></div>`).join('')}</div>`:''}`
-   :`<p class="empty">No drafts out for review. Press <b>Log a draft</b> when one comes in.</p>`}</div>`;
-}
-function revBillBox(b){
-  const l=outOf('review').filter(it=>it.bill===b.key).sort((x,y)=>(y.created_at||'').localeCompare(x.created_at||''));const it=l[0];
-  return `<div><b>Draft review</b><div class="small">${it?`${esc(it.version||'Latest draft')}: ${esc(REV_TURN[revTurn(it)])}${l.length>1?` · ${plural(l.length,'round')}`:''}`:'<span class="muted">None</span>'}</div>${it?`<button class="btn sm" data-rev="open" data-id="${esc(it.id)}">Open</button>`:`<button class="btn sm" data-outnew="review" data-outpre="${esc(JSON.stringify({bill:b.key,legs:b.spId?[b.spId]:[]}))}">Log a draft</button>`}</div>`;
-}
-
 // ---------- actions
 async function revStep(action,id,extra){
   try{const j=await api('outreach',{action:'review-'+action,id,...(extra||{})});OUT=j.items;const i=j.info||{};
@@ -133,19 +98,15 @@ function revCompose(id){
    <div class="field"><label for="rcSubj">Subject</label><input id="rcSubj" value="${esc(subj)}"></div>
    <label class="check" style="margin:8px 0"><input type="checkbox" id="rcNamed"><span>Name the divisions in the feedback</span></label>
    <div class="field"><label for="rcBody">Feedback (edit before sending)</label><textarea id="rcBody" rows="14" class="rev-body">${esc(revFeedback(it,false))}</textarea></div>
-   <div class="field"><label>Attach in Outlook</label><div class="tiny muted" style="margin-bottom:4px">Outlook can’t pick up files from here, so download any you want to send and attach them to the email.</div>${outFilesBox(it.id,{label:'Add a file',hint:'e.g. the office’s combined redline'})}</div>
-   <div class="rev-act" style="margin-top:10px"><a class="btn primary" id="rcOutlook" href="#">${ic('mail')}Open in Outlook</a><a class="btn" id="rcWeb" href="#" target="_blank" rel="noopener">${ic('external')}Outlook on the web</a><button class="btn" id="rcCopy">Copy</button>
-    <button class="btn" data-demo="review" data-step="6" title="Once Outlook is connected">${ic('spark')}Send from Outlook <span class="tiny">(once connected)</span></button></div>
+   <div class="om-att"><span class="flabel">Attached</span>${BYKEY[outKey(it.bill)]&&!BYKEY[outKey(it.bill)].file?`<label class="check"><input type="checkbox" id="omPdf"><span>${ic('file')}${esc(billLabel(BYKEY[outKey(it.bill)]))} PDF</span></label>`:''}${outFilesBox(it.id,{label:'Add a file',hint:'Every file here goes with the email.'})}</div>
+   ${omBtns()}
    <div class="rev-mark" id="rcMark" hidden><b>Did it go out?</b> <button class="btn sm primary" id="rcSent">Yes, mark it sent back</button> <span class="tiny muted">Records the date and what you sent, and moves it to “Waiting on the drafter.”</span></div>`;
   let via='outlook';
-  const vals=()=>({to:$('rcTo').value.trim(),cc:$('rcCc').value.trim(),subj:$('rcSubj').value,body:$('rcBody').value});
-  const q=v=>`${v.cc?`cc=${encodeURIComponent(v.cc)}&`:''}subject=${encodeURIComponent(v.subj)}&body=${encodeURIComponent(v.body)}`;
+  const vals=()=>({to:$('rcTo').value.trim(),cc:$('rcCc').value.trim(),subject:$('rcSubj').value,body:$('rcBody').value,bill:outKey(it.bill||''),pdf:!!($('omPdf')&&$('omPdf').checked),files:omFileIds(dlg)});
   const show=()=>{$('rcMark').hidden=false};
   dlg.querySelector('#revX').onclick=()=>dlg.close();
   $('rcNamed').onchange=e=>{$('rcBody').value=revFeedback(it,e.target.checked)};
-  $('rcOutlook').onclick=e=>{e.preventDefault();const v=vals();via='outlook';location.href=`mailto:${encodeURIComponent(v.to)}?${q(v)}`;show()};
-  $('rcWeb').onclick=()=>{const v=vals();via='web';$('rcWeb').href=`https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(v.to)}&${q(v)}`;show()};
-  $('rcCopy').onclick=async()=>{const v=vals();via='copy';try{await navigator.clipboard.writeText(v.body);toast('Feedback copied')}catch(_){toast('Select the text and copy it yourself.')}show()};
+  omBind(dlg,vals,w=>{via=w;show()});
   $('rcSent').onclick=()=>{const v=vals();revStep('sent',it.id,{to:[v.to,v.cc].filter(Boolean).join(', '),summary:v.body,via}).then(()=>{if(dlg.open)revOpen(it.id)})};
   if(!dlg.open)dlg.showModal();
   outFilesLoad(dlg);
@@ -170,6 +131,8 @@ function revBind(){}
 
 /* Files on an Outreach item: divisions' redlines, the office's own marked-up copy, proposed language.
    outFilesBox(id) draws a placeholder; outFilesLoad fills it (download links, attach, remove). */
+// The files listed in an open email window, to go along with it.
+const omFileIds=dlg=>[...dlg.querySelectorAll('.out-flist .out-file')].map(a=>a.getAttribute('href').split('/').pop());
 const outFileSize=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 function outFilesBox(id,{label='Attach a file',hint='A Word file with tracked changes or a marked-up PDF, up to 10 MB.',division=''}={}){
   return `<div class="out-files" data-files="${esc(id)}" data-fdiv="${esc(division)}"><div class="out-flist small muted">Loading files…</div>

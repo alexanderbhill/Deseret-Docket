@@ -9,6 +9,7 @@
 //                               Then a confirm page; nothing is saved until they press "Confirm and send".
 //   /respond/<token>?a=wrong    form: which division should get it instead
 import { ensureHive, hiveBill, unitConfig, logFn, answerStmts, settleCard, fteWords, financeEmail, FTE_POSITIONS, FTE_LOCATIONS, FTE_HOURS, IMPACT_TYPES, billPdfUrl } from "../../lib/hive.js";
+import { loadSections } from "../../lib/sections.js";
 import { BEE, BEE_CSS } from "../../lib/logo.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -351,9 +352,10 @@ export async function onRequest({ request, env, params }) {
     return page("Probable impact", impactForm({ billBox, already, sug }, blankFrom(sug, prior), []), 200, formScript());
   }
   if (a === "wrong") {
-    const groups = {};
-    const dept = Object.fromEntries((cfg.departments || []).map((d) => [d.id, d.name]));
-    for (const d of cfg.divisions || []) if (d.id !== req.division) (groups[dept[d.dept] || "Other"] = groups[dept[d.dept] || "Other"] || []).push(d);
+    // Only the sections bills are routed to (Hive → Settings → Sections and their emails).
+    const groups = {}, S = await loadSections(env, db, url.origin);
+    const dept = Object.fromEntries(S.depts.map((d) => [d.id, d.name]));
+    for (const d of S.list) if (d.bills && d.id !== req.division) (groups[dept[d.dept] || "Other"] = groups[dept[d.dept] || "Other"] || []).push(d);
     return page("Wrong section", `<h1>Wrong section?</h1>${billBox}${already}<p>Tell us who should get this instead. The office will check and send it on.</p><form method="post"><input type="hidden" name="a" value="wrong">
       <label for="suggest">Who should receive it</label><select id="suggest" name="suggest" required><option value="">Choose a section…</option>${Object.entries(groups).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("")}</optgroup>`).join("")}<option value="unknown">Not sure, but not us</option></select>
       <label for="note">Note for the office (optional)</label><textarea id="note" name="note"></textarea>${byField}<button>Send back to the office</button></form>`);

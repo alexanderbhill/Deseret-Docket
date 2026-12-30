@@ -1,38 +1,43 @@
-/* Outreach: the relationship side of the session, for External Relations and anyone the admin lets in
-   (Admin → Edit → "Can use Outreach").
-   Overview · Meetings (who we met, about what, follow-up) · Asks (what we asked each legislator for and what
-   they committed to) · Testimony (a two-minute draft built from the bill's office information, with a
-   rehearsal timer) · Amendments (language requests tied to bill lines) · Interim (study items by committee).
-   Draft review (review.js): a draft out to the divisions for comments and back to the drafter.
-   Follow-up dates show as a badge on the tab and are emailed to the owner by the 15-minute email job. */
+/* Outreach: everything the office does with legislators, drafters and divisions about a bill, during the session and
+   between sessions, for External Relations and anyone the admin lets in (Admin → Edit → "Can use Outreach").
+   Bills & conversations (the main page): one line for every bill (or title that isn't a bill yet) with something logged on
+     it; open one for everything that's happened. Beside it, the to-do list: things people add, plus every follow-up date
+     and draft waiting on you. Checking one off puts it in the activity log.
+   Rumored bills, Wish list and Study items (interim.js, wish.js), Birthdays, Activity log (activity.js).
+   Log something: one form for every kind of entry (a conversation, an ask, an amendment, a draft to review, a rumored
+     bill, a wish list idea, a study item, anything else). Emails to send from Outlook: outmail.js. Testimony lives on the
+     bill's page: testimony.js. Accounts without Outreach see what was done on a bill on its page.
+   Everything is one kind of record, saved by lib/outreach.js. */
 'use strict';
 let OUT=null, OUTMINE=false, OUTOPEN=true, TESTI=null;
 function outLoad(force){
-  if(!canOutreach()&&!(typeof canInterim==='function'&&canInterim()))return null;
-  if(OUT===null||force){OUT=undefined;api('outreach').then(j=>{OUT=j.items||[];if(location.hash.startsWith('#outreach')||location.hash.startsWith('#bill-')||location.hash.startsWith('#legislators-'))route(true);else route(true)}).catch(e=>{OUT={error:e.message}})}
+  if(!ME||!(canInterim()||seeOutreach()||canTestify()))return null;
+  if(OUT===null||force){OUT=undefined;api('outreach').then(j=>{OUT=j.items||[];route(true)}).catch(e=>{OUT={error:e.message}})}
   return Array.isArray(OUT)?OUT:null;
 }
 const outOf=k=>(outLoad()||[]).filter(x=>x.kind===k);
 const outLegName=id=>{const l=legById(id);return l?`${l.house==='H'?'Rep.':'Sen.'} ${l.name}`:id};
 const outLegChip=id=>{const l=legById(id);return `<a class="out-leg" href="#legislators-${esc(id)}" data-info="leg:${esc(id)}">${l&&legPhoto(l)?`<img src="${esc(legPhoto(l))}" alt="" loading="lazy">`:''}<span>${esc(outLegName(id))}</span></a>`};
-function outBill(key){if(!key)return '';const b=BYKEY[key];const [ses,num]=key.split('/');
+function outBill(key){if(!key)return '';const b=BYKEY[outKey(key)];const [ses,num]=key.split('/');
   return `<a class="billnum" href="${b?billHref(b):`#bill-${ses}-${num}`}" title="${esc(b?b.title:'')}">${esc(b?billLabel(b):shortNum(num))}</a>`}
 const outMe=()=>[ME.user,ME.display].filter(Boolean).map(x=>x.toLowerCase());
-function outMine(it){const me=outMe();const ow=String(it.kind==='meet'?(it.who||[])[0]||'':it.owner||'').toLowerCase();
+const outMeName=()=>PEOPLE.find(p=>outMe().includes(p.toLowerCase()))||ME.user;
+function outMine(it){const me=outMe();if(it.kind==='wish')return wishMine(it);const ow=String(it.kind==='meet'?(it.who||[])[0]||'':it.owner||'').toLowerCase();
   return me.includes(ow)||(it.kind==='meet'&&(it.who||[]).some(w=>me.includes(String(w).toLowerCase())))||(!ow&&it.by===ME.user)}
-function outIsOpen(it){if(it.kind==='wish')return !['passed','parked'].includes(it.status);if(it.kind==='rumor')return it.status!=='dead';return it.kind==='review'?revTurn(it)!=='closed':it.kind==='ask'?['open','committed'].includes(it.status):it.kind==='amend'?!['adopted','dropped'].includes(it.status):it.kind==='meet'?!!it.followup&&!it.done:it.kind==='interim'?it.status!=='done':it.status!=='given'}
-const outDue=it=>it.kind==='review'?it.due||'':it.kind==='meet'?it.followup:it.kind==='interim'?it.date:it.due||'';
-function outDueCount(){const l=outLoad();if(!l)return 0;return l.filter(it=>['ask','amend','meet'].includes(it.kind)&&outIsOpen(it)&&outDue(it)&&outDue(it)<=todayStr&&outMine(it)).length+l.filter(it=>it.kind==='review'&&revTurn(it)==='us'&&outMine(it)).length}
+function outIsOpen(it){if(it.kind==='wish')return !['passed','parked'].includes(it.status);if(it.kind==='rumor')return it.status!=='dead';if(it.kind==='todo')return !it.done;return it.kind==='review'?revTurn(it)!=='closed':it.kind==='ask'?['open','committed'].includes(it.status):it.kind==='amend'?!['adopted','dropped'].includes(it.status):['meet','other'].includes(it.kind)?!!it.followup&&!it.done:it.kind==='interim'?it.status!=='done':it.status!=='given'}
+const outDue=it=>it.kind==='review'?(revTurn(it)==='us'?it.backBy||'':it.due||''):['meet','other'].includes(it.kind)?it.followup||'':it.kind==='interim'?it.date||'':it.dueDone?'':it.due||'';
 const outDate=s=>s?fmtLong(pd(s+'T00:00')):'';
-function outDueTag(it){const d=outDue(it);if(!d||!outIsOpen(it))return d?`<span class="small muted">${esc(outDate(d))}</span>`:'';
-  return `<span class="pill ${d<todayStr?'warn':d===todayStr?'pass':'muted'}">${d<todayStr?'Overdue · ':d===todayStr?'Today · ':''}${esc(outDate(d))}</span>`}
+const outShort=s=>{if(!s)return '';const d=pd(s.slice(0,10)+'T00:00');return `${MONTHS_AP[d.getMonth()]} ${d.getDate()}${d.getFullYear()!==TODAY.getFullYear()?', '+d.getFullYear():''}`};
+function outDueTag(it){const d=outDue(it);if(!d||!outIsOpen(it))return '';
+  return `<span class="pill ${d<todayStr?'warn':d===todayStr?'pass':'muted'}">${ic('clock')}${d<todayStr?'Overdue · ':d===todayStr?'Today':''}${d===todayStr?'':esc(outShort(d))}</span>`}
+async function outSave(kind,id,item,msg){const j=await api('outreach',{kind,id:id||'',item});OUT=j.items;if(msg)toast(msg);return j}
 
 // ---------- a simpler picker for long lists (legislators, divisions, people)
 // Shows only what's chosen, as chips. Type to find more; suggestions (the bill's sponsors or divisions) are one click.
 // Each chip carries a checked checkbox, so forms read it the same way as a list of checkboxes.
 const CPK={};
 const outLegItems=()=>outLegs().map(l=>({v:l.id,l:`${l.house==='H'?'Rep.':'Sen.'} ${l.name}`,sub:`${l.party||''} · ${l.house==='H'?'HD':'SD'} ${l.district}${l.counties?' · '+l.counties:''}`,img:typeof legPhoto==='function'?legPhoto(l):''}));
-const outDivItems=()=>CONFIG.divisions.filter(x=>x.id!=='ex-intern'&&x.id!=='ex-lead-intern').map(x=>({v:x.id,l:x.name,sub:deptName(x.dept),c:deptColor(x.dept)}));
+const outDivItems=()=>secList().filter(x=>x.bills).map(x=>({v:x.id,l:x.name,sub:deptName(x.dept),c:deptColor(x.dept)}));
 function cpkChip(id,v){const it=(CPK[id]||[]).find(x=>x.v===v)||{v,l:v};
   return `<span class="cpk-chip" data-v="${esc(v)}">${it.img?`<img src="${esc(it.img)}" alt="" loading="lazy">`:it.c?`<span class="dot" style="--c:${it.c}"></span>`:''}<input type="checkbox" value="${esc(v)}" checked hidden>${esc(it.l)}<button type="button" class="cpk-x" aria-label="Remove ${esc(it.l)}">×</button></span>`}
 function chipPicker(id,items,selected,ph){CPK[id]=items;
@@ -43,7 +48,7 @@ function chipSuggest(id,vals,label){const el=$(id);if(!el)return;const box=el.qu
   const v=(vals||[]).filter(x=>x&&!have.includes(x)&&(CPK[id]||[]).some(i=>i.v===x));
   box.hidden=!v.length;box.innerHTML=v.length?`<span class="tiny muted">${esc(label||'Suggested')}:</span> ${v.map(x=>{const it=CPK[id].find(i=>i.v===x);return `<button type="button" class="cpk-s" data-v="${esc(x)}">+ ${esc(it.l)}</button>`}).join('')}${v.length>1?`<button type="button" class="linkbtn tiny cpk-sall">Add all</button>`:''}`:''}
 function bindChipPickers(root){
-  root.querySelectorAll('.cpk').forEach(el=>{const id=el.id,q=el.querySelector('.cpk-q'),list=el.querySelector('.cpk-list'),chips=el.querySelector('.cpk-chips');let hi=0,shown=[];
+  root.querySelectorAll('.cpk:not(.bp)').forEach(el=>{const id=el.id,q=el.querySelector('.cpk-q'),list=el.querySelector('.cpk-list'),chips=el.querySelector('.cpk-chips');let hi=0,shown=[];
     const have=()=>[...el.querySelectorAll('.cpk-chip')].map(c=>c.dataset.v);
     const add=v=>{if(!have().includes(v))chips.insertAdjacentHTML('beforeend',cpkChip(id,v));const s=el.querySelector(`.cpk-s[data-v="${CSS.escape(v)}"]`);if(s)s.remove();const sb=el.querySelector('.cpk-sugg');if(sb&&!sb.querySelector('.cpk-s'))sb.hidden=true};
     const paint=(all)=>{const t=q.value.toLowerCase().trim().split(/\s+/).filter(Boolean);const h=have();
@@ -64,11 +69,57 @@ function bindChipPickers(root){
   });
 }
 
-// ---------- the form for each kind
-const OUT_LABEL={rumor:'rumored bill',wish:'wish list idea',review:'draft for review',meet:'meeting',ask:'ask',amend:'amendment request',interim:'interim study item',testimony:'testimony'};
+
+// ---------- which bill something is about: type a number or words from a title, pick from the list, or keep what you typed
+// as a title of your own until there's a bill.
+const BP={};
+let FILEKEY={sig:'',m:new Map()};
+// A bill file's entries follow it to its number.
+function outKey(k){if(!/\/F-/.test(k||''))return k;const S=k.split('/')[0],sig=S+(BILLS[S]||[]).length;if(FILEKEY.sig!==sig)FILEKEY={sig,m:new Map((BILLS[S]||[]).filter(b=>b.tid).map(b=>[`${S}/F-${b.tid}`,b.key]))};return FILEKEY.m.get(k)||k}
+const bpNorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+function billSearch(q,limit=9){
+  q=String(q||'').trim();if(!q)return [];
+  const num=bpNorm(q).replace(/^([a-z]+) ?0*(\d+)$/,'$1$2'),words=bpNorm(q).split(' ').filter(Boolean),out=[];
+  for(const b of allRows(UI.session)){const n=b.num?bpNorm(shortNum(b.num)).replace(' ',''):'',t=bpNorm(b.title);
+    const s=n&&n===num?0:n&&n.startsWith(num)?1:t.startsWith(bpNorm(q))?2:words.every(w=>t.includes(w))?3:words.every(w=>(t+' '+bpNorm(b.sponsor)).includes(w))?4:-1;
+    if(s>=0)out.push([s+(b.file?.5:0),b])}
+  return out.sort((a,b)=>a[0]-b[0]||SORTS.num(a[1],b[1])).slice(0,limit).map(x=>x[1]);
+}
+const outTitles=()=>[...new Set(outGroups().filter(g=>!g.b&&g.name).map(g=>g.name))];
+const bpChip=x=>`<span class="cpk-chip bp-chip" data-k="${esc(x.k||'')}" data-t="${esc(x.t||'')}">${x.k?ic(BYKEY[x.k]&&!BYKEY[x.k].file?'list':'file'):ic('pencil')}<span>${esc(x.k?outBillName(x.k):x.t)}</span>${x.k?'':'<small>not a bill yet</small>'}<button type="button" class="cpk-x" aria-label="Remove">×</button></span>`;
+const outBillName=k=>{const b=BYKEY[outKey(k)];return b?(b.file?b.title:`${billLabel(b)} ${b.title}`):shortNum(String(k).split('/')[1]||k)};
+function billPick(id,sel,{multi=false,titles=true}={}){BP[id]={multi,titles};
+  return `<div class="cpk bp" id="${id}"><div class="cpk-box">${ic('search')}<span class="cpk-chips">${(sel||[]).map(bpChip).join('')}</span><input id="${id}-q" class="cpk-q" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="${id}-list" placeholder="${titles?'Bill number, or words from a title…':'Bill number or title…'}"><div class="cpk-list" id="${id}-list" role="listbox" hidden></div></div></div>`}
+const bpRead=id=>[...($(id)?$(id).querySelectorAll('.bp-chip'):[])].map(c=>c.dataset.k?{k:c.dataset.k}:{t:c.dataset.t});
+function bpBind(id,onpick){
+  const el=$(id);if(!el)return;const o=BP[id],q=$(id+'-q'),list=$(id+'-list'),chips=el.querySelector('.cpk-chips');let opts=[],hi=0;
+  const sync=()=>{const full=!o.multi&&chips.children.length>0;q.hidden=full;if(onpick)onpick(bpRead(id))};
+  const add=x=>{if(!o.multi)chips.innerHTML='';if(!bpRead(id).some(y=>(x.k&&y.k===x.k)||(x.t&&y.t===x.t)))chips.insertAdjacentHTML('beforeend',bpChip(x));q.value='';list.hidden=true;sync();if(o.multi)q.focus()};
+  const paint=()=>{const v=q.value.trim();opts=billSearch(v).map(b=>({k:b.key,b}));
+    if(o.titles&&v){const have=outTitles().filter(t=>bpNorm(t).includes(bpNorm(v))).slice(0,3);opts.push(...have.map(t=>({t,old:true})));if(!have.some(t=>bpNorm(t)===bpNorm(v)))opts.push({t:v})}
+    hi=Math.min(hi,Math.max(0,opts.length-1));list.hidden=!v;q.setAttribute('aria-expanded',String(!list.hidden));
+    list.innerHTML=opts.map((x,i)=>`<div class="cpk-o ${i===hi?'on':''}" role="option" aria-selected="${i===hi}" data-i="${i}">${x.b?`${ic(x.b.file?'file':'list')}<span><b>${esc(x.b.file?'Bill file':billLabel(x.b))}</b> ${esc(x.b.title)}<small>${esc(x.b.sponsor||'')}</small></span>`:`${ic('pencil')}<span>${x.old?esc(x.t):`Use “${esc(x.t)}” as the title`}<small>${x.old?'Already in Outreach, not a bill yet':'You can tie it to the bill once it’s published'}</small></span>`}</div>`).join('')||'<div class="cpk-none">No bill matches.</div>'};
+  q.oninput=()=>{hi=0;paint()};
+  q.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();hi=Math.min(hi+1,opts.length-1);paint()}else if(e.key==='ArrowUp'){e.preventDefault();hi=Math.max(0,hi-1);paint()}else if(e.key==='Enter'){if(!list.hidden&&opts[hi]){e.preventDefault();add(opts[hi])}}else if(e.key==='Escape'&&!list.hidden){e.preventDefault();e.stopPropagation();list.hidden=true}else if(e.key==='Backspace'&&!q.value&&chips.lastElementChild){chips.lastElementChild.remove();sync()}};
+  list.onmousedown=e=>{const x=e.target.closest('.cpk-o');if(x){e.preventDefault();add(opts[+x.dataset.i])}};
+  q.onblur=()=>setTimeout(()=>{if(document.activeElement===q)return;list.hidden=true;
+    // Typed and moved on without picking: an exact bill number counts as the bill, anything else as a title.
+    const v=q.value.trim();if(!v)return;const k=billNumQ(v)?normBill(v,UI.session):'';if(k&&BYKEY[k])add({k});else if(o.titles)add({t:v})},160);
+  el.querySelector('.cpk-box').addEventListener('click',e=>{const x=e.target.closest('.cpk-x');if(x){x.parentElement.remove();sync();q.focus();return}if(!e.target.closest('.cpk-list')&&!q.hidden)q.focus()});
+  sync();
+}
+
+// ---------- the one form
+const OUT_LABEL={rumor:'rumored bill',wish:'wish list idea',review:'draft to review',meet:'conversation',ask:'ask',amend:'amendment',interim:'study item',testimony:'testimony',other:'entry',todo:'to-do'};
+const OUT_ICON={meet:'users',ask:'flag',amend:'pencil',review:'file',other:'list',testimony:'mic',rumor:'news',wish:'star',interim:'calendar',todo:'check'};
+const OUT_COLOR={meet:'#2f6f9f',ask:'#8a4b08',amend:'#6b4fa0',review:'#0f6b5c',other:'#5b6672',testimony:'#9b1c2e',rumor:'#8a6d1a',wish:'#b07a10',interim:'#3a5ca6',todo:'#2e7d46'};
+const outIc=k=>`<span class="oi" style="--c:${OUT_COLOR[k]||'#5b6672'}">${ic(OUT_ICON[k]||'list')}</span>`;
+// The choices at the top of the form: [kind, name, what it's for]
+const OUT_TYPES=[['meet','Conversation','A meeting, call, email, text, or hallway talk'],['ask','Ask','Something you asked a legislator to do'],['amend','Amendment','Language the office wants changed'],['review','Draft to review','A draft for the divisions to comment on'],['testimony','Testimony','Write what the office will say in committee'],['other','Something else','Anything worth a line in the log']];
+const OUT_TYPES2=[['rumor','Rumored bill','A bill someone says is coming'],['wish','Wish list idea','A change the office wants in a future session'],['interim','Study item','What an interim committee is studying']];
 const OUT_OPTS={
   askType:[['amendment','Amend the bill'],['hold','Hold or circle it'],['sponsor','Run or sponsor a bill'],['vote','Vote a certain way'],['meeting','Meet with us'],['other','Something else']],
-  meetMode:[['person','In person'],['call','Phone call'],['email','Email'],['text','Text message'],['hallway','Hallway or committee room'],['event','Event or reception']],
+  meetMode:[['person','Meeting'],['call','Phone call'],['email','Email'],['text','Text message'],['hallway','Hallway'],['event','Event']],
   rumorConf:[['whisper','Just a whisper'],['likely','Likely'],['confirmed','Confirmed (the sponsor or drafter said so)']],
   rumorStatus:[['heard','Heard'],['watching','Watching'],['confirmed','Confirmed'],['filed','Bill file opened'],['numbered','Numbered'],['dead','Didn’t happen']],
   askStatus:[['open','Open'],['committed','They committed'],['done','Done'],['declined','Declined']],
@@ -77,138 +128,259 @@ const OUT_OPTS={
   role:[['drafter','Drafting attorney (LRGC)'],['sponsor','Sponsor'],['stakeholder','Stakeholder'],['office','Our own language (going to a sponsor or drafter)']],
   wishList:[['office','OAG wish list'],['client','Client wish list'],['outside','Outside idea']],
   wishStatus:[['idea','Idea'],['drafting','Writing the language'],['ready','Language ready'],['sent','Sent to sponsor or drafter'],['filed','Bill file opened'],['numbered','Numbered bill'],['passed','Passed'],['parked','Parked']]};
+const OUT_MODE_L=Object.fromEntries(OUT_OPTS.meetMode);
+// [field, label, type, options]. "subject" is the bill picker: it fills in the bill (or bills) or the title.
 const OUT_FIELDS={
-  wish:[['summary','Summary','text'],['list','Which list','select','wishList'],['priority','Priority','check'],['team','OAG team, client, or group','text'],['division','Division it belongs to','division'],['details','What it would do and why','area'],['status','Where it stands','select','wishStatus'],['todo','To do','text'],['next','Next steps','area'],['poc','OAG point of contact','personText'],['session','For the session','session'],['sponsor','Sponsor','leg'],['drafter','Drafting attorney (LRGC)','text'],['drafterEmail','Drafting attorney’s email','text'],['bill','Bill or bill file, once there is one','bill']],
-  rumor:[['summary','What the bill would do','text'],['sponsor','Who’s said to be carrying it','leg'],['heard','When we heard','date'],['source','How we heard (who said it, where)','text'],['confidence','How sure','select','rumorConf'],['status','Where it stands','select','rumorStatus'],['divisions','Divisions it would touch','divisions'],['owner','Point of contact','person'],['keywords','Words to watch for in new bill files','text'],['session','For the session','session'],['bill','Bill or bill file, once there is one','billfile'],['details','What we know','area']],
-  review:[['bill','Bill or bill file','billfile'],['version','Version','text'],['title','Draft title (if it isn’t a bill or bill file yet)','text'],['received','Received','date'],['from','From (name)','text'],['fromRole','They are the','select','role'],['fromEmail','Their email (for sending the feedback back)','text'],['legs','Sponsor and legislators to copy on the feedback','legs'],['link','Link to the draft','text'],['owner','Point of contact','person'],['divisions','Divisions to review it','divisions'],['due','Comments due from divisions','date'],['backBy','Needs to go back by','date'],['notes','What the divisions should look for (goes in their email)','area']],
-  meet:[['date','Date','date'],['mode','How','select','meetMode'],['legs','Legislators','legs'],['others','Others there (staff, stakeholders)','text'],['who','From the office','people'],['bills','Bills discussed','bills'],['topic','Topic','text'],['notes','What was said','area'],['followup','Follow up by','date'],['done','Follow-up is done','check']],
-  ask:[['leg','Legislator','leg'],['bill','Bill (optional)','bill'],['type','Kind of ask','select','askType'],['ask','What we asked for','area'],['status','Status','select','askStatus'],['committed','What they said or committed to','area'],['due','Follow up by','date'],['owner','Owner','person'],['notes','Notes','area']],
-  amend:[['bill','Bill','bill'],['lines','Where (page and lines)','text'],['change','Proposed change','area'],['why','Why the office wants it','area'],['from','Asked of (sponsor, drafting attorney…)','text'],['status','Status','select','amendStatus'],['owner','Owner','person'],['due','Needed by','date']],
-  interim:[['com','Interim committee','com'],['date','Meeting date','date'],['topic','Study item or topic','text'],['division','Division most affected','division'],['owner','Owner','person'],['status','Status','select','interimStatus'],['link','Agenda or materials link','text'],['notes','Notes','area']]};
-// The longer forms in sections, so they read top to bottom.
-const OUT_GROUPS={review:[['The draft',['bill','version','title','link','received']],['Who sent it',['from','fromRole','fromEmail','legs']],['Who reviews it',['owner','divisions','due','backBy','notes']]],
-  rumor:[['What we heard',['summary','sponsor','heard','source','confidence','details']],['What the office is doing',['status','owner','divisions','session','keywords','bill']]]};
+  meet:[['subject','What was it about?','subject'],['mode','How','modes'],['legs','Who did you talk with?','legs'],['others','Anyone else (staff, stakeholders)','text'],['topic','What happened, in a line','text'],['notes','Details','area'],['date','When','date'],['who','From the office','people'],['followup','Follow up by','date'],['done','Follow-up is done','check']],
+  ask:[['subject','Which bill?','subject'],['leg','Who did you ask?','leg'],['type','Kind of ask','select','askType'],['ask','What did you ask for?','area'],['status','Where it stands','select','askStatus'],['committed','What they said','area'],['owner','Who’s following up','person'],['due','Follow up by','date']],
+  amend:[['subject','Which bill?','subject'],['lines','Page and lines','text'],['from','Asked of (sponsor, drafting attorney…)','text'],['change','What should change?','area'],['why','Why the office wants it','area'],['status','Where it stands','select','amendStatus'],['owner','Who’s following up','person'],['due','Needed by','date']],
+  review:[['subject','Which bill or draft?','subject'],['version','Version','text'],['link','Link to the draft','text'],['received','Received','date'],['from','Who sent it','text'],['fromRole','They are the','select','role'],['fromEmail','Their email (for sending the feedback back)','text'],['divisions','Divisions to review it','divisions'],['notes','What the divisions should look for (goes in their email)','area'],['due','Comments due from divisions','date'],['backBy','Needs to go back by','date'],['owner','Point of contact','person'],['legs','Copy these legislators on the feedback','legs']],
+  other:[['subject','What was it about?','subject'],['what','What happened, in a line','text'],['notes','Details','area'],['date','When','date'],['owner','Who’s following up','person'],['followup','Follow up by','date'],['done','Follow-up is done','check']],
+  testimony:[['subject','Which bill?','subject']],
+  todo:[['text','What needs doing?','text'],['subject','About (optional)','subject'],['due','By','date'],['owner','For','person']],
+  rumor:[['summary','What would the bill do?','text'],['sponsor','Who’s said to be carrying it','leg'],['confidence','How sure','select','rumorConf'],['heard','When we heard','date'],['source','How we heard (who said it, where)','text'],['details','What we know','area'],['divisions','Divisions it would touch','divisions'],['status','Where it stands','select','rumorStatus'],['owner','Point of contact','person'],['keywords','Words to watch for in new bill files','text'],['session','For the session','session'],['subject','The bill, once there is one','subject']],
+  wish:[['summary','The idea, in a line','text'],['list','Which list','select','wishList'],['priority','Priority','check'],['details','What it would do and why','area'],['team','OAG team, client, or group','text'],['division','Division it belongs to','division'],['status','Where it stands','select','wishStatus'],['todo','To do','text'],['next','Next steps','area'],['poc','Point of contact','personText'],['session','For the session','session'],['sponsor','Sponsor','leg'],['drafter','Drafting attorney (LRGC)','text'],['drafterEmail','Drafting attorney’s email','text'],['subject','The bill, once there is one','subject']],
+  interim:[['com','Interim committee','com'],['topic','Study item or topic','text'],['date','Meeting date','date'],['division','Division most affected','division'],['owner','Who’s preparing','person'],['status','Where it stands','select','interimStatus'],['link','Agenda or materials link','text'],['notes','Notes','area']]};
+// Fields folded under "More details", so each kind asks for only a few things at first.
+const OUT_MORE={meet:['others','notes','date','who','done'],ask:['type','status','committed'],amend:['why','from','status'],review:['version','link','received','fromRole','backBy','owner','legs'],other:['date','owner','done'],rumor:['source','details','divisions','status','owner','keywords','session','subject'],wish:['priority','team','division','status','todo','next','session','sponsor','drafter','drafterEmail','subject'],interim:['status','link','notes']};
 const outLegs=()=>(LEGS||[]).filter(l=>l.id).slice().sort((a,b)=>(a.house+a.name.split(' ').slice(-1)[0]).localeCompare(b.house+b.name.split(' ').slice(-1)[0]));
 const outInterims=()=>(typeof loadComs==='function'?loadComs():[]).filter(c=>/interim/i.test(c.name)).sort((a,b)=>a.name.localeCompare(b.name));
-function outField([f,label,type,opt],v){
-  const id='of-'+f;
+function outField([f,label,type,opt],v,cur,kind){
+  const id='of-'+f;let input,lab=id;
   if(type==='check')return `<label class="check"><input type="checkbox" id="${id}" ${v?'checked':''}><span>${label}</span></label>`;
-  let input;
-  if(type==='area')input=`<textarea id="${id}" rows="3">${esc(v||'')}</textarea>`;
+  if(type==='subject'){const multi=['meet','other'].includes(kind),bills=(multi?cur.bills||(cur.bill?[cur.bill]:[]):[cur.bill||(cur.bills||[])[0]]).filter(Boolean);
+    const t=bills.length?'':cur.subj||(kind==='review'?cur.title:'')||'';input=billPick(id,[...bills.map(k=>({k:outKey(k)})),...(t?[{t}]:[])],{multi,titles:!['rumor','wish','testimony'].includes(kind)});lab=id+'-q'}
+  else if(type==='modes')input=`<div class="seg ql-mode" role="radiogroup" aria-label="${label}">${OUT_OPTS.meetMode.map(([k,l])=>`<label><input type="radio" name="ofMode" value="${k}" ${(v||'person')===k?'checked':''}><span>${esc(l)}</span></label>`).join('')}</div>`;
+  else if(type==='area')input=`<textarea id="${id}" rows="3">${esc(v||'')}</textarea>`;
   else if(type==='date')input=`<input type="date" id="${id}" value="${esc(v||'')}">`;
   else if(type==='select')input=`<select id="${id}">${OUT_OPTS[opt].map(([k,l])=>`<option value="${k}" ${v===k?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
   else if(type==='leg')input=`<select id="${id}"><option value="">Choose…</option>${['H','S'].map(h=>`<optgroup label="${h==='H'?'House':'Senate'}">${outLegs().filter(l=>l.house===h).map(l=>`<option value="${l.id}" ${v===l.id?'selected':''}>${esc(l.name)} (${esc(l.party||'')}, ${h==='H'?'HD':'SD'} ${esc(l.district)})</option>`).join('')}</optgroup>`).join('')}</select>`;
-  else if(type==='legs')input=chipPicker(id,outLegItems(),v||[],'Type a legislator’s name…');
-  else if(type==='people')input=chipPicker(id,PEOPLE.slice().sort(byPeople).map(p=>({v:p,l:pn(p)})),v||[],'Type a name…');
+  else if(type==='legs'){input=chipPicker(id,outLegItems(),v||[],'Type a legislator’s name…');lab=id+'-q'}
+  else if(type==='people'){input=chipPicker(id,PEOPLE.slice().sort(byPeople).map(p=>({v:p,l:pn(p)})),v||[],'Type a name…');lab=id+'-q'}
   else if(type==='person')input=`<select id="${id}"><option value="">—</option>${[...new Set([...PEOPLE,...(v?[v]:[])])].sort(byPeople).map(p=>`<option value="${esc(p)}" ${v===p?'selected':''}>${esc(pn(p))}</option>`).join('')}</select>`;
   else if(type==='personText')input=`<input id="${id}" list="outPeopleDL" value="${esc(v||'')}" placeholder="Start typing a name"><datalist id="outPeopleDL">${PEOPLE.slice().sort(byPeople).map(p=>`<option value="${esc(pn(p))}">`).join('')}</datalist>`;
-  else if(type==='bill')input=`<input id="${id}" list="outBillDL" placeholder="HB 101" value="${esc(v?outBillText(v):'')}">`;
-  else if(type==='bills')input=`<input id="${id}" list="outBillDL" placeholder="HB 101, SB 20" value="${esc((v||[]).map(outBillText).join(', '))}">`;
-  else if(type==='billfile')input=`<input id="${id}" list="revBillDL" placeholder="HB 101, or start typing a bill file’s title" value="${esc(v?outBillText(v)||'':'')}"><datalist id="revBillDL">${allRows(UI.session).sort((a,b)=>a.file-b.file||SORTS.num(a,b)).map(b=>`<option value="${esc(b.file?b.title:billLabel(b))}">${esc(b.file?`Bill file · ${b.sponsor||''}`:b.title)}</option>`).join('')}</datalist>`;
-  else if(type==='divisions')input=chipPicker(id,outDivItems(),v||[],'Type a division, like “Water” or “Criminal Appeals”…')+`<p class="tiny muted" style="margin:4px 0 0">Requests go to each division’s people under Hive → Settings → Sections and their emails (or, if it has none, the accounts in that division).</p>`;
+  else if(type==='divisions'){input=chipPicker(id,outDivItems(),v||[],'Type a section, like “Education” or “Criminal Appeals”…')+`<p class="tiny muted" style="margin:4px 0 0">Requests go to each section’s people under Hive → Settings → Sections and their emails.</p>`;lab=id+'-q'}
   else if(type==='session'){const ses=[...new Set([...(INDEX&&INDEX.sessions||[]).map(x=>x.id),...(()=>{const y=new Date().getFullYear();return [`${y}GS`,`${y+1}GS`,`${y+2}GS`]})()])].sort().reverse();
-    input=`<select id="${id}"><option value="">Not decided</option>${ses.map(x=>`<option value="${x}" ${v===x?'selected':''}>${esc(typeof sessName==='function'?sessName(x):x)}</option>`).join('')}</select>`}
+    input=`<select id="${id}"><option value="">Not decided</option>${ses.map(x=>`<option value="${x}" ${v===x?'selected':''}>${esc(sessName(x))}</option>`).join('')}</select>`}
   else if(type==='com')input=`<select id="${id}"><option value="">Choose…</option>${outInterims().map(c=>`<option value="${esc(c.id)}" ${v===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`;
-  else if(type==='division')input=`<select id="${id}"><option value="">—</option>${CONFIG.departments.map(d=>`<optgroup label="${esc(d.name)}">${CONFIG.divisions.filter(x=>x.dept===d.id).map(x=>`<option value="${x.id}" ${v===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select>`;
+  else if(type==='division')input=`<select id="${id}"><option value="">—</option>${secOptions(v||'',true)}</select>`;
   else input=`<input id="${id}" value="${esc(v||'')}">`;
-  return `<div class="field ${['area','legs','people','divisions'].includes(type)?'wide':''}" data-f="${f}"><label for="${['legs','people','divisions'].includes(type)?id+'-q':id}">${label}</label>${input}</div>`;
+  return `<div class="field ${['area','legs','people','divisions','subject','modes'].includes(type)||['topic','what','ask','summary','text'].includes(f)?'wide':''}" data-f="${f}"><label for="${lab}">${label}</label>${input}</div>`;
 }
-const outBillText=key=>{const b=BYKEY[key];return b?(b.file?b.title:`${billLabel(b)}`):shortNum(String(key).split('/')[1]||key)};
 const outParseBills=t=>[...new Set(String(t||'').split(/[,;]+/).map(x=>typeof normBill==='function'?normBill(x.trim(),UI.session):'').filter(Boolean))];
+const outCan=k=>canOutreach()||(canInterim()&&['rumor','wish','interim','review'].includes(k));
+// What's in the form now, so switching from one kind to another keeps what was typed.
+function outRead(kind){const o={};
+  for(const [f,,type] of OUT_FIELDS[kind]||[]){
+    if(type==='subject'){const l=bpRead('of-subject'),bills=l.filter(x=>x.k).map(x=>x.k),t=(l.find(x=>x.t)||{}).t||'';if(['meet','other'].includes(kind))o.bills=bills;else o.bill=bills[0]||'';o.subj=t;if(kind==='review')o.title=t;continue}
+    if(type==='modes'){o.mode=(document.querySelector('#outForm input[name=ofMode]:checked')||{}).value||'person';continue}
+    const el=$('of-'+f);if(!el)continue;o[f]=type==='check'?el.checked:['legs','people','divisions'].includes(type)?[...el.querySelectorAll('input:checked')].map(x=>x.value):el.value}
+  return o}
+// The same thing under another kind's field names.
+function outCarry(o){const c={...o};c.bills=o.bills||(o.bill?[o.bill]:[]);c.bill=o.bill||(o.bills||[])[0]||'';const line=o.topic||o.what||o.ask||o.change||o.summary||o.text||'';for(const f of ['topic','what','ask','change','summary','text'])c[f]=c[f]||line;c.legs=o.legs&&o.legs.length?o.legs:[o.leg||o.sponsor].filter(Boolean);c.leg=o.leg||(o.legs||[])[0]||o.sponsor||'';c.sponsor=o.sponsor||c.leg;c.followup=o.followup||(o.due||'');c.due=o.due||o.followup||'';c.subj=o.subj||o.title||'';c.title=c.subj;return c}
 function outDialog(kind,it,pre){
-  const cur={...(pre||{}),...(it||{})};
-  if(kind==='meet'&&!cur.date)cur.date=todayStr;
-  if(kind==='meet'&&!cur.who)cur.who=PEOPLE.filter(p=>outMe().includes(p.toLowerCase())).slice(0,1);
-  if(kind==='review'&&!cur.received)cur.received=todayStr;
-  if(['ask','amend','interim','review'].includes(kind)&&!cur.owner)cur.owner=PEOPLE.find(p=>outMe().includes(p.toLowerCase()))||'';
-  let dlg=$('outDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='outDlg';document.body.appendChild(dlg)}
-  dlg.innerHTML=`<form method="dialog" id="outForm"><h2>${it?'Edit':'Add'} ${OUT_LABEL[kind]}</h2>
-   <datalist id="outBillDL">${allRows(UI.session).filter(b=>!b.file).sort(SORTS.num).map(b=>`<option value="${esc(billLabel(b))}">${esc(b.title)}</option>`).join('')}</datalist>
-   ${OUT_GROUPS[kind]?OUT_GROUPS[kind].map(([g,fs])=>`<h3 class="out-grp">${esc(g)}</h3><div class="out-form">${fs.map(k=>OUT_FIELDS[kind].find(f=>f[0]===k)).filter(Boolean).map(f=>outField(f,cur[f[0]])).join('')}</div>`).join(''):`<div class="out-form">${OUT_FIELDS[kind].map(f=>outField(f,cur[f[0]])).join('')}</div>`}
-   <div style="display:flex;gap:10px;justify-content:space-between;margin-top:14px;flex-wrap:wrap"><span>${it?`<button type="button" class="btn danger" id="outDel">Delete</button>`:''}</span><span style="display:flex;gap:10px"><button type="button" class="btn" id="outCancel">Cancel</button><button class="btn primary" id="outSave">Save</button></span></div></form>`;
-  dlg.showModal();
-  $('outCancel').onclick=()=>dlg.close();
-  bindChipPickers(dlg);
-  // Suggestions follow the bill: its sponsors for "legislators to copy", its divisions for "divisions to review it".
-  const sugg=()=>{const el=$('of-bill');if(!el)return;const k=OUT_FIELDS[kind].find(f=>f[0]==='bill')[2]==='billfile'?revParseBill(el.value):(outParseBills(el.value)[0]||'');const b=BYKEY[k];
-    if($('of-legs'))chipSuggest('of-legs',b?[b.spId,b.flId].filter(Boolean):[],'The bill’s sponsors');
-    if($('of-divisions'))chipSuggest('of-divisions',b?[...new Set([...divsOf(b),...(b.sug||[])])].slice(0,8):[],b&&divsOf(b).length?'On the office list for this bill':'Suggested from the bill text')};
-  if($('of-bill')){$('of-bill').addEventListener('change',sugg);$('of-bill').addEventListener('input',()=>{clearTimeout(dlg._sg);dlg._sg=setTimeout(sugg,300)})}sugg();
-  if($('outDel'))$('outDel').onclick=async()=>{if(!confirm(`Delete this ${OUT_LABEL[kind]}?`))return;try{const j=await api('outreach',{action:'delete',id:it.id});OUT=j.items;dlg.close();toast('Deleted');route(true)}catch(e){toast(e.message)}};
-  $('outForm').onsubmit=async e=>{e.preventDefault();const item={};
-    for(const [f,,type] of OUT_FIELDS[kind]){const el=$('of-'+f);
-      item[f]=type==='check'?el.checked:type==='billfile'?revParseBill(el.value):type==='legs'||type==='people'||type==='divisions'?[...el.querySelectorAll('input:checked')].map(x=>x.value):type==='bills'?outParseBills(el.value):type==='bill'?(outParseBills(el.value)[0]||''):el.value}
-    if(kind==='review'){const raw=$('of-bill').value.trim();if(raw&&!item.bill&&!item.title)item.title=raw;const b=BYKEY[item.bill];item.label=b&&!b.file?billLabel(b):'';if(b&&!item.title)item.title=b.title;if(b&&b.file&&!item.title)item.title=b.title;
-      if(b&&!item.legs.length&&b.spId)item.legs=[b.spId];if(!item.bill&&!item.title){toast('Pick the bill or bill file, or name the draft.');return}}
-    if(['bill','bills'].some(t=>OUT_FIELDS[kind].some(f=>f[2]===t))){const raw=(dlg.querySelector('[list=outBillDL]')||{}).value||'';if(raw.trim()&&!outParseBills(raw).length){toast('Write bills like “HB 101” or “SB 20”.');return}}
-    try{const j=await api('outreach',{kind,id:it?it.id:'',item});OUT=j.items;dlg.close();const rd=$('revDlg');if(rd&&rd.open&&it&&typeof revOpen==='function')revOpen(it.id);const wd=$('wishDlg');if(wd&&wd.open&&it&&kind==='wish')wishOpen(it.id);toast(`${OUT_LABEL[kind][0].toUpperCase()+OUT_LABEL[kind].slice(1)} saved`);route(true)}catch(err){toast(err.message)}};
+  let k=kind,cur={...(pre||{}),...(it||{})};
+  let dlg=$('outDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='outDlg';dlg.className='olog-dlg';document.body.appendChild(dlg)}
+  const draw=()=>{
+    const d={...cur};if(k==='meet'||k==='other'){if(!d.date)d.date=todayStr;if(k==='meet'&&!(d.who||[]).length)d.who=[outMeName()]}
+    if(k==='review'&&!d.received)d.received=todayStr;if(k==='rumor'&&!d.heard)d.heard=todayStr;if(!it&&!d.owner)d.owner=outMeName();
+    const F=OUT_FIELDS[k],more=(OUT_MORE[k]||[]),vis=F.filter(f=>!more.includes(f[0])),fold=F.filter(f=>more.includes(f[0]));
+    const tile=([t,l,s])=>outCan(t)?`<label class="ot ${t===k?'on':''}" style="--c:${OUT_COLOR[t]}" title="${esc(s)}"><input type="radio" name="otKind" value="${t}" ${t===k?'checked':''}>${ic(OUT_ICON[t])}<span>${esc(l)}</span></label>`:'';
+    const about=([...OUT_TYPES,...OUT_TYPES2].find(x=>x[0]===k)||[])[2];
+    dlg.innerHTML=`<form method="dialog" id="outForm"><div class="ol-top"><h2>${it?`Edit ${OUT_LABEL[k]}`:k==='todo'?'Add a to-do':'Log something'}</h2><button type="button" class="btn sm" id="outCancel" aria-label="Close">${ic('x')}</button></div>
+     ${it||k==='todo'?'':`<div class="ot-row" role="radiogroup" aria-label="What are you logging?">${OUT_TYPES.map(tile).join('')}</div><div class="ot-row sm"><span class="tiny muted">Before there’s a bill:</span>${OUT_TYPES2.map(tile).join('')}</div>${about?`<p class="small muted ot-about">${esc(about)}.</p>`:''}`}
+     <div class="out-form">${vis.map(f=>outField(f,d[f[0]],d,k)).join('')}</div>
+     ${fold.length?`<details class="ol-more" ${it?'open':''}><summary>More details</summary><div class="out-form">${fold.map(f=>outField(f,d[f[0]],d,k)).join('')}</div></details>`:''}
+     <div class="ol-foot"><span>${it&&(isAdmin()||it.by===ME.user)?`<button type="button" class="btn danger" id="outDel">Delete</button>`:''}</span><span>${!it&&['meet','ask','amend'].includes(k)?`<button type="button" class="btn" id="outMailToo">${ic('mail')}Save and write an email</button>`:''}<button class="btn primary" id="outSave">${it?'Save':k==='testimony'?'Open the testimony builder':k==='todo'?'Add it':'Log it'}</button></span></div></form>`;
+    bindChipPickers(dlg);
+    // Suggestions follow the bill: its sponsors to talk with or copy, its divisions to review it.
+    const sugg=l=>{const b=BYKEY[outKey((l.find(x=>x.k)||{}).k||'')];
+      if($('of-legs'))chipSuggest('of-legs',b?[b.spId,b.flId].filter(Boolean):[],'The bill’s sponsors');
+      if($('of-divisions'))chipSuggest('of-divisions',b?divsOf(b):[],'Where the bill is routed');
+      if($('of-leg')&&!$('of-leg').value&&b&&b.spId)$('of-leg').value=b.spId};
+    bpBind('of-subject',sugg);
+    dlg.querySelectorAll('input[name=otKind]').forEach(r=>r.onchange=()=>{cur=outCarry({...cur,...outRead(k)});k=r.value;draw();const n=dlg.querySelector('input[name=otKind]:checked');if(n)n.focus()});
+    $('outCancel').onclick=()=>dlg.close();
+    if($('outDel'))$('outDel').onclick=async()=>{if(!confirm(`Delete this ${OUT_LABEL[k]}?`))return;try{const j=await api('outreach',{action:'delete',id:it.id});OUT=j.items;dlg.close();toast('Deleted');route(true)}catch(e){toast(e.message)}};
+    const save=async mail=>{const q=$('of-subject-q');if(q&&q.value.trim()&&!q.hidden){const v=q.value.trim(),key=billNumQ(v)?normBill(v,UI.session):'';const chips=$('of-subject').querySelector('.cpk-chips');if(key&&BYKEY[key])chips.insertAdjacentHTML('beforeend',bpChip({k:key}));else if(BP['of-subject'].titles)chips.insertAdjacentHTML('beforeend',bpChip({t:v}));q.value=''}
+      const item={...(it||{}),...outRead(k)};
+      if(k==='testimony'){const b=BYKEY[item.bill];if(!b||b.file){toast('Pick a numbered bill.');return}dlg.close();TESTOPEN=b.key;PENDJUMP={key:b.key,tab:'hearings',id:'testimony'};location.hash=billHref(b);route();return}
+      const about=item.bill||(item.bills||[]).length||item.subj||item.title;
+      const need=k==='meet'?(!(item.legs||[]).length&&!item.others?'Pick who you talked with.':!about&&!item.topic?'Say what it was about.':''):k==='ask'?(!item.leg?'Pick who you asked.':!item.ask?'Write what you asked for.':''):k==='amend'?(!about?'Pick the bill, or type a title.':!item.change?'Describe the change.':''):k==='review'?(!about?'Pick the bill or bill file, or type a title for the draft.':''):k==='other'?(!item.what?'Write what happened.':''):k==='todo'?(!item.text?'Write what needs doing.':''):['wish','rumor'].includes(k)?(!item.summary?'Write it in a line.':''):(!item.com||!item.topic?'Pick the committee and the topic.':'');
+      if(need){toast(need);return}
+      if(k==='review'){const b=BYKEY[item.bill];item.label=b&&!b.file?billLabel(b):'';if(b)item.title=b.title;if(b&&!item.legs.length&&b.spId)item.legs=[b.spId]}
+      if(it&&['ask','amend'].includes(k)&&it.due!==item.due)item.dueDone=false;
+      if(it&&['meet','other'].includes(k)&&item.followup&&it.followup!==item.followup)item.done=false;
+      try{const j=await outSave(k,it?it.id:'',item,it?'Saved':k==='todo'?'Added to the to-do list':'Logged');dlg.close();
+        if(it&&k==='wish'&&$('wishDlg')&&$('wishDlg').open)wishOpen(it.id);if(it&&k==='review'&&$('revDlg')&&$('revDlg').open)revOpen(it.id);
+        if(!it&&k==='review')setTimeout(()=>revOpen(j.id),60);
+        route(true);if(mail){const n=OUT.find(x=>x.id===j.id);if(n)outMailFor(n)}}catch(err){toast(err.message)}};
+    $('outForm').onsubmit=e=>{e.preventDefault();save(false)};if($('outMailToo'))$('outMailToo').onclick=()=>save(true);
+  };
+  draw();if(!dlg.open)dlg.showModal();
+  const f=dlg.querySelector(cur.bill||(cur.bills||[]).length||cur.subj?'.out-form textarea,.out-form input:not([type=radio]):not([hidden]):not([type=search])':'#of-subject-q,.out-form input');if(f)setTimeout(()=>f.focus(),30);
 }
 
+// ---------- the main page: one line for each bill, or title that isn't a bill yet
+const OUT_FILT=[['','Everything','list'],['meet','Conversations','users'],['ask','Asks','flag'],['amend','Amendments','pencil'],['drafts','Drafts','file'],['testimony','Testimony','mic'],['title','Not a bill yet','news']];
+let OUTQ='',OUTF='',OUTMORE=60;
+function outItemKeys(it){
+  const bills=(it.bills&&it.bills.length?it.bills:[it.bill]).filter(Boolean).map(outKey);if(bills.length)return [...new Set(bills)];
+  // A draft made from a rumored bill or a wish list idea belongs with it.
+  const from=it.kind==='review'&&(it.rumor||it.wish)&&(OUT||[]).find(x=>x.id===(it.rumor||it.wish));if(from)return outItemKeys(from);
+  const t=it.subj||it.title||it.summary||'';return ['t:'+bpNorm(t||(it.kind==='meet'?'General conversations':it.kind==='ask'?'General asks':'Everything else'))]}
+const outItemTitle=it=>it.subj||it.title||it.summary||(it.kind==='meet'?'General conversations':it.kind==='ask'?'General asks':'Everything else');
+let OUTG={sig:'',g:[]};
+function outGroups(){
+  const L=outLoad();if(!L)return [];const sig=actSig()+'|'+UI.session+(BILLS[UI.session]||[]).length+(FILES[UI.session]||[]).length;if(OUTG.sig===sig)return OUTG.g;
+  const m=new Map();
+  for(const it of L){if(it.kind==='interim'||(it.kind==='todo'&&(!it.done||it.nolog||!(it.bill||it.subj))))continue;
+    // A wish list idea nobody has started on stays on the Wish list page.
+    if(it.kind==='wish'&&!it.bill&&['idea','parked'].includes(it.status)&&!L.some(x=>x.wish===it.id))continue;
+    for(const k of outItemKeys(it)){let g=m.get(k);if(!g){const b=k.startsWith('t:')?null:BYKEY[k]||null;g={key:k,b,isBill:!k.startsWith('t:'),name:k.startsWith('t:')?outItemTitle(it):'',items:[]};m.set(k,g)}g.items.push(it)}}
+  for(const g of m.values()){g.items.sort((a,b)=>outWhen(b).localeCompare(outWhen(a)));g.last=g.items.map(x=>x.updated_at||'').sort().pop()}
+  return (OUTG={sig,g:[...m.values()].sort((a,b)=>b.last.localeCompare(a.last))}).g;
+}
+const outWhen=it=>(it.kind==='meet'||it.kind==='other'?it.date&&it.date+'T'+String(it.created_at||'').slice(11):it.kind==='todo'?it.doneAt:it.created_at)||it.created_at||'';
+const outTypeOf=it=>it.kind==='review'?'drafts':it.kind;
+const outHay=g=>[g.name,...g.items.flatMap(it=>[it.topic,it.subj,it.notes,it.others,it.ask,it.committed,it.change,it.why,it.lines,it.from,it.version,it.title,it.summary,it.details,it.source,it.keywords,it.what,it.text,it.testifier,it.next,it.poc,it.team,pn(it.owner||''),pn(it.by),...(it.who||[]).map(pn),...[...(it.legs||[]),it.leg,it.sponsor].filter(Boolean).map(outLegName),...(it.divisions||[]).map(divName),...Object.values(it.reqs||{}).flatMap(r=>[r.comments,r.lang,r.by])])].filter(Boolean).join(` ${DocketSearch.SEC} `);
+// The Bills page's own search (numbers, titles, sponsors, Code sections, words in the bill, connectors), plus everything
+// written down in Outreach.
+function outFind(l){
+  if(!OUTQ.trim())return l;const keep=FLT.find;FLT.find=OUTQ;
+  try{const T=searchTerms();return l.filter(g=>{if(g.b&&(detailHit(g.b,T)||matchesFor(g.b).length||T.some(t=>t.q&&whereHit(g.b,t))))return true;const h=outHay(g),lo=h.toLowerCase();return T.some(t=>t.q?DocketSearch.find(t.q,h):lo.includes(t.meta))})}
+  finally{FLT.find=keep}}
+const outPass=g=>(!OUTF||(OUTF==='title'?!g.isBill:g.items.some(it=>outTypeOf(it)===OUTF)))&&(!OUTMINE||g.items.some(outMine));
+// Where a bill stands in Outreach: the one or two things worth knowing without opening it.
+function outState(g){const out=[];
+  for(const r of g.items.filter(x=>x.kind==='review')){const t=revTurn(r);if(t==='us')out.push(['warn','file',revAsked(r)?'Send the feedback back':'Send to divisions']);else if(t==='team')out.push(['muted','clock',`${revIn(r)} of ${revAsked(r)} divisions in`]);else if(t==='drafter')out.push(['muted','clock','With the drafter'])}
+  const due=g.items.filter(x=>x.kind!=='review'&&outIsOpen(x)&&outDue(x)).sort((a,b)=>outDue(a).localeCompare(outDue(b)))[0];
+  if(due){const d=outDue(due);out.push([d<todayStr?'warn':d===todayStr?'pass':'muted','clock',d<todayStr?`Overdue ${outShort(d)}`:d===todayStr?'Follow up today':`Follow up ${outShort(d)}`])}
+  const am=g.items.find(x=>x.kind==='amend');if(am&&am.status==='adopted')out.push(['pass','check','Amendment adopted']);
+  const as=g.items.filter(x=>x.kind==='ask'&&x.status==='committed');if(as.length)out.push(['pass','check','They committed']);
+  const te=g.items.find(x=>x.kind==='testimony');if(te)out.push([TESTI_ST[te.status][0],'mic',TESTI_ST[te.status][1]]);
+  return out.slice(0,3).map(([c,i,t])=>`<span class="pill ${c}">${ic(i)}${esc(t)}</span>`).join('')}
+const outCounts=g=>{const n={};for(const it of g.items)n[it.kind]=(n[it.kind]||0)+1;return ['meet','ask','amend','review','testimony','rumor','wish','other','todo'].filter(k=>n[k]).map(k=>`<span class="oc" style="--c:${OUT_COLOR[k]}" title="${esc(plural(n[k],OUT_LABEL[k]==='entry'?'other entry':OUT_LABEL[k],OUT_LABEL[k]==='entry'?'other entries':OUT_LABEL[k]==='testimony'?'testimony drafts':OUT_LABEL[k]==='draft to review'?'drafts to review':''))}">${ic(OUT_ICON[k])}${n[k]}</span>`).join('')};
+function outRow(g){
+  const b=g.b,id='ol-'+g.key,open=KEEPOPEN.has(id),h=b&&!b.file?nextHearing(b):null;
+  return `<details class="olog" data-keep="${esc(id)}" data-ol="${esc(g.key)}" ${open?'open':''}><summary>
+     <span class="ol-main"><span class="ol-t">${g.isBill?`<b class="ol-num">${esc(b?billLabel(b):shortNum(g.key.split('/')[1]))}</b> `:''}${esc(b?b.title:g.name||'')}</span>
+      <span class="ol-sub">${g.isBill?'':`<span class="pill gold">${ic('news')}Not a bill yet</span>`}${b&&posOf(b)?`<span class="pos" style="--c:${posColor(posOf(b))}">${esc(posName(posOf(b)))}</span>`:''}${h?`<span class="pill new">${ic('calendar')}Hearing ${esc(fmtMD(h.d))}</span>`:''}${outState(g)}</span></span>
+     <span class="ol-r"><span class="ol-c">${outCounts(g)}</span><span class="tiny muted">${esc(actDay(g.last))}</span></span><span class="ol-car">${ic('chevron')||'▾'}</span></summary>
+    <div class="ol-body">${open?outBody(g):''}</div></details>`;
+}
+const outPre=g=>esc(JSON.stringify(g.isBill?{bills:[g.key],bill:g.key,legs:g.b&&g.b.spId?[g.b.spId]:[],leg:g.b&&g.b.spId||''}:{subj:g.name,title:g.name}));
+function outBody(g,view){
+  const b=g.b,edit=!view;
+  // Everything on one bill: the entries, newest first, then the log's own lines about them.
+  const match=!g.isBill&&edit?outLikely(g):[];
+  const lines=((view?actBill(b.key):actLoad(''))||[]).filter(r=>g.items.some(i=>i.id===r.item)||(g.isBill&&(r.bills||[]).some(k=>outKey(k)===g.key)));
+  return `${edit?`<div class="ol-act"><button type="button" class="btn sm primary" data-outnew="meet" data-outpre="${outPre(g)}">${ic('plus')}Log something</button>${g.isBill&&b?`<button type="button" class="btn sm" data-outmailb="${esc(g.key)}">${ic('mail')}Send an email</button><a class="btn sm" href="${billHref(b)}">${ic('list')}Open the ${b.file?'bill file':'bill'}</a>${b.file?'':testiLink(b,'btn sm',g.items.some(x=>x.kind==='testimony')?'Testimony':'Build testimony')}`:`<button type="button" class="btn sm" data-outmailt="${esc(g.key)}">${ic('mail')}Send an email</button>`}</div>`:''}
+   ${!g.isBill&&edit?`<div class="ol-link">${match.map(x=>`<div class="ol-match">${ic('search')}<span>Looks like <a href="${billHref(x.b)}">${esc(x.b.file?x.b.title:billLabel(x.b)+' '+x.b.title)}</a></span><button type="button" class="btn sm primary" data-ollink="${esc(g.key)}|${esc(x.b.key)}">That’s the bill</button></div>`).join('')}<button type="button" class="btn sm" data-oladd="${esc(g.key)}">${ic('merge')}Add the actual bill</button> <span class="tiny muted">Once it’s published, everything here moves under it.</span></div>`:''}
+   <div class="oe-list">${g.items.map(it=>outEntry(it,view)).join('')}</div>
+   ${lines.length?`<details class="ol-hist"><summary>${ic('clock')}Every change <span class="tiny muted">${lines.length}</span></summary><div class="act">${lines.slice(0,80).map(r=>actRow(r,true)).join('')}</div></details>`:''}`;
+}
+// Bills that look like something logged under its own title.
+const outLikely=g=>intMatches({id:'g:'+g.key,summary:g.name,keywords:(g.items.find(x=>x.keywords)||{}).keywords||'',sponsor:(g.items.find(x=>x.sponsor)||{}).sponsor||'',status:''});
+// One entry: what it was, in full, with the controls for its kind.
+function outEntry(it,view){
+  const own=!view&&outCan(it.kind),sel=(opts)=>own?`<select data-outstatus="${esc(it.id)}" aria-label="Where it stands">${opts.map(([k,t])=>`<option value="${k}" ${it.status===k?'selected':''}>${esc(t)}</option>`).join('')}</select>`:`<span class="pill muted">${esc((opts.find(x=>x[0]===it.status)||[,''])[1])}</span>`;
+  const legs=(it.legs||[]).map(outLegChip).join(''),mail=own&&['meet','ask','amend'].includes(it.kind)?`<button type="button" class="btn sm" data-outmail="${esc(it.id)}">${ic('mail')}Email</button>`:'';
+  let head='',body='',ctl='';
+  if(it.kind==='meet'){head=`${esc(OUT_MODE_L[it.mode]||'Meeting')} with ${legs||esc(it.others||'')}${legs&&it.others?` <span class="small muted">and ${esc(it.others)}</span>`:''}`;body=`${it.topic?`<b>${esc(it.topic)}</b>`:''}${it.notes?`<div class="oe-n">${esc(it.notes)}</div>`:''}`;ctl=it.followup?(it.done?`<span class="pill pass">${ic('check')}Followed up</span>`:outDueTag(it)):''}
+  else if(it.kind==='ask'){head=`Asked ${outLegChip(it.leg)}`;body=`<b>${esc(it.ask)}</b>${it.committed?`<div class="oe-n"><span class="muted">They said:</span> ${esc(it.committed)}</div>`:''}${it.notes?`<div class="oe-n">${esc(it.notes)}</div>`:''}`;ctl=sel(OUT_OPTS.askStatus)+outDueTag(it)}
+  else if(it.kind==='amend'){head=`Amendment${it.lines?` <span class="small muted">${esc(it.lines)}</span>`:''}${it.from?` <span class="small muted">asked of ${esc(it.from)}</span>`:''}`;body=`<div class="oe-n">${esc(it.change)}</div>${it.why?`<div class="oe-n small muted">Why: ${esc(it.why)}</div>`:''}`;ctl=sel(OUT_OPTS.amendStatus)+outDueTag(it)}
+  else if(it.kind==='review'){const t=revTurn(it);head=`Draft${it.version?` ${esc(it.version)}`:''} from ${esc(it.from||REV_ROLE[it.fromRole])}`;body=`<div class="small">${ic(t==='closed'?'check':t==='us'?'alert':'clock')}<b>${esc(REV_TURN[t])}</b>${revAsked(it)?` · ${revIn(it)} of ${revAsked(it)} divisions answered`:''} ${revFlag(it)}</div>${(it.divisions||[]).length?`<div class="rev-divs">${it.divisions.map(v=>revDiv(it,v)).join('')}</div>`:''}`;ctl=own?revNext(it)+`<button class="btn sm" data-rev="open" data-id="${esc(it.id)}">Open</button>`:''}
+  else if(it.kind==='testimony'){head='Testimony';body=`<div class="small">${esc(it.testifier||'')}${it.hearing?` · ${esc(it.hearing)}`:''}</div>`;const b=BYKEY[outKey(it.bill)];ctl=`<span class="pill ${TESTI_ST[it.status][0]}">${TESTI_ST[it.status][1]}</span>${b&&!view&&canTestify()?testiLink(b,'btn sm','Open'):''}`}
+  else if(it.kind==='rumor'){head=`Heard a bill is coming ${intConf(it)}`;body=`<b>${esc(it.summary)}</b>${it.source?`<div class="small muted">${esc(it.source)}</div>`:''}${it.details?`<div class="oe-n">${esc(it.details)}</div>`:''}${it.sponsor?outLegChip(it.sponsor):''}`;ctl=own?sel(OUT_OPTS.rumorStatus)+(OUT.some(x=>x.rumor===it.id&&revTurn(x)!=='closed')?'':`<button type="button" class="btn sm" data-intrev="${esc(it.id)}">Get the divisions’ input</button>`):''}
+  else if(it.kind==='wish'){head='From the wish list';body=`<b>${esc(it.summary)}</b>`;ctl=wishPill(it)+(own?`<button type="button" class="btn sm" data-actopen="${esc(it.id)}">Open</button>`:'')}
+  else if(it.kind==='todo'){head='Done';body=`${esc(it.text)}`;ctl=''}
+  else{head='Logged';body=`<b>${esc(it.what||'')}</b>${it.notes?`<div class="oe-n">${esc(it.notes)}</div>`:''}`;ctl=it.followup?(it.done?`<span class="pill pass">${ic('check')}Followed up</span>`:outDueTag(it)):''}
+  return `<div class="oe" style="--c:${OUT_COLOR[it.kind]}">${outIc(it.kind)}<div class="oe-b"><div class="oe-h">${head}<span class="tiny muted oe-w">${esc(outShort(outWhen(it)))} · ${esc(pn(it.kind==='todo'?it.doneBy||it.by:it.by))}${it.owner&&it.owner!==it.by&&it.kind!=='todo'?` · ${ic('user')}${esc(pn(it.owner))}`:''}</span></div>${body}
+    <div class="oe-c">${ctl}${mail}${own&&!['testimony','wish','todo'].includes(it.kind)?`<button type="button" class="btn sm" data-outedit="${esc(it.id)}">${ic('pencil')}Edit</button>`:''}</div></div></div>`;
+}
+
+// ---------- the to-do list
+let TODOALL=false,TODODONE=[];
+// Every follow-up date and draft waiting on the office, as to-dos nobody has to type.
+function outAuto(){const L=outLoad()||[],out=[];
+  for(const it of L){
+    if(it.kind==='review'&&revTurn(it)==='us')out.push({it,t:revAsked(it)?`Send the office’s feedback back on ${revName(it)}`:`Send ${revName(it)} to the divisions`,d:it.backBy||'',act:revNext(it)});
+    else if(['meet','other','ask','amend'].includes(it.kind)&&outIsOpen(it)&&outDue(it)){const who=it.kind==='meet'?(it.legs||[]).map(outLegName).join(', ')||it.others:it.kind==='ask'?outLegName(it.leg):it.from||'';
+      out.push({it,t:`Follow up${who?` with ${who}`:''}: ${it.topic||it.what||it.ask||it.change||it.subj||''}`,d:outDue(it),check:true})}
+    else if(['rumor','wish'].includes(it.kind)&&!it.bill&&outIsOpen(it)){const m=intMatches(it);if(m.length)out.push({it,t:`Check whether ${m[0].b.file?`the bill file “${m[0].b.title}”`:`${billLabel(m[0].b)} ${m[0].b.title}`} is “${it.summary}”`,d:'',act:`<button type="button" class="btn sm primary" data-intlink="${esc(it.id)}|${esc(m[0].b.key)}">That’s it</button>`})}
+  }
+  return out;
+}
+function outTodos(){const own=x=>TODOALL||outMine(x.it);
+  return [...outOf('todo').filter(x=>!x.done).map(it=>({it,t:it.text,d:it.due,check:true,hand:true})),...outAuto()].filter(own).sort((a,b)=>(a.d||'9').localeCompare(b.d||'9')||(a.it.created_at||'').localeCompare(b.it.created_at||''))}
+function outDueCount(){if(!Array.isArray(OUT)&&!outLoad())return 0;const keep=TODOALL;TODOALL=false;const n=outTodos().filter(x=>(x.d&&x.d<=todayStr)||(x.it.kind==='review'&&!x.d)).length;TODOALL=keep;return n}
+function outTodoCard(){
+  const l=outTodos(),done=TODODONE.map(id=>(OUT||[]).find(x=>x.id===id)).filter(Boolean);
+  const row=x=>{const k=x.it.bill||(x.it.bills||[])[0],late=x.d&&x.d<todayStr;
+    return `<li class="${late?'late':''}">${x.check?`<input type="checkbox" data-tododone="${esc(x.it.id)}" aria-label="Done: ${esc(x.t)}">`:outIc(x.it.kind)}<div><span class="td-t">${esc(x.t)}</span><span class="td-s">${k?outBill(k):x.it.subj?`<span class="muted">${esc(x.it.subj)}</span>`:''}${x.d?`<span class="pill ${late?'warn':x.d===todayStr?'pass':'muted'}">${ic('clock')}${late?'Overdue '+esc(outShort(x.d)):x.d===todayStr?'Today':esc(outShort(x.d))}</span>`:''}${TODOALL?`<span class="muted">${esc(pn(x.it.kind==='meet'?(x.it.who||[])[0]:x.it.owner||x.it.poc||x.it.by))}</span>`:''}${x.hand?'':`<span class="muted" title="Added by itself, from ${esc(OUT_LABEL[x.it.kind])}">${ic(OUT_ICON[x.it.kind])}from the log</span>`}</span></div>
+      <span class="td-a">${x.act||''}${x.hand||x.check?`<button type="button" class="linkbtn tiny" data-outedit="${esc(x.it.id)}" aria-label="Edit">${ic('pencil')}</button>`:''}</span></li>`};
+  return `<section class="card todo" aria-labelledby="tdH"><div class="td-top"><h2 id="tdH">${ic('check')}To do <span class="n">${l.length}</span></h2><div class="seg" role="group" aria-label="Whose"><button type="button" data-todoall="" class="${TODOALL?'':'on'}" aria-pressed="${!TODOALL}">Mine</button><button type="button" data-todoall="1" class="${TODOALL?'on':''}" aria-pressed="${TODOALL}">Everyone’s</button></div></div>
+   ${canOutreach()?`<form id="tdForm" class="td-add"><input id="tdT" placeholder="Add something to do" aria-label="Add something to do" maxlength="300"><input type="date" id="tdD" aria-label="By"><button class="btn primary sm" aria-label="Add">${ic('plus')}Add</button><button type="button" class="linkbtn tiny" id="tdMore">For someone else, or about a bill…</button></form>`:''}
+   ${done.length?`<ul class="td-done">${done.map(x=>`<li>${ic('check')}<span><s>${esc(x.text||x.topic||x.what||x.ask||x.change||'')}</s>${x.kind==='todo'&&x.nolog?'<span class="tiny muted">Done. Not in the activity log.</span>':OUTNOLOG.has(x.id)?'<span class="tiny muted">Done. Taken out of the activity log.</span>':`<span class="tiny muted">Done, and in the activity log</span><button type="button" class="td-x" data-todox="${esc(x.id)}" title="Take it out of the activity log" aria-label="Take it out of the activity log">${ic('x')}</button>`} <button type="button" class="linkbtn tiny" data-todoundo="${esc(x.id)}">Undo</button></span></li>`).join('')}</ul>`:''}
+   ${l.length?`<ul class="td">${l.map(row).join('')}</ul>`:`<p class="empty">${TODOALL?'Nothing to do.':'You’re all caught up.'} Follow-up dates show up here by themselves.</p>`}</section>`;
+}
+const OUTNOLOG=new Set();
+const outFuField=k=>['meet','other','todo'].includes(k)?'done':'dueDone';
+async function outTodoSet(id,done){const it=(OUT||[]).find(x=>x.id===id);if(!it)return;
+  try{await outSave(it.kind,it.id,{...it,[outFuField(it.kind)]:done});OUTNOLOG.delete(id);TODODONE=done?[id,...TODODONE.filter(x=>x!==id)].slice(0,5):TODODONE.filter(x=>x!==id);if(!done)await api('outreach',{action:'todo-log',id,on:false}).then(j=>{OUT=j.items});route(true)}catch(e){toast(e.message);route(true)}}
+
 // ---------- page
-const OUT_TABS=[['','Overview'],['drafts','Draft review'],['people','Legislators'],['meetings','Meetings'],['asks','Asks'],['testimony','Testimony'],['amendments','Amendments'],['birthdays','Birthdays'],['activity','Activity log']];
+const OUT_TABS=[['','Bills & conversations','list'],['rumors','Rumored bills','news'],['wish','Wish list','star'],['study','Study items','calendar'],['birthdays','Birthdays','gift'],['activity','Activity log','clock']];
+// Addresses from before Interim and the separate lists were folded into one page.
+function outMoved(view,sub){
+  if(view==='interim')return '#outreach'+({rumors:'-rumors',wish:'-wish',study:'-study',activity:'-activity'}[sub]||'');
+  if(/^testimony-/.test(sub)){const k=sub.slice(10),b=BYKEY[k];if(b){TESTOPEN=k;if(typeof PENDJUMP!=='undefined')PENDJUMP={key:k,tab:'hearings',id:'testimony'};return billHref(b)}return '#outreach'}
+  return {drafts:'#outreach-log-drafts',meetings:'#outreach-log-meet',asks:'#outreach-log-ask',amendments:'#outreach-log-amend',testimony:'#outreach-log-testimony',people:'#outreach',interim:'#outreach-study'}[sub]||''}
 function pageOutreach(sub){
-  if(!canOutreach())return shell('',`<div class="card"><h2>Outreach</h2><p class="desc">Ask an admin to turn on Outreach for your account.${canInterim()?' The wish list, rumor bills, and interim study items are on the <a href="#interim">Interim</a> tab.':''}</p></div>`);
+  if(!canInterim())return shell('',`<div class="card"><h2>Outreach</h2><p class="desc">Ask an admin to turn on Outreach for your account.${seeOutreach()?' What’s been done on a bill is on its own page, under Outreach and testimony.':''}</p></div>`);
+  let view=(sub||'').split('-')[0];if(view==='log'){OUTF=(sub||'').split('-')[1]||'';view=''}
+  const tabs=OUT_TABS.filter(([k])=>canOutreach()||!['birthdays'].includes(k));
   const L=outLoad();
-  const view=(sub||'').split('-')[0], arg=(sub||'').slice(view.length+1);
-  const head=`<div class="card out-head"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div style="flex:1;min-width:260px"><h2>Outreach</h2>${ME&&!ME.display?`<div class="rev-banner us" style="margin:4px 0 8px">Add your name and title in <a href="#account">Your profile</a> first. Emails you send from here go out under them.</div>`:''}<p class="desc">The office’s work with legislators during the session: drafts out for the divisions’ review, who the office has talked with, what it asked for, testimony, and amendment requests. Most of the log writes itself; <b>Quick log</b> takes one line after a call or hallway conversation.${canInterim()?' The wish list, rumor bills, and study items moved to <a href="#interim">Interim</a>.':''}</p></div>
-    <div class="out-add"><button class="btn primary" data-qlog="1">${ic('pencil')}Quick log</button><button class="btn" data-outnew="review">${ic('file')}Log a draft</button><button class="btn" data-outnew="ask">Add an ask</button><button class="btn" data-outnew="amend">Request an amendment</button>${walkBtn('outreach')}</div></div>
-   <nav class="out-nav" aria-label="Outreach">${OUT_TABS.map(([k,l])=>`<a href="#outreach${k?'-'+k:''}" class="${view===k?'on':''}" ${view===k?'aria-current="page"':''}>${l}</a>`).join('')}</nav>
-   ${['meetings','asks','amendments'].includes(view)?`<div class="out-filt"><label class="check"><input type="checkbox" id="outMine" ${OUTMINE?'checked':''}><span>Only mine</span></label><label class="check"><input type="checkbox" id="outOpen" ${OUTOPEN?'checked':''}><span>Hide finished</span></label></div>`:''}</div>`;
+  const head=`<div class="card out-head"><div class="oh-top"><div><h2>Outreach</h2><p class="desc">Everything the office has done on a bill with legislators, drafters, and the divisions, in one place.</p>${ME&&!ME.display?`<div class="rev-banner us">Add your name and title in <a href="#account">Your profile</a> first. Emails you send from here go out under them.</div>`:''}</div>
+    <div class="out-add"><button class="btn primary big" data-outnew="${view==='rumors'?'rumor':view==='wish'?'wish':view==='study'?'interim':canOutreach()?'meet':'rumor'}">${ic('plus')}Log something</button>${walkBtn('outreach')}</div></div>
+   <nav class="out-nav" aria-label="Outreach">${tabs.map(([k,l,i])=>`<a href="#outreach${k?'-'+k:''}" class="${view===k?'on':''}" ${view===k?'aria-current="page"':''}>${ic(i)}${l}</a>`).join('')}</nav></div>`;
   if(!L)return shell('outreach',head+`<div class="card"><p>${OUT&&OUT.error?esc(OUT.error):'Loading…'}</p></div>`);
-  const body=view==='drafts'?revPage():view==='people'?outPeoplePage():view==='activity'?actPage('outreach'):view==='meetings'?outMeetings():view==='asks'?outAsks():view==='testimony'?outTestimony(arg):view==='amendments'?outAmends():view==='birthdays'?outBirthdays():outOverview();
-  return shell('outreach',head+body);
+  const filt=['rumors','wish','study'].includes(view)?`<div class="out-filt"><label class="check"><input type="checkbox" id="outMine" ${OUTMINE?'checked':''}><span>Only mine</span></label><label class="check"><input type="checkbox" id="outOpen" ${OUTOPEN?'checked':''}><span>Hide finished</span></label></div>`:'';
+  const body=view==='rumors'?intRumorPage():view==='wish'?wishPage():view==='study'?outInterim():view==='activity'?actPage():view==='birthdays'&&canOutreach()?outBirthdays():outMain();
+  return shell('outreach',head+filt+body);
 }
-const outFilt=l=>l.filter(it=>(!OUTMINE||outMine(it))&&(!OUTOPEN||outIsOpen(it)||(it.kind==='meet')));
-const outEdit=it=>`<button class="btn sm" data-outedit="${esc(it.id)}">Edit</button>`;
-function outOverview(){
-  const all=outLoad(), soon=ymd(new Date(TODAY.getTime()+7*864e5));
-  const due=all.filter(it=>['ask','amend','meet'].includes(it.kind)&&outIsOpen(it)&&outDue(it)&&outDue(it)<=soon).sort((a,b)=>outDue(a).localeCompare(outDue(b)));
-  const meets=outOf('meet').slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,8);
-  const S=UI.session, tests=outOf('testimony');
-  const office=allRows(S).filter(b=>!b.file&&posOf(b));
-  const upcoming=office.map(b=>({b,h:nextHearing(b)})).filter(x=>x.h&&x.h.d<=new Date(TODAY.getTime()+14*864e5)).sort((a,b)=>a.h.d-b.h.d);
-  // sponsors of bills the office has a position on, and when anyone last met with them
-  const lastMet={};for(const m of outOf('meet'))for(const id of m.legs||[])if(!lastMet[id]||m.date>lastMet[id])lastMet[id]=m.date;
-  const spons={};for(const b of office)if(b.spId)(spons[b.spId]=spons[b.spId]||[]).push(b);
-  const gaps=Object.entries(spons).filter(([id])=>!lastMet[id]).sort((a,b)=>b[1].length-a[1].length);
-  const metN=Object.keys(lastMet).length, legN=(LEGS||[]).filter(l=>l.id).length;
-  const act=actLoad('outreach');
-  const mine=all.filter(it=>outIsOpen(it)&&outMine(it)&&((['ask','amend','meet'].includes(it.kind)&&outDue(it)&&outDue(it)<=todayStr)||(it.kind==='review'&&revTurn(it)==='us')));
-  const needT=upcoming.filter(x=>!tests.some(t=>t.bill===x.b.key)).length;
-  const day=`<div class="out-day"><div class="${mine.length?'hot':''}"><b>${mine.length}</b><span>${mine.length===1?'thing needs':'things need'} you today</span></div><div><b>${outOf('review').filter(r=>revTurn(r)==='team').length}</b><span>drafts waiting on divisions</span></div><div class="${needT?'hot':''}"><b>${needT}</b><span>hearings in the next two weeks with no testimony</span></div><div><b>${act?act.filter(r=>Date.now()-new Date(r.at)<7*864e5).length:'…'}</b><span>things logged this week</span></div></div>`;
-  return day+(mine.length?`<div class="card"><h2>Needs you</h2><div class="rows">${mine.map(it=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(it.kind==='review'?revName(it):it.kind==='ask'?it.ask:it.kind==='amend'?`Amendment: ${it.change}`:`Follow up: ${it.topic||'meeting'}`)}<span class="sub">${it.kind==='review'?esc(revTurn(it)==='us'&&revAsked(it)?'Every division answered: send the feedback back':'Send it to the divisions'):it.kind==='meet'?(it.legs||[]).map(outLegName).map(esc).join(', '):it.leg?esc(outLegName(it.leg)):''}</span></div><div class="r">${it.kind==='review'?`<button class="btn sm primary" data-actopen="${esc(it.id)}">Open</button>`:outDueTag(it)+outEdit(it)}</div></div>`).join('')}</div></div>`:'')+revOverview()+`<div class="grid2" style="align-items:start"><div class="card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2>Recent activity</h2><a class="btn sm" href="#outreach-activity">Full log →</a></div>${actFeed(act,{limit:10,compact:true})}</div><div class="card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2>Talked with lately</h2><a class="btn sm" href="#outreach-people">All legislators →</a></div>${(()=>{const T=outTouches();const r=Object.entries(T).sort((a,b)=>b[1].last.localeCompare(a[1].last)).slice(0,10);return r.length?`<div class="rows">${r.map(([id,t])=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div>${outLegChip(id)}<span class="sub" style="display:block">${esc(OUT_MODE_L[t.mode]||'Met')}${t.what?' · '+esc(t.what.slice(0,70)):''}</span></div><div class="r"><span class="small muted">${esc(outDate(t.last))}</span></div></div>`).join('')}</div>`:'<p class="empty">No one yet. Press <b>Quick log</b> after you talk with a legislator.</p>'})()}</div></div><div class="grid2" style="align-items:start">
-   <div class="card"><h2>Due this week</h2>${due.length?`<div class="rows">${due.map(it=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${esc(it.kind==='ask'?it.ask:it.kind==='amend'?`Amendment: ${it.change}`:`Follow up: ${it.topic||'meeting'}`)}<span class="sub">${it.kind==='meet'?(it.legs||[]).map(outLegName).map(esc).join(', '):it.leg?esc(outLegName(it.leg)):''}${it.bill?' · '+outBill(it.bill):''}${it.owner?' · '+esc(pn(it.owner)):''}</span></div><div class="r">${outDueTag(it)}${outEdit(it)}</div></div>`).join('')}</div>`:'<p class="empty">Nothing due in the next week.</p>'}</div>
-   <div class="card"><h2>Committee meetings coming up</h2><p class="desc">Bills the office has a position on that are on a committee agenda in the next two weeks.</p>${upcoming.length?`<div class="rows">${upcoming.map(({b,h})=>{const t=tests.find(x=>x.bill===b.key);return `<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div class="what" style="font-size:14.5px">${outBill(b.key)} ${esc(b.title)}<span class="sub">${esc(posName(posOf(b)))} · ${esc(h.committee)} · ${fmtMD(h.d)} ${fmtTime(h.d)}</span></div><div class="r">${t?`<span class="pill ${t.status==='final'?'pass':'muted'}">${t.status==='final'?'Testimony ready':'Draft'}</span>`:''}<a class="btn sm ${t?'':'primary'}" href="#outreach-testimony-${esc(b.key)}">${t?'Open':'Build testimony'}</a></div></div>`}).join('')}</div>`:'<p class="empty">No committee meetings in the next two weeks for bills with an office position.</p>'}</div></div>
-  <div class="grid2" style="align-items:start">
-   <div class="card"><h2>Recent meetings</h2>${meets.length?`<div class="rows">${meets.map(m=>`<div class="row" style="grid-template-columns:96px minmax(0,1fr) auto"><span class="small">${esc(outDate(m.date))}</span><div class="what" style="font-size:14.5px">${esc(m.topic||'Meeting')}<span class="sub">${[(m.legs||[]).map(outLegName).join(', '),m.others].filter(Boolean).map(esc).join(' · ')}${(m.bills||[]).length?' · '+m.bills.map(outBill).join(', '):''}</span></div><div class="r">${outEdit(m)}</div></div>`).join('')}</div><p class="small"><a href="#outreach-meetings">All meetings →</a></p>`:'<p class="empty">No meetings logged yet. Press <b>Quick log</b> after you talk with a legislator.</p>'}</div>
-   <div class="card"><h2>Who we haven’t met</h2><p class="desc">Sponsors of bills the office has a position on, with no meeting logged. The office has met with ${plural(metN,'legislator')} of ${legN}.</p>
-    ${gaps.length?`<div class="rows">${gaps.slice(0,12).map(([id,bs])=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div>${outLegChip(id)}<span class="sub" style="display:block">${bs.map(b=>`${outBill(b.key)} <span class="tiny muted">${esc(posName(posOf(b)))}</span>`).join(' · ')}</span></div><div class="r"><button class="btn sm" data-outnew="meet" data-outpre="${esc(JSON.stringify({legs:[id],bills:bs.map(b=>b.key)}))}">Log a meeting</button></div></div>`).join('')}</div>`:`<p class="empty">${Object.keys(spons).length?'Every sponsor has a meeting logged.':'Once the office takes positions on bills, their sponsors show up here.'}</p>`}</div></div>`;
+function outMain(){
+  const all=outGroups(),n=k=>all.filter(g=>k==='title'?!g.isBill:!k||g.items.some(it=>outTypeOf(it)===k)).length;
+  const l=outFind(all.filter(outPass));
+  return `<div class="ol-grid"><div class="ol-left"><div class="card"><div class="ol-find"><div class="field grow"><span class="findlab"><label for="outQ">${ic('search')}Find a bill or conversation</label><button type="button" class="linkbtn tiny" data-searchtips>Search connectors</button></span><input type="search" id="outQ" value="${esc(OUTQ)}" placeholder="HB 101, a title, a legislator, 13-11, or attorney general /10 enforc!" autocomplete="off"></div><label class="check"><input type="checkbox" id="outMine" ${OUTMINE?'checked':''}><span>Only mine</span></label></div>
+    <div class="ol-filt" role="group" aria-label="Show">${OUT_FILT.map(([k,t,i])=>`<button type="button" data-olf="${k}" class="${OUTF===k?'on':''}" aria-pressed="${OUTF===k}">${ic(i)}${t} <span class="n">${n(k)}</span></button>`).join('')}</div>
+    ${l.length?`<div class="ol-list">${l.slice(0,OUTMORE).map(outRow).join('')}</div>${l.length>OUTMORE?`<p><button type="button" class="btn" id="olMore">Show ${Math.min(60,l.length-OUTMORE)} more of ${l.length}</button></p>`:''}`:`<div class="empty ol-empty">${ic('users')}<p>${all.length?'Nothing matches.':'Nothing logged yet. After you talk with a legislator, ask for something, or get a draft, press <b>Log something</b>. The bill shows up here with everything that’s happened on it.'}</p></div>`}</div></div>
+   <div class="ol-side">${outTodoCard()}${outSoon()}</div></div>`;
 }
-function outTable(head,rows,empty){return rows.length?`<div class="tablewrap" style="border:0"><table class="compact out-t"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:`<p class="empty">${empty}</p>`}
-function outMeetings(){
-  const l=outFilt(outOf('meet')).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-  return `<div class="card"><h2>Meetings <span class="tiny muted">${l.length}</span></h2>${outTable(['Date','With','From the office','Bills','Topic and notes','Follow-up',''],l.map(m=>`<tr><td style="white-space:nowrap">${esc(outDate(m.date))}<div class="tiny muted">${esc(OUT_MODE_L[m.mode]||'In person')}</div></td><td>${(m.legs||[]).map(outLegChip).join('')}${m.others?`<div class="small muted">${esc(m.others)}</div>`:''}</td><td class="small">${esc((m.who||[]).map(pn).join(', '))}</td><td>${(m.bills||[]).map(outBill).join(', ')}</td><td><b>${esc(m.topic||'')}</b>${m.notes?`<div class="small out-clip">${esc(m.notes)}</div>`:''}</td><td>${m.followup?(m.done?`<span class="pill pass">Done</span>`:outDueTag(m)):''}</td><td>${outEdit(m)}</td></tr>`),'No meetings yet.')}</div>`;
-}
-function outAsks(){
-  const l=outFilt(outOf('ask')).sort((a,b)=>(outDue(a)||'9').localeCompare(outDue(b)||'9'));
-  const typ=k=>(OUT_OPTS.askType.find(x=>x[0]===k)||[,''])[1];
-  return `<div class="card"><h2>Asks <span class="tiny muted">${l.length}</span></h2><p class="desc">What the office asked each legislator for, and what they said. Change the status right in the table.</p>
-   ${outTable(['Legislator','Bill','The ask','They said','Status','Follow up','Owner',''],l.map(a=>`<tr><td>${outLegChip(a.leg)}</td><td>${outBill(a.bill)}</td><td><span class="tiny muted">${esc(typ(a.type))}</span><div>${esc(a.ask)}</div></td><td class="small">${esc(a.committed||'')}</td><td><select data-outstatus="${esc(a.id)}" aria-label="Status">${OUT_OPTS.askStatus.map(([k,t])=>`<option value="${k}" ${a.status===k?'selected':''}>${t}</option>`).join('')}</select></td><td>${outDueTag(a)}</td><td class="small">${esc(pn(a.owner))}</td><td>${outEdit(a)}</td></tr>`),'No asks yet. Press Add an ask.')}</div>`;
-}
-function outAmends(){
-  const l=outFilt(outOf('amend')).sort((a,b)=>(outDue(a)||'9').localeCompare(outDue(b)||'9'));
-  return `<div class="card"><h2>Amendments <span class="tiny muted">${l.length}</span></h2><p class="desc">Language the office wants changed, tied to the bill’s page and lines.</p>
-   ${outTable(['Bill','Where','Change','Why','Asked of','Status','Needed by','Owner',''],l.map(a=>`<tr><td>${outBill(a.bill)}</td><td class="small">${esc(a.lines||'')}</td><td class="small out-clip">${esc(a.change)}</td><td class="small out-clip">${esc(a.why||'')}</td><td class="small">${esc(a.from||'')}</td><td><select data-outstatus="${esc(a.id)}" aria-label="Status">${OUT_OPTS.amendStatus.map(([k,t])=>`<option value="${k}" ${a.status===k?'selected':''}>${t}</option>`).join('')}</select></td><td>${outDueTag(a)}</td><td class="small">${esc(pn(a.owner))}</td><td>${outEdit(a)}</td></tr>`),'No amendment requests yet.')}</div>`;
-}
+// Bills the office has a position on that are up in committee soon with no testimony yet.
+function outSoon(){
+  const l=allRows(UI.session).filter(b=>!b.file&&posOf(b)).map(b=>({b,h:nextHearing(b)})).filter(x=>x.h&&x.h.d<=new Date(TODAY.getTime()+14*864e5)).sort((a,b)=>a.h.d-b.h.d).slice(0,8);
+  return l.length?`<section class="card"><h2>${ic('calendar')}Coming up in committee</h2><ul class="td">${l.map(({b,h})=>`<li>${outIc('testimony')}<div><span class="td-t"><a class="billnum" href="${billHref(b)}">${esc(billLabel(b))}</a> ${esc(b.title)}</span><span class="td-s"><span>${esc(h.committee)}</span><span class="pill new">${esc(fmtMD(h.d))} ${esc(fmtTime(h.d))}</span></span></div><span class="td-a">${testiBtn(b)}</span></li>`).join('')}</ul></section>`:''}
+const outFilt=l=>l.filter(it=>(!OUTMINE||outMine(it))&&(!OUTOPEN||outIsOpen(it)));
+const outEdit=it=>`<button class="btn sm" data-outedit="${esc(it.id)}">${ic('pencil')}Edit</button>`;
+// "Add the actual bill": everything under a title of its own moves under the bill.
+async function outLink(gk,bill){const g=outGroups().find(x=>x.key===gk);if(!g)return;
+  try{const j=await api('outreach',{action:'link',ids:g.items.map(x=>x.id),bill,title:g.name});OUT=j.items;KEEPOPEN.delete('ol-'+gk);KEEPOPEN.add('ol-'+outKey(bill));toast(`Moved under ${BYKEY[bill]&&!BYKEY[bill].file?billLabel(BYKEY[bill]):'the bill file'}`);route(true)}catch(e){toast(e.message)}}
+function outLinkDlg(gk){const g=outGroups().find(x=>x.key===gk);if(!g)return;
+  let dlg=$('olDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='olDlg';dlg.className='olog-dlg';document.body.appendChild(dlg)}
+  dlg.innerHTML=`<form method="dialog" id="olForm"><h2>Add the actual bill</h2><p class="small muted">Everything under “${esc(g.name)}” (${plural(g.items.length,'entry','entries')}) moves under the bill you pick.</p><div class="field wide"><label for="olB-q">Bill or bill file</label>${billPick('olB',[],{titles:false})}</div><div class="ol-foot"><span></span><span><button type="button" class="btn" id="olX">Cancel</button><button class="btn primary">Add the bill</button></span></div></form>`;
+  dlg.showModal();bpBind('olB');$('olX').onclick=()=>dlg.close();setTimeout(()=>$('olB-q').focus(),30);
+  $('olForm').onsubmit=e=>{e.preventDefault();const x=bpRead('olB')[0];if(!x||!x.k){toast('Pick the bill from the list.');return}dlg.close();outLink(gk,x.k)}}
 // The study items the Legislature chose for each interim committee (data/interim.json, built by build_interim.py).
 let OUTSTUDY=null;
-function outStudy(){if(OUTSTUDY===null){OUTSTUDY=undefined;getJSON('data/interim.json').then(j=>{OUTSTUDY=j||{committees:{}};if(location.hash.startsWith('#interim'))route(true)}).catch(()=>{OUTSTUDY={committees:{}}})}return OUTSTUDY||null}
+function outStudy(){if(OUTSTUDY===null){OUTSTUDY=undefined;getJSON('data/interim.json').then(j=>{OUTSTUDY=j||{committees:{}};if(location.hash.startsWith('#outreach'))route(true)}).catch(()=>{OUTSTUDY={committees:{}}})}return OUTSTUDY||null}
 function outInterim(){
-  const coms=outInterims(), items=outFilt(outOf('interim')), SI=outStudy();
+  if(typeof loadComs==='function')loadComs();const coms=outInterims(), items=outFilt(outOf('interim')), SI=outStudy();
   if(!coms.length)return '<div class="card"><p>Loading committees…</p></div>';
   const st=k=>(OUT_OPTS.interimStatus.find(x=>x[0]===k)||[,''])[1];
   const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-  return `<div class="card"><h2>Interim</h2><p class="desc">Between sessions, interim committees study the issues that become next year’s bills. Under each committee is what the Legislature chose for it to study${SI&&SI.year?` in ${esc(SI.year)}`:''}. Press <b>Track</b> on anything that touches the office to note who’s preparing, the meeting date, and the division it affects.</p>
+  return `<div class="card"><h2>${ic('calendar')}Study items</h2><p class="desc">Between sessions, interim committees study the issues that become next year’s bills. Under each committee is what the Legislature chose for it to study${SI&&SI.year?` in ${esc(SI.year)}`:''}. Press <b>Track</b> on anything that touches the office to note who’s preparing, the meeting date, and the division it affects.</p>
     ${SI&&SI.source?`<p class="tiny muted">${esc(SI.label||'Interim study items')} <a href="${esc(SI.source)}" target="_blank" rel="noopener">Source (PDF)</a> · Agendas on <a href="https://le.utah.gov/committee/interim" target="_blank" rel="noopener">le.utah.gov</a></p>`:''}</div>
    <div class="out-coms">${coms.map(c=>{const its=items.filter(x=>x.com===c.id).sort((a,b)=>(a.date||'').localeCompare(b.date||''));const ch=(c.members||[]).filter(m=>/chair/i.test(m.pos||'')&&!/vice/i.test(m.pos||''));
      const study=(SI&&SI.committees&&SI.committees[c.id])||[];
@@ -218,151 +390,58 @@ function outInterim(){
       ${study.length?`<h4 class="out-sub">Study items <span class="tiny muted">${study.length}</span></h4><div class="out-study">${study.map(x=>{const tr=tracked(x.title);return `<details class="out-si"><summary><span>${esc(x.title)}</span>${tr?`<span class="pill pass">Tracking</span>`:`<button type="button" class="btn sm" data-outnew="interim" data-outpre="${esc(JSON.stringify({com:c.id,topic:x.title,notes:x.desc}))}">Track</button>`}</summary><p class="small">${esc(x.desc)}</p></details>`}).join('')}</div>`:SI===null?'<p class="small muted">Loading study items…</p>':'<p class="small muted" style="margin:8px 0 0">No study items listed.</p>'}</div>`}).join('')}</div>`;
 }
 
-// ---------- testimony builder
-const OUT_VERB={support:'supports','priority-support':'strongly supports',oppose:'opposes','priority-oppose':'strongly opposes',neutral:'is neutral on'};
-const outList=a=>a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+', and '+a[a.length-1];
-// Committee meetings this bill is on an agenda for: upcoming first, then the last couple before today.
-function outMeetOpts(b){
-  const all=(b.ag||[]).map(a=>({key:a.id||(a.date+a.committee),committee:a.committee,d:pd(a.date)})).filter(a=>a.d&&a.committee);
-  const up=all.filter(a=>a.d>=TODAY).sort((x,y)=>x.d-y.d), past=all.filter(a=>a.d<TODAY).sort((x,y)=>y.d-x.d).slice(0,2);
-  return {up,past};
-}
-const outMeetLabel=(committee,d)=>[committee,d?`${fmtLong(d)}${d.getHours()||d.getMinutes()?' at '+fmtTime(d):''}`:''].filter(Boolean).join(' · ');
-function outChair(committee){const com=committee&&typeof comFind==='function'?comFind(committee):null;
-  const m=com&&(com.members||[]).find(x=>/chair/i.test(x.pos||'')&&!/vice|co-?chair/i.test(x.pos||''))||com&&(com.members||[]).find(x=>/chair/i.test(x.pos||'')&&!/vice/i.test(x.pos||''));
-  return m?legById(m.id):null}
-function outChairLine(com){const c=outChair(com);return c?`${outLegChip(c.id)} chairs the ${esc(com)}. The draft greets them by name.`:com?`Couldn’t find who chairs the ${esc(com)}, so the draft just says “Chair.”`:'Pick the committee meeting and the draft greets its chair by name.'}
-const outGreet=committee=>{const c=outChair(committee);return `${c?'Chair '+c.name.split(' ').filter(w=>!/^(jr|sr|ii|iii)\.?$/i.test(w)).slice(-1)[0]:'Chair'} and members of the committee`};
-function outDraft(b,who,committee){
-  const pos=posOf(b);
-  if(committee===undefined){const m=outMeetOpts(b);committee=(m.up[0]||m.past[0]||{}).committee||''}
-  const mine=who&&(who===ME.display||who===ME.user);
-  const p=[];
-  p.push(`${outGreet(committee)}, thank you for the time. My name is ${who||'[your name]'}, ${mine&&ME.title?ME.title:'[your title]'} with the Utah Attorney General’s Office.`);
-  p.push(`The office ${OUT_VERB[pos]||'has been following'} ${billLabel(b)}, ${b.title}.${b.description?' '+b.description.split(/(?<=\.)\s/)[0]:''}`);
-  const divs=divsOf(b).map(divName).filter(Boolean);const why=[];
-  if(divs.length)why.push(`It touches the work of our ${outList(divs)} ${divs.length>1?'divisions':'division'}.`);
-  if(agActOf(b))why.push(`For our office, it would mean: ${agActOf(b).replace(/\.?$/,'.')}`);
-  why.push('[One or two sentences on why it matters, with a real example.]');
-  p.push(why.join(' '));
-  const c=fnCost(b);let cost='';
-  if(b.fn&&b.fn.none)cost='The Legislature’s fiscal note finds no direct cost to the state.';
-  else if(c&&(c.on||c.one))cost=`The fiscal note estimates ${[c.on?money(Math.abs(c.on))+' ongoing':'',c.one?money(Math.abs(c.one))+' one-time':''].filter(Boolean).join(' and ')}.`;
-  if(typeof FH!=='undefined'&&FH&&FH.requests){const est=FH.requests.filter(r=>r.card_id&&r.card_id.startsWith(`${b.session}/${b.num}/`)&&r.status==='impact').reduce((n,r)=>n+(+((r.answer||{}).amount)||0),0);if(est)cost+=` Our divisions estimate about ${money(est)} to carry it out.`}
-  if(cost)p.push(cost.trim());
-  const rb=typeof runBefore==='function'?runBefore(b):null;
-  if(rb&&rb.length)p.push(`Similar legislation has come before you, most recently in the ${sessName(rb[0].ses)}.`);
-  const cp=Object.entries(cposOf(b)).filter(([,x])=>x.pos&&!['tagged','hold'].includes(x.pos)&&OUT_VERB[x.pos]).map(([k,x])=>`${desigName(k)} ${OUT_VERB[x.pos]} it`);
-  if(cp.length)p.push(`We’re not alone: ${outList(cp)}.`);
-  p.push(/support/.test(pos||'')?'For these reasons, we ask for your support. I’m happy to answer any questions.':/oppose/.test(pos||'')?'For these reasons, we respectfully ask that you not advance the bill in its current form. I’m happy to answer any questions.':'We’re glad to be a resource as you consider it, and I’m happy to answer any questions.');
-  return p.join('\n\n');
-}
-let OUTTIMER=null;
-function outTestimony(arg){
-  const tests=outOf('testimony');
-  if(arg){const b=BYKEY[arg];
-    if(!b)return `<div class="card"><p>That bill isn’t in the ${esc(sessName(UI.session))}. Switch sessions at the top, or pick a bill below.</p></div>`;
-    const ex=tests.find(x=>x.bill===b.key);
-    const MO=outMeetOpts(b), first=MO.up[0]||MO.past[0];
-    if(!TESTI||TESTI.key!==b.key){const who=ME.display||ME.user;
-      const meet=ex?(ex.com?[...MO.up,...MO.past].find(m=>m.committee===ex.com&&m.d.toISOString()===ex.when)||null:null):first||null;
-      TESTI={key:b.key,id:ex?ex.id:'',text:ex?ex.text:outDraft(b,who,meet?meet.committee:''),testifier:ex?ex.testifier:who,
-        meetKey:meet?meet.key:(ex&&(ex.com||ex.hearing)?'custom':(first?first.key:'custom')),com:ex?(ex.com||''):(meet?meet.committee:''),when:ex?(ex.when||''):(meet?meet.d.toISOString():''),
-        hearing:ex?ex.hearing:(meet?outMeetLabel(meet.committee,meet.d):''),status:ex?ex.status:'draft',signup:ex?!!ex.signup:false,target:2}}
-    const T=TESTI, words=(T.text.match(/\S+/g)||[]).length, secs=Math.round(words/150*60);
-    return `<div class="card"><a class="small" href="#outreach-testimony">← All testimony</a><h2 style="margin-top:6px">Testimony: ${esc(billLabel(b))} ${esc(b.title)}</h2>
-     <div class="out-tbuild"><div><div class="filters"><div class="field"><label for="tWho">Who’s testifying</label><input id="tWho" list="tWhoDL" value="${esc(T.testifier)}"><datalist id="tWhoDL">${PEOPLE.slice().sort(byPeople).map(p=>`<option value="${esc(pn(p))}">`).join('')}</datalist></div><div class="field grow"><label for="tMeet">Committee meeting</label><select id="tMeet">${MO.up.length?`<optgroup label="On an agenda">${MO.up.map(m=>`<option value="${esc(m.key)}" ${T.meetKey===m.key?'selected':''}>${esc(outMeetLabel(m.committee,m.d))}</option>`).join('')}</optgroup>`:''}${MO.past.length?`<optgroup label="Earlier">${MO.past.map(m=>`<option value="${esc(m.key)}" ${T.meetKey===m.key?'selected':''}>${esc(outMeetLabel(m.committee,m.d))}</option>`).join('')}</optgroup>`:''}<option value="custom" ${T.meetKey==='custom'?'selected':''}>${MO.up.length||MO.past.length?'Another committee meeting…':'Choose the committee meeting…'}</option></select></div>
-       <div class="field"><label for="tStatus">Status</label><select id="tStatus">${[['draft','Draft'],['final','Final'],['given','Given']].map(([k,l])=>`<option value="${k}" ${T.status===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
-      <div class="filters out-custmeet" id="tCustom" ${T.meetKey==='custom'?'':'hidden'}><div class="field grow"><label for="tCom">Committee</label><select id="tCom"><option value="">Choose…</option>${(typeof loadComs==='function'?loadComs():[]).filter(c=>!/interim/i.test(c.name)).sort((x,y)=>x.name.localeCompare(y.name)).map(c=>`<option ${T.com===c.name?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
-        <div class="field"><label for="tDate">Date</label><input type="date" id="tDate" value="${esc(T.when?T.when.slice(0,10):'')}"></div><div class="field"><label for="tTime">Time</label><input type="time" id="tTime" value="${esc(T.when&&T.when.length>10?(()=>{const d=new Date(T.when);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')})():'')}"></div></div>
-      <p class="small out-chairline" id="tChair">${outChairLine(T.com)}</p>
-      <label class="check" style="margin:6px 0"><input type="checkbox" id="tSignup" ${T.signup?'checked':''}><span>Signed up to testify</span></label>
-      <textarea id="tText" class="out-ttext" aria-label="Testimony">${esc(T.text)}</textarea>
-      <p class="small"><span id="tStats">${plural(words,'word')} · about ${clock(secs)} at a speaking pace</span> · <span class="muted">Fill in anything in [brackets] before you go.</span></p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="tSave">Save</button><button class="btn" id="tCopy">Copy</button><button class="btn" id="tPrint">Print</button><button class="btn" id="tRebuild">Start over from the bill</button>${T.id?'<button class="btn danger" id="tDel">Delete</button>':''}</div></div>
-      <div class="out-side"><div class="out-timer"><div class="tiny muted">Rehearse</div><div class="out-clock" id="tClock">0:00</div><div class="out-tbar"><i id="tBar"></i></div>
-        <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:8px"><button class="btn sm primary" id="tGo">Start</button><button class="btn sm" id="tReset">Reset</button><select id="tTarget" aria-label="Time limit">${[1,2,3,5].map(m=>`<option value="${m}" ${T.target===m?'selected':''}>${m} min</option>`).join('')}</select></div>
-        <p class="tiny muted" style="margin-top:6px">Committees usually give public testimony one to two minutes.</p></div>
-       <div class="out-ref"><h4>For reference (not in the draft)</h4>
-        <p class="small"><b>Office position:</b> ${esc(posName(posOf(b))||'none yet')}${priOf(b)?` · ${esc(priName(priOf(b)))}`:''}</p>
-        ${noteOf(b)?`<p class="small"><b>Team notes:</b> ${esc(noteOf(b))}</p>`:''}
-        ${Object.keys(cposOf(b)).length?`<p class="small"><b>Associations:</b> ${Object.entries(cposOf(b)).map(([k,x])=>`${esc(desigName(k))} ${esc(x.raw||cposLabel(x.pos))}`).join(' · ')}</p>`:''}
-        <p class="small"><a href="${billHref(b)}">Open the bill</a> · <a href="#packet-${esc(b.session)}-${esc(b.num)}">Prep packet</a></p></div></div></div></div>`;
-  }
-  const S=UI.session, opts=allRows(S).filter(b=>!b.file&&posOf(b)).sort(SORTS.num);
-  return `<div class="card"><h2>Testimony</h2><p class="desc">Pick a bill and the site drafts a two-minute statement from the office’s position, what the bill does, the divisions it touches, the fiscal note and any Hive estimates, earlier versions, and where the associations stand. Edit it, rehearse it against the clock, and save it for whoever’s testifying.</p>
-    <div class="filters"><div class="field grow"><label for="tPick">Bill</label><input id="tPick" list="tPickDL" placeholder="HB 101"><datalist id="tPickDL">${allRows(S).filter(b=>!b.file).sort(SORTS.num).map(b=>`<option value="${esc(billLabel(b))}">${esc(b.title)}</option>`).join('')}</datalist></div><button class="btn primary" id="tPickGo">Build testimony</button></div>
-    ${opts.length?`<p class="small muted">Bills with an office position: ${opts.slice(0,30).map(b=>`<a href="#outreach-testimony-${esc(b.key)}">${esc(billLabel(b))}</a>`).join(', ')}${opts.length>30?'…':''}</p>`:''}</div>
-   <div class="card"><h2>Saved <span class="tiny muted">${tests.length}</span></h2>${outTable(['Bill','Committee meeting','Testifying','Status',''],tests.slice().sort((a,b)=>(b.updated_at||'').localeCompare(a.updated_at||'')).map(t=>`<tr><td>${outBill(t.bill)}</td><td class="small">${esc(t.hearing||'')}</td><td class="small">${esc(t.testifier||'')}${t.signup?' <span class="pill pass">Signed up</span>':''}</td><td><span class="pill ${t.status==='final'?'pass':'muted'}">${esc({draft:'Draft',final:'Final',given:'Given'}[t.status]||t.status)}</span></td><td><a class="btn sm" href="#outreach-testimony-${esc(t.bill)}">Open</a></td></tr>`),'No testimony saved yet.')}</div>`;
-}
 
 // ---------- on the bill page and legislator profiles
-// Rumored bills and wish list ideas this bill (or bill file) came from.
-function intBillLine(b){if(typeof canInterim!=='function'||!canInterim()||!Array.isArray(OUT))return '';const keys=[b.key,...(!b.file&&b.tid?[`${b.session}/F-${b.tid}`]:[])];
-  const l=OUT.filter(x=>['rumor','wish'].includes(x.kind)&&keys.includes(x.bill));if(!l.length)return '';
-  return `<div class="int-billline">${l.map(x=>`<div class="small">${ic(x.kind==='rumor'?'news':'spark')}${x.kind==='rumor'?'The office heard this was coming':'From the office’s wish list'}${x.kind==='rumor'&&x.heard?` (${esc(outDate(x.heard))})`:''}: <b>${esc(x.summary)}</b> <a href="#interim-${x.kind==='rumor'?'rumors':'wish'}">Interim →</a></div>`).join('')}</div>`}
+// The bill's page, Outreach and testimony tab: testimony, then everything Outreach has on it. Accounts without the Outreach tab see the
+// same thing and can't change it.
 function outBillHTML(b){
-  if(!canOutreach()){const il=intBillLine(b);if(il&&outLoad())return `<section><h2>${b.file?'Draft review':'Testimony and outreach'}</h2>${il}</section>`;return ''}
-  const L=outLoad();if(!L)return '';
-  if(b.file)return revBillBox(b)||intBillLine(b)?`<section><h2>Draft review</h2>${intBillLine(b)}${revBillBox(b)}</section>`:'';
-  const mt=outOf('meet').filter(m=>(m.bills||[]).includes(b.key)).sort((x,y)=>(y.date||'').localeCompare(x.date||''));
-  const as=outOf('ask').filter(a=>a.bill===b.key), am=outOf('amend').filter(a=>a.bill===b.key), t=outOf('testimony').find(x=>x.bill===b.key);
-  const pre=esc(JSON.stringify({bills:[b.key],bill:b.key,legs:b.spId?[b.spId]:[],leg:b.spId||''}));
-  return `<section><h2>Testimony and outreach</h2>${intBillLine(b)}
-   <div class="out-billbox"><div><b>Testimony</b><div class="small">${t?`${esc({draft:'Draft',final:'Final',given:'Given'}[t.status])}${t.testifier?' · '+esc(t.testifier):''}`:'<span class="muted">None yet</span>'}</div><a class="btn sm ${t?'':'primary'}" href="#outreach-testimony-${esc(b.key)}">${t?'Open testimony':'Build testimony'}</a></div>
-    <div><b>Meetings</b><div class="small">${mt.length?`${plural(mt.length,'meeting')}, last ${esc(outDate(mt[0].date))} with ${esc((mt[0].legs||[]).map(outLegName).join(', ')||mt[0].others||'—')}`:'<span class="muted">None logged</span>'}</div><button class="btn sm" data-outnew="meet" data-outpre="${pre}">Log a meeting</button></div>
-    <div><b>Asks</b><div class="small">${as.length?as.slice(0,3).map(a=>`${esc(outLegName(a.leg))}: ${esc(a.ask.slice(0,70))} <span class="tiny muted">(${esc(a.status)})</span>`).join('<br>'):'<span class="muted">None</span>'}</div><button class="btn sm" data-outnew="ask" data-outpre="${pre}">Add an ask</button></div>
-    ${revBillBox(b)}
-    <div><b>Amendments</b><div class="small">${am.length?am.slice(0,3).map(a=>`${esc(a.lines||'')} ${esc(a.change.slice(0,60))} <span class="tiny muted">(${esc(a.status)})</span>`).join('<br>'):'<span class="muted">None</span>'}</div><button class="btn sm" data-outnew="amend" data-outpre="${pre}">Request an amendment</button></div></div></section>`;
+  if(!ME)return '';const t=typeof testiSection==='function'?testiSection(b):'';
+  if(!seeOutreach()&&!canInterim())return t;
+  const L=outLoad();if(!L)return t;
+  const g=outGroups().find(x=>x.key===b.key),view=!canInterim(),items=g?g.items.filter(x=>x.kind!=='testimony'):[];
+  if(!items.length&&view)return t+`<section><h2>Outreach</h2><p class="small muted">Nothing logged on this ${b.file?'bill file':'bill'} yet.</p></section>`;
+  const gg={key:b.key,b,isBill:true,name:'',items};
+  return t+`<section class="ol-onbill"><h2>Outreach</h2>${items.length?outBody(gg,view):`<p class="small muted">Nothing logged yet.</p><div class="ol-act"><button type="button" class="btn sm primary" data-outnew="${canOutreach()?'meet':'review'}" data-outpre="${outPre(gg)}">${ic('plus')}Log something</button><button type="button" class="btn sm" data-outmailb="${esc(b.key)}">${ic('mail')}Send an email</button></div>`}</section>`;
 }
 function outLegHTML(id){
   if(!canOutreach())return '';const L=outLoad();if(!L)return '';
-  const mt=outOf('meet').filter(m=>(m.legs||[]).includes(id)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-  const as=outOf('ask').filter(a=>a.leg===id);
-  return `<div class="out-legbox"><h3>Office contact</h3><p class="small">${mt.length?`Last met ${esc(outDate(mt[0].date))}${mt[0].topic?` about “${esc(mt[0].topic)}”`:''} · ${plural(mt.length,'meeting')} logged`:'No meetings logged yet.'}${as.filter(outIsOpen).length?` · <b>${plural(as.filter(outIsOpen).length,'open ask')}</b>`:''}</p>
-   ${as.filter(outIsOpen).slice(0,4).map(a=>`<div class="small">• ${esc(a.ask)}${a.bill?' ('+outBill(a.bill)+')':''} ${outDueTag(a)}</div>`).join('')}
-   ${(()=>{const a=(actLoad('')||[]).filter(r=>(r.legs||[]).includes(id)).slice(0,5);return a.length?`<h4 class="out-sub">Recent</h4>${actFeed(a,{compact:true})}`:''})()}
-   <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn sm primary" data-qlog="${esc(id)}">Quick log</button><button class="btn sm" data-outnew="meet" data-outpre="${esc(JSON.stringify({legs:[id]}))}">Log a meeting</button><button class="btn sm" data-outnew="ask" data-outpre="${esc(JSON.stringify({leg:id}))}">Add an ask</button><a class="btn sm" href="#outreach-meetings">All meetings</a></div></div>`;
+  const its=L.filter(x=>(x.legs||[]).includes(id)||x.leg===id||x.sponsor===id).filter(x=>x.kind!=='review'||(x.legs||[]).includes(id)).sort((a,b)=>outWhen(b).localeCompare(outWhen(a)));
+  const mt=its.filter(x=>x.kind==='meet');
+  return `<div class="out-legbox"><h3>${ic('users')}Office contact</h3><p class="small">${mt.length?`Last talked ${esc(outDate(mt[0].date))}${mt[0].topic?` about “${esc(mt[0].topic)}”`:''} · ${plural(mt.length,'conversation')} logged`:'No conversations logged yet.'}</p>
+   ${its.length?`<div class="oe-list">${its.slice(0,6).map(it=>outEntry(it)).join('')}</div>${its.length>6?`<p class="small"><a href="#outreach" data-olfind="${esc(outLegName(id).replace(/^(Rep|Sen)\. /,''))}">All ${its.length} in Outreach →</a></p>`:''}`:''}
+   <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn sm primary" data-outnew="meet" data-outpre="${esc(JSON.stringify({legs:[id],leg:id}))}">${ic('plus')}Log something</button></div></div>`;
 }
 
 // ---------- binding
 document.addEventListener('click',e=>{
-  const n=e.target.closest&&e.target.closest('[data-outnew]');if(n){e.preventDefault();let pre={};try{pre=JSON.parse(n.dataset.outpre||'{}')}catch(_){}outDialog(n.dataset.outnew,null,pre);return}
-  const ed=e.target.closest&&e.target.closest('[data-outedit]');if(ed){e.preventDefault();const it=(outLoad()||[]).find(x=>x.id===ed.dataset.outedit);if(it)outDialog(it.kind,it)}
+  const at=s=>e.target.closest&&e.target.closest(s);let x;
+  if(x=at('[data-outnew]')){e.preventDefault();let pre={};try{pre=JSON.parse(x.dataset.outpre||'{}')}catch(_){}outDialog(x.dataset.outnew,null,pre);return}
+  if(x=at('[data-outedit]')){e.preventDefault();const it=(outLoad()||[]).find(y=>y.id===x.dataset.outedit);if(it)outDialog(it.kind,it);return}
+  if(x=at('[data-outmail]')){e.preventDefault();const it=(outLoad()||[]).find(y=>y.id===x.dataset.outmail);if(it)outMailFor(it);return}
+  if(x=at('[data-outmailb]')){e.preventDefault();outMail({bill:x.dataset.outmailb});return}
+  if(x=at('[data-outmailt]')){e.preventDefault();const g=outGroups().find(y=>y.key===x.dataset.outmailt);if(g)outMail({subject:g.name});return}
+  if(x=at('[data-oladd]')){e.preventDefault();outLinkDlg(x.dataset.oladd);return}
+  if(x=at('[data-ollink]')){e.preventDefault();const i=x.dataset.ollink.lastIndexOf('|');outLink(x.dataset.ollink.slice(0,i),x.dataset.ollink.slice(i+1));return}
+  if(x=at('[data-todox]')){e.preventDefault();const id=x.dataset.todox;api('outreach',{action:'todo-log',id,on:false}).then(j=>{OUT=j.items;OUTNOLOG.add(id);ACT['']=null;toast('Taken out of the activity log');route(true)}).catch(err=>toast(err.message));return}
+  if(x=at('[data-todoundo]')){e.preventDefault();outTodoSet(x.dataset.todoundo,false);return}
+  if(x=at('[data-olfind]')){OUTQ=x.dataset.olfind;OUTF='';return}
 });
-function outStopTimer(){if(OUTTIMER){clearInterval(OUTTIMER.iv);OUTTIMER=null}}
+document.addEventListener('change',async e=>{const sel=e.target;if(!sel||!sel.dataset)return;
+  if(sel.dataset.outstatus){const it=(OUT||[]).find(x=>x.id===sel.dataset.outstatus);if(!it)return;try{await outSave(it.kind,it.id,{...it,status:sel.value},'Updated')}catch(err){toast(err.message)}route(true)}
+  else if(sel.dataset.tododone){sel.disabled=true;outTodoSet(sel.dataset.tododone,true)}});
 function outBind(){
-  if(typeof revBind==='function')revBind();
-  if(typeof actBind==='function')actBind();
-  if(!location.hash.startsWith('#outreach')){outStopTimer();return}
+  if(typeof testiBind==='function')testiBind();
+  if(!location.hash.startsWith('#outreach'))return;
   on('outMine','onchange',e=>{OUTMINE=e.target.checked;route(true)});
   on('outOpen','onchange',e=>{OUTOPEN=e.target.checked;route(true)});
-  app.querySelectorAll('[data-outstatus]').forEach(sel=>sel.onchange=async()=>{const it=OUT.find(x=>x.id===sel.dataset.outstatus);if(!it)return;try{const j=await api('outreach',{kind:it.kind,id:it.id,item:{...it,status:sel.value}});OUT=j.items;toast('Status updated');route(true)}catch(err){toast(err.message)}});
-  on('tPickGo','onclick',()=>{const k=typeof normBill==='function'?normBill($('tPick').value,UI.session):'';if(!k||!BYKEY[k]){toast('Pick a bill from this session, like “HB 101”.');return}location.hash='#outreach-testimony-'+k});
-  const tx=$('tText');if(!tx||!TESTI)return;
-  const sync=()=>{TESTI.text=tx.value;TESTI.testifier=$('tWho').value;TESTI.status=$('tStatus').value;TESTI.signup=$('tSignup').checked};
-  // Picking a committee meeting fills in its committee and time and greets that committee's chair in the draft.
-  const setMeet=(com,when)=>{const old=outGreet(TESTI.com);TESTI.com=com;TESTI.when=when;const d=when?new Date(when):null;TESTI.hearing=outMeetLabel(com,d);
-    const re=/^Chair[^,\n]*and members of the committee/;if(re.test(tx.value)){tx.value=tx.value.replace(re,outGreet(com));TESTI.text=tx.value}else if(old!==outGreet(com))toast('The draft’s greeting was edited, so it wasn’t changed.');$('tChair').innerHTML=outChairLine(com)};
-  on('tMeet','onchange',e=>{sync();TESTI.meetKey=e.target.value;if(e.target.value==='custom'){$('tCustom').hidden=false;return}
-    const b=BYKEY[TESTI.key],m=b&&[...outMeetOpts(b).up,...outMeetOpts(b).past].find(x=>x.key===e.target.value);if(m)setMeet(m.committee,m.d.toISOString())});
-  const custom=()=>{sync();const dt=$('tDate').value,tm=$('tTime').value;setMeet($('tCom').value,dt?new Date(`${dt}T${tm||'00:00'}`).toISOString():'')};
-  ['tCom','tDate','tTime'].forEach(id=>on(id,'onchange',custom));
-  tx.oninput=()=>{sync();const w=(tx.value.match(/\S+/g)||[]).length;$('tStats').textContent=`${plural(w,'word')} · about ${clock(Math.round(w/150*60))} at a speaking pace`};
-  ['tWho','tStatus','tSignup'].forEach(id=>on(id,'onchange',sync));
-  on('tSave','onclick',async()=>{sync();try{const j=await api('outreach',{kind:'testimony',id:TESTI.id,item:{bill:TESTI.key,hearing:TESTI.hearing,com:TESTI.com,when:TESTI.when,testifier:TESTI.testifier,text:TESTI.text,status:TESTI.status,signup:TESTI.signup}});OUT=j.items;const x=OUT.find(t=>t.kind==='testimony'&&t.bill===TESTI.key);if(x)TESTI.id=x.id;toast('Testimony saved');route(true)}catch(err){toast(err.message)}});
-  on('tCopy','onclick',async()=>{sync();const ok=typeof copyText==='function'?await copyText(TESTI.text):false;toast(ok?'Testimony copied':'Couldn’t copy. Select the text and copy it yourself.')});
-  on('tPrint','onclick',()=>{sync();const b=BYKEY[TESTI.key];const w=open('','_blank');if(!w){toast('Allow pop-ups to print.');return}
-    w.document.write(`<!doctype html><title>Testimony ${esc(billLabel(b))}</title><style>body{font:17px/1.6 Georgia,serif;max-width:680px;margin:40px auto;color:#222}h1{font:600 20px Arial,sans-serif;color:#002147}p.m{font:13px Arial,sans-serif;color:#555}footer{margin-top:40px;font:11px Arial,sans-serif;color:#888;text-align:center}</style><h1>${esc(billLabel(b))} ${esc(b.title)}</h1><p class="m">${esc(TESTI.hearing)}${TESTI.testifier?' · '+esc(TESTI.testifier):''}</p>${TESTI.text.split(/\n\s*\n/).map(x=>`<p>${esc(x)}</p>`).join('')}<footer>Attorney Work Product / Attorney-Client Communication</footer>`);w.document.close();w.focus();w.print()});
-  on('tRebuild','onclick',()=>{if(!confirm('Replace the text with a fresh draft from the bill?'))return;const b=BYKEY[TESTI.key];TESTI.text=outDraft(b,$('tWho').value,TESTI.com);route(true)});
-  on('tDel','onclick',async()=>{if(!confirm('Delete this testimony?'))return;try{const j=await api('outreach',{action:'delete',id:TESTI.id});OUT=j.items;TESTI=null;location.hash='#outreach-testimony'}catch(err){toast(err.message)}});
-  on('tTarget','onchange',e=>{TESTI.target=+e.target.value});
-  const paint=()=>{const s=OUTTIMER?OUTTIMER.acc+(OUTTIMER.run?(Date.now()-OUTTIMER.t0)/1000:0):0,lim=TESTI.target*60;const c=$('tClock'),bar=$('tBar');if(!c)return outStopTimer();
-    c.textContent=clock(s);c.classList.toggle('over',s>lim);bar.style.width=Math.min(100,s/lim*100)+'%';bar.classList.toggle('over',s>lim)};
-  if(OUTTIMER){paint();$('tGo').textContent=OUTTIMER.run?'Pause':'Start'}
-  on('tGo','onclick',()=>{if(!OUTTIMER)OUTTIMER={acc:0,run:false,t0:0,iv:setInterval(paint,250)};
-    if(OUTTIMER.run){OUTTIMER.acc+=(Date.now()-OUTTIMER.t0)/1000;OUTTIMER.run=false}else{OUTTIMER.t0=Date.now();OUTTIMER.run=true}$('tGo').textContent=OUTTIMER.run?'Pause':'Start';paint()});
-  on('tReset','onclick',()=>{outStopTimer();$('tClock').textContent='0:00';$('tClock').classList.remove('over');$('tBar').style.width='0';$('tGo').textContent='Start'});
+  liveFind('outQ',v=>{OUTQ=v;OUTMORE=60});
+  on('olMore','onclick',()=>{OUTMORE+=60;route(true)});
+  app.querySelectorAll('[data-olf]').forEach(b=>b.onclick=()=>{OUTF=b.dataset.olf;OUTMORE=60;if(location.hash!=='#outreach')history.replaceState(history.state,'','#outreach');route(true)});
+  app.querySelectorAll('[data-todoall]').forEach(b=>b.onclick=()=>{TODOALL=!!b.dataset.todoall;route(true)});
+  // A line's details are drawn the first time it's opened.
+  app.querySelectorAll('details.olog').forEach(d=>d.addEventListener('toggle',()=>{const b=d.querySelector('.ol-body');if(d.open&&!b.innerHTML.trim()){const g=outGroups().find(x=>x.key===d.dataset.ol);if(g)b.innerHTML=outBody(g)}}));
+  on('tdForm','onsubmit',async e=>{e.preventDefault();const t=$('tdT').value.trim(),due=$('tdD').value;if(!t){$('tdT').focus();return}if(document.activeElement)document.activeElement.blur();try{await outSave('todo','',{text:t,due,owner:outMeName()},'Added');route(true);const n=$('tdT');if(n)n.focus({preventScroll:true})}catch(err){toast(err.message)}});
+  on('tdMore','onclick',()=>outDialog('todo',null,{text:$('tdT').value.trim(),due:$('tdD').value}));
 }
 
 // ---------- Outreach → Birthdays

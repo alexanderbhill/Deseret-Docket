@@ -73,15 +73,18 @@ def cpos_label(x, pos):
     return x.get("raw") or ("Hold" if p == "hold" else pos.get(p, p))
 
 
-def build_rows(data_dir, cfg, office, config, site):
+def build_rows(data_dir, cfg, office, config, site, eff=None, names=None):
     index = load_json(os.path.join(data_dir, "index.json"), {"sessions": []})
     sessions = [s["id"] for s in index.get("sessions", [])]
     ses = cfg.get("session") or (sessions[0] if sessions else "")
     bills = load_json(os.path.join(data_dir, ses, "bills.json"), [])
     files = load_json(os.path.join(data_dir, ses, "files.json"), {}).get("files", [])
     off = {o["key"]: o for o in office}
-    dept = {d["id"]: d["name"] for d in config.get("departments", [])}
-    div = {d["id"]: d["name"] for d in config.get("divisions", [])}
+    # Departments and divisions as the Bills page shows them (set by hand or in the Hive, or from the Routing Table), and
+    # their names from Hive → Settings → Sections and their emails.
+    eff, names = eff or {}, names or {}
+    dept = {**{d["id"]: d["name"] for d in config.get("departments", [])}, **names.get("departments", {})}
+    div = {**{d["id"]: d["name"] for d in config.get("divisions", [])}, **names.get("divisions", {})}
     pos = {p["id"]: p["name"] for p in config.get("positions", [])}
     desig = config.get("designations", [])
 
@@ -103,6 +106,8 @@ def build_rows(data_dir, cfg, office, config, site):
         if cfg.get("scope") != "all" and not on_office(o):
             continue
         o = o or {}
+        own = eff.get(o.get("key", "")) or {}  # a bill file's information follows it to its number
+        o = {**o, **(own if own.get("set") else eff.get(key) or own)}
         cp = o.get("cpos") or {}
         fn = b.get("fn") if kind == "bill" else None
         fis = "" if kind == "file" else ("No fiscal note yet" if not fn else "No direct cost to the state" if fn.get("none") else (fn.get("u") or "Fiscal note posted"))
@@ -325,7 +330,7 @@ def main():
         return
     cfg, office = j.get("cfg") or {}, j.get("office") or []
     config = load_json(os.path.join(os.path.dirname(data_dir.rstrip("/")) or ".", "config.json"), None) or load_json("site/config.json", {})
-    ses, head, rows, counts = build_rows(data_dir, cfg, office, config, site)
+    ses, head, rows, counts = build_rows(data_dir, cfg, office, config, site, j.get("eff"), j.get("names"))
     status = {"ok": False, "connected": False, "rows": len(rows), "session": ses, "head": head, "preview": rows[:6], "counts": counts, "error": ""}
     if not cfg.get("url"):
         status["error"] = "No workbook link saved on the Admin tab yet."

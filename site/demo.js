@@ -11,7 +11,8 @@ function demoBill(){
   const b=pool.find(b=>nb(b)&&b.agm&&(b.sug||[]).length&&b.fn&&!b.fn.none)||pool.find(b=>nb(b)&&(b.sug||[]).length&&b.fn)||pool.find(b=>(b.sug||[]).length)||pool[0];
   return b||{num:'HB0101',title:'Crime Victim Restitution Amendments',sponsor:'Rep. Example',session:UI.session,sug:['cr-victims'],key:''};
 }
-const demoDiv=b=>divName((b.sug||[])[0]||'cr-victims');
+const demoDivs=b=>[...new Set([...divsOf(b),...secList().filter(x=>x.bills).map(x=>x.id),...(b.sug||[])])];
+const demoDiv=b=>divName(demoDivs(b)[0]||'cr-victims');
 const dmail=(from,to,subj,body,cc)=>`<div class="dmail"><div class="dmail-hd"><div><span class="tiny muted">From</span> ${esc(from)}</div><div><span class="tiny muted">To</span> ${esc(to)}</div>${cc?`<div><span class="tiny muted">CC</span> ${esc(cc)}</div>`:''}<div><span class="tiny muted">Subject</span> <b>${esc(subj)}</b></div></div><div class="dmail-body">${body}</div></div>`;
 const dbtn=(l,bg,fg)=>`<span style="display:inline-block;margin:4px 6px 4px 0;padding:9px 14px;border-radius:6px;background:${bg};color:${fg};font-weight:600;font-size:14px">${l}</span>`;
 function fhEmailHTML(b,div,reminder){
@@ -105,7 +106,7 @@ function revEmailHTML(name,ver,from,div,due,reminder,ours){
 }
 function reviewDemo(){
   const me=demoMe(),first=demoFirst(),b=demoBill(),name=b.file?b.title:`${shortNum(b.num)} ${b.title}`,ver='Draft 2',drafter='Jordan Smith',sp=b.sponsor||'Rep. Example';
-  const divs=[...new Set([...(b.sug||[]),...CONFIG.divisions.map(d=>d.id)])].slice(0,4).map(divName);
+  const divs=demoDivs(b).slice(0,4).map(divName);
   const due=(()=>{const d=new Date(TODAY);let n=0;while(n<3){d.setDate(d.getDate()+1);if(d.getDay()%6)n++}return `${WD[d.getDay()]}, ${fmtLong(d)}`})();
   const lane=(t,items)=>`<div class="rev-lane ${t}" style="min-width:0"><h3 style="font-size:14px">${REV_TURN[t]}</h3>${items}</div>`;
   const mini=(st,html)=>`<div class="rev-card ${st}" style="padding:10px"><b class="small">${esc(name)}</b><div class="tiny muted">${ver} · ${drafter} · ${esc(first)}</div>${html}</div>`;
@@ -115,7 +116,7 @@ function reviewDemo(){
    ['The draft arrives',`The drafter → ${first}’s inbox`,`<p>${conn} The drafting attorney emails ${esc(first)} the draft as usual. Deseret Docket watches ${esc(first)}’s inbox for messages from <b>le.utah.gov</b> with a draft attached, matches it to the bill or bill file, and offers to log it. No copying anything over.</p>
      ${dmail(`${drafter} <jsmith@le.utah.gov>`,`${me} (AG’s Office)`,`${name}: ${ver} for your review`,`<p>Hi ${esc(first)},</p><p>Attached is ${ver} of ${esc(name)} for ${esc(sp)}. We’d appreciate the office’s comments by the end of next week.</p><p>Thanks,<br>${drafter}<br>Office of Legislative Research and General Counsel</p><p class="small">${ic('file')}${esc(b.num||'Draft')}_${ver.replace(' ','')}.pdf</p>`)}
      <div class="demo-card" style="margin-top:10px"><div class="kicker">New draft spotted in ${esc(first)}’s inbox</div><b class="serif">${esc(name)} · ${ver}</b><div class="small muted">From ${drafter} (LRGC) · ${esc(sp)} copied</div><div style="margin-top:6px"><span class="btn sm primary">Log it</span> <span class="btn sm">Not a draft</span></div></div>
-     <p class="small muted">Today, whoever sent the request presses <b>Log a draft</b> and pastes in the details. It takes about 20 seconds.</p>`],
+     <p class="small muted">Today, whoever sent the request presses <b>Log something → Draft to review</b> and pastes in the details. It takes about 20 seconds.</p>`],
    [`${first} sends it to the divisions`,me,`<p>${now} ${esc(first)} picks the divisions and a due date and presses <b>Send to divisions</b>. Each division gets its own email; it lands in <b>Waiting on divisions</b>, and the clock starts.</p>
      <div class="rev-lanes" style="grid-template-columns:repeat(3,minmax(0,1fr))">${lane('us','')}${lane('team',mini('team',`<div class="small">0 of 4 answered <span class="pill muted">Due ${esc(due.split(', ').slice(1).join(', '))}</span></div>${chips(['waiting','waiting','waiting','waiting'])}`))}${lane('drafter','')}</div>`],
    ['What each division gets',`${divs[0]} staff`,`<p>${now} One email per bill, with its PDF attached, sent to the people under Hive → Settings → Sections and their emails. Both buttons are private links tied to that division and this draft, so nobody signs in.</p>${dmail('Deseret Docket <alerts@…>',`${divs[0]}: Send contacts`,`Draft review: ${name} (${ver}) for ${divs[0]}`,revEmailHTML(name,ver,drafter,divs[0],due,false))}`],
@@ -142,7 +143,7 @@ function trackerDemo(){
   const mine=pool.filter(b=>typeof onOffice==='function'&&ME&&onOffice(b));
   const rows=(mine.length>=5?mine:pool.filter(b=>(b.sug||[]).length)).slice(0,6);
   const pos=['Support','Monitor','Oppose','Monitor','Support','No position'],pri=['High','Medium','High','Low','Medium','Low'];
-  const dept=b=>{const d=(b.sug||[])[0];return d?(typeof divName==='function'?divName(d):d):'Civil'};
+  const dept=b=>{const d=divsOf(b)[0]||(b.sug||[])[0];return d?(typeof divName==='function'?divName(d):d):'Civil'};
   const tc=(typeof TRK!=='undefined'&&TRK&&TRK.cfg)||{};const name=tc.name||'2027 Bill Tracker (Draft)';const sheet=tc.sheet||'Deseret Docket';
   const xl=(hiRow,hiCol,tab)=>`<div class="xl"><div class="xl-bar"><span class="xl-logo">X</span><b>${esc(name)}.xlsx</b><span class="xl-saved">Saved to SharePoint</span></div>
    <div class="xl-rib">${['File','Home','Insert','Data','Review','View'].map((t,i)=>`<span class="${i===1?'on':''}">${t}</span>`).join('')}</div>

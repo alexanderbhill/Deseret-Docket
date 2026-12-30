@@ -9,12 +9,13 @@ const TOUR=[
   {hash:'bills',sel:'#billForm',title:'Find any bill',text:'Filter by what’s on the office list, assigned to you, on your Watching list, or heard this week. Find searches bill numbers, titles, sponsors, and notes, Utah Code sections (13-11 or 76-5-102), and the words in every bill.'},
   {hash:'bills',sel:'table.bills thead',title:'Arrange the table your way',text:'Click a heading to sort. Drag a heading to move the column, or use Columns to hide and reorder. Your layout is saved to your account.'},
   {hash:'bills',sel:'td.c-sponsor .spn',title:'Sponsor cards',text:'Hover a sponsor’s name for their photo and district, plus a button that starts an email to them with the bill number and title already in the subject line.'},
-  {hash:'bills',sel:'td.c-position, td.c-departments',need:'me',title:'The office’s columns',text:'Set the office position, department, division, association positions, and assignments right in the table. Everyone signed in sees the same information.'},
+  {hash:'bills',sel:'td.c-position, td.c-departments',need:'me',title:'The office’s columns',text:'Each bill’s division and department come from the Hive’s Routing Table, and it’s assigned to the people who answer for that division. Position, priority, association positions, and notes are here too.'},
   {hash:'updates',sel:'#hearingsCard',title:'Hearings',text:'Upcoming committee agendas with your bills, soonest first. When two important bills are heard at the same time in different rooms, you’ll see a warning.'},
   {hash:'learn-members',sel:'#legRank',title:'Members and their bills',text:'On the Learn tab: every legislator, ranked by how many bills they’re sponsoring. Open a profile for a photo, committees, and how each member’s votes line up with the positions you track.'},
   {hash:'budget',sel:'.budtabs',title:'Budget',text:'Tabs for the big picture, any appropriations committee’s budget and fiscal notes, legislators’ and the office’s requests, and what’s said in appropriations meetings.'},
   {hash:'bills',sel:'td.c-watching .eyebtn',need:'me',title:'Watching',text:'Click the eye to keep an eye on a bill, and again to stop. The list is yours alone. Click the Watching heading to bring those bills to the top.'},
   {hash:'hive',sel:'main .card',need:'hive',title:'Hive',text:'Route new bills and substitutes to the right division in a few clicks. Divisions answer by email, and their estimates come back here.'},
+  {hash:'outreach',sel:'.ol-left .card',need:'out',title:'Outreach',text:'One line for every bill the office has worked on. Open it for each conversation, ask, amendment, and draft. Follow-up dates go on your to-do list by themselves.'},
   {hash:'postsession',sel:'main .card',need:'wrap',title:'Session wrap-up',text:'The end-of-session scorecard, governor watch, implementation tracker, and your personal season recap.'},
   {hash:'learn',sel:'main .card',title:'Learn the Legislature',text:'Games and visual guides for new staff and interns: match faces to names, guess who said it, and walk through how a bill becomes law.'},
   {hash:'admin',sel:'main .card',need:'admin',title:'Admin',text:'Approve account requests, choose what each person can see and change, and upload association positions and budget documents.'},
@@ -22,7 +23,7 @@ const TOUR=[
   {hash:'updates',sel:'#helpBtn',title:'That’s the tour',text:'Help is here whenever you need it, including this tour. Enjoy the session!'},
 ];
 let TS=null;
-function tourSteps(){return TOUR.filter(s=>!s.need||(s.need==='me'&&ME)||(s.need==='admin'&&isAdmin())||(s.need==='hive'&&canHive())||(s.need==='wrap'&&ME&&wrapVisible()))}
+function tourSteps(){return TOUR.filter(s=>!s.need||(s.need==='me'&&ME)||(s.need==='admin'&&isAdmin())||(s.need==='hive'&&canHive())||(s.need==='out'&&canOutreach())||(s.need==='wrap'&&ME&&wrapVisible()))}
 function startTour(){endTour(true);TS={i:0,steps:tourSteps()};const spot=document.createElement('div');spot.className='tour-spot';const pop=document.createElement('div');pop.className='tour-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-modal','true');pop.setAttribute('aria-labelledby','tourTitle');document.body.append(spot,pop);TS.spot=spot;TS.pop=pop;TS.timer=setInterval(placeTour,400);tourStep()}
 function endTour(silent){if(!TS)return;clearInterval(TS.timer);TS.spot.remove();TS.pop.remove();TS=null;if(!silent){lsSet('docket-tour-done',1);if(ME)api('prefs',{tourDone:true}).catch(()=>{})}}
 function tourTarget(){const s=TS.steps[TS.i];return s&&document.querySelector(s.sel)}
@@ -88,6 +89,10 @@ function pageFeatures(){
     ['Money','dollar',[
       ['chart','Budget','The state budget by appropriations committee, with each committee’s fiscal notes and requests.','#budget'],
       ['hive','Hive','Send new bills to the right divisions to check their impact; answers come back by email.','#hive','hive']]],
+    ['Work with the Legislature','handshake',[
+      ['users','Outreach','Every conversation, ask, amendment, and draft, bill by bill, with a to-do list that keeps itself up.','#outreach','out'],
+      ['news','Rumored bills and the wish list','Bills people say are coming, and the changes the office wants, tied to the bill once it’s filed.','#outreach-rumors','out'],
+      ['mic','Testimony','A two-minute draft from the bill’s information, on the bill’s page, with a clock to rehearse against.','#bills',1]]],
     ['People and learning','users',[
       ['users','Members and their bills','Every legislator ranked by how many bills they’re sponsoring; open anyone for a full profile.','#learn-members'],
       ['book','Learn the Legislature','Face match, Red or blue?, Who said it?, Capitol quirks, vocabulary, and how a bill becomes law.','#learn'],
@@ -96,7 +101,7 @@ function pageFeatures(){
       ['wrap','Session wrap-up','A scorecard for every position the office took, governor watch, and an implementation tracker.','#postsession',1],
       ['file','Prep packets','A one-page brief for any bill, ready to print.','#bills',1]]],
   ];
-  const ok=x=>x[4]==='hive'?canHive():x[4]?!!ME:true;
+  const ok=x=>x[4]==='hive'?canHive():x[4]==='out'?canInterim():x[4]?!!ME:true;
   setTimeout(featOverviewMount);
   return shell('',`<div class="card"><h2>What Deseret Docket does</h2><p class="desc">Everything the site can do, and where to find it. ${ME?'':'Some tools need you to sign in.'} <button type="button" class="linkbtn" id="featTour">Take the tour</button> for a quick walk-through.</p></div>
    <div class="card feat-ov"><div id="featOverview"><p class="small muted">Loading the overview…</p></div></div>
@@ -117,8 +122,9 @@ function featOverviewMount(){
 }
 
 // ---------- Help → About: who built it, how the office's information is protected, and how to send feedback.
-// The contact address comes from "contactEmail" in config.json.
-const feedbackTo=()=>(CONFIG&&CONFIG.contactEmail)||'';
+// Bugs and feature requests go to the Aide-de-camp: the email under that position in Hive → Settings → Sections and their
+// emails, or the account that holds it. With neither (and for guests), "contactEmail" in config.json.
+const feedbackTo=()=>(ME&&ME.aide&&ME.aide.email)||(CONFIG&&CONFIG.contactEmail)||'';
 function pageAbout(){
   const to=feedbackTo();
   const sec=[

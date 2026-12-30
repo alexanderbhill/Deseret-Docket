@@ -25,7 +25,7 @@ test("only an admin can give someone the position", async () => {
   const me = await findUser(env, "curious"), prof = { first: "Curious", last: "One", email: "curious@agutah.gov", section: "ex-aide" };
   assert.equal((await callApi(api, env, me, "profile", prof)).status, 400);
   assert.equal(await has("curious"), false);
-  assert.equal((await callApi(api, env, users.admin, "orgdivs", { action: "hide", id: "ex-aide" })).status, 400);
+  assert.equal((await callApi(api, env, users.admin, "hive/section", { action: "remove", id: "ex-aide" })).status, 400);
 });
 test("an admin set in Cloudflare picks it in their own profile", async () => {
   const e2 = { ...env, DOCKET_USERS: `chief:pbkdf2:1000:${"a".repeat(32)}:${"b".repeat(64)}` };

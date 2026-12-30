@@ -35,8 +35,7 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 ## Where the settings live
 
 - **Admin:** account requests, accounts and permissions (including which parts of the Hive an intern can see, and who
-  can download the bill list), invitations, and **Office divisions** (add a division to a department or take one off the
-  lists; settings key `org_divs`, applied by `lib/orgdivs.js` on the server and `applyOrgDivs` in `site/app.js`).
+  can download the bill list) and invitations. The sections people can have come from the Hive (below).
 - **Bills → View settings (everyone signed in):** the gear button picks which view the Bills page opens to (saved as the
   `billView` pref; every bill and bill file by default, which guests always get).
 - **Bills → Settings (admins):** the shared bill tracker workbook, importing the office's Excel tracker, association
@@ -44,7 +43,7 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
 - **Budget → Settings (admins):** the office budget request.
 - **Hive → Settings** (every tile but the first starts folded up): the **Routing Table**, the Outbox, automatic summaries, the suggestion accuracy meter (hide it or
   start it over), the **Hive workbook** (a SharePoint Share link and the columns to fill in; `sync_tracker.py` writes it
-  four times a day), **Sections and their emails**, and (admins) the FiNS email intake.
+  four times a day), **Sections and their emails** (the only list of departments and sections on the site; see below), and (admins) the FiNS email intake.
 - **Waggle → Settings:** who gets the interns' reports, where interns watch floor time, and (admins) the Legislature's intern list.
   Floor times change daily, so each day's plan has its own; interns always go to floor time.
 
@@ -54,7 +53,7 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
   `hive.js` (Hive), `hiveadmin.js` (the Bills page's office fiscal note column and the Admin tab's Hive cards: intern access, FiNS email intake, bill tracker import), `office.js` (association-position and budget uploads), `intel.js` (floor watch,
   collisions, run-before, media, follow the money), `legis.js` (legislator profiles), `learn.js`
   (Learn the Legislature: games, Capitol quirks, the sponsor ranking under “Members and their bills”, a
-  leaderboard stored in the `lgboard` setting, and “Who said it?” quotes people add, stored in `wsquotes`), `wrap.js` (session wrap-up and prep packets), `tour.js` (tour and Help menu), `map.js` (Learn → District map game and the reference map), `guides.js` (Learn → How a bill becomes law, including the budget), `agguide.js` (Learn → the AG's Office, explained, including the org chart's photo-and-bio cards, stored in the `agpeople` setting), `aggame.js` (Learn → AG Office Showdown, a timed quiz on the office), `tracker.js` (the shared Excel bill tracker card and its Admin settings), `hearshare.js` (the Share button on hearing tiles), `outreach.js` (the Outreach tab), `review.js` (Outreach → Draft review), `activity.js` (the activity log, Outreach → Legislators and Quick log), `interim.js` (the Interim tab and rumor bills), `meetgame.js` (Learn → Meet the Legislature and the Birthday hunt), `waggle.js` (Waggle: the lead intern's daily intern assignments and the interns' reports), `tables.js` (frozen columns and the top scroll bar on wide tables), `changes.js` (Help → About: what's new and usage stats), `staff.js` (staff hover cards and contact lists), `internguide.js` (the Legislative Intern Guide), `hover.js` (hover cards for committees, divisions and legislators, and pie-slice labels), `demo.js` (walk-through demos of Hive, the email alerts and Draft review with Outlook connected)
+  leaderboard stored in the `lgboard` setting, and “Who said it?” quotes people add, stored in `wsquotes`), `wrap.js` (session wrap-up and prep packets), `tour.js` (tour and Help menu), `map.js` (Learn → District map game and the reference map), `guides.js` (Learn → How a bill becomes law, including the budget), `agguide.js` (Learn → the AG's Office, explained, including the org chart's photo-and-bio cards, stored in the `agpeople` setting), `aggame.js` (Learn → AG Office Showdown, a timed quiz on the office), `tracker.js` (the shared Excel bill tracker card and its Admin settings), `hearshare.js` (the Share button on hearing tiles), `outreach.js` (the Outreach tab), `review.js` (draft reviews), `outmail.js` (Send an email: a draft in Outlook with the PDF), `testimony.js` (testimony on a bill's page), `routing.js` (sections, automatic routing and signed notes), `activity.js` (the activity log), `interim.js` (rumored bills and study items), `meetgame.js` (Learn → Meet the Legislature and the Birthday hunt), `waggle.js` (Waggle: the lead intern's daily intern assignments and the interns' reports), `tables.js` (frozen columns and the top scroll bar on wide tables), `changes.js` (Help → About: what's new and usage stats), `staff.js` (staff hover cards and contact lists), `internguide.js` (the Legislative Intern Guide), `hover.js` (hover cards for committees, divisions and legislators, and pie-slice labels), `demo.js` (walk-through demos of Hive, the email alerts and Draft review with Outlook connected)
 - `site/overview.js` – the overview with pictures, shared by the sign-in page and Help → Features
 - `site/fnagency.js` – which agencies a fiscal note puts a cost on (the OAG, HHS, DEQ … tiles in the Bills page's Fiscal impact column) and
   how that column sorts. Add an agency or change an acronym in `FNA_LIST`
@@ -139,7 +138,7 @@ included), only an admin can set it, and giving it to someone takes it off whoev
 
 ## Hive in short
 
-1. An admin turns on **Can open the Hive** for the point of contact (Admin → Edit).
+1. An admin turns on **Can use the Hive** for the point of contact (Admin → Edit).
 2. The Hive sends only to the sections listed under **Sections and their emails**, in one A-to-Z list; it doesn't use the
    office's departments, and it never falls back to accounts in a section (`contactsFor(…, { accounts: false })`). The
    Routing Table's menus offer exactly that list. An office division joins it when the table names it or someone adds it by
@@ -190,7 +189,7 @@ included), only an admin can set it, and giving it to someone takes it off whoev
 5. Unanswered requests get a reminder every 24 hours, up to 7, to the same To and CC people. **Remind** on a card sends one
    now and asks whether it replaces the next automatic one or goes in addition. (Older contacts had a separate division
    director list; it's still copied, and shows as CC once the contacts are saved again.)
-6. **Who opens it:** admins, accounts with "Can open the Hive", and every Executive section except Intern and Lead
+6. **Who opens it:** admins, accounts with "Can use the Hive", and every Executive section except Intern and Lead
    Intern (automatic, in `lib/auth.js`). Interns see only the parts of the Hive turned on for them under **Admin → Edit**,
    and can't change anything. The server builds every Hive response (`hive/state`, `hive/responses`, `hive/log`,
    `hive/summary`) from these permissions (`hiveLevel` in `functions/api/[[route]].js`): interns and other accounts get
@@ -340,41 +339,48 @@ The lead intern's desk, and each intern's assignments and reports. Server code i
   gets a **Media avail.** tag and a "Said at media availabilities" section on its page with the line and a link to the video.
 - Until email is connected, assignment and report emails wait in Hive → Settings → Outbox.
 
+## Sections, departments and automatic routing
+
+**Hive → Settings → Sections and their emails** is the only list of departments and sections (`lib/sections.js`, settings key
+`sections`). Every menu on the site shows what's on it. It has two parts: sections bills get routed to, and sections that don't get
+bills (the Executive and Administration positions, and any others). Each section belongs to a department; the departments can be
+renamed, added to and removed there too. The starting list is `hiveSections` in `site/config.json`.
+
+- **Divisions and departments on Bills** come from the Routing Table: each bill's Utah Code sections and words, matched the same way as
+  in the Hive's Inbox (`autoRoute` in `site/routing.js`). Routing a bill in the Inbox, or changing it by hand, wins over the table
+  from then on; **Use the Routing Table** puts it back. Divisions saved before this started (setting `auto_from`) are kept in the
+  database, and give way to the table.
+- **Assigned to** starts as the **To** people of the bill's sections, never the CC people.
+- **Notes** are signed and dated by the server (`notes` column of `bills`). People can remove their own; admins can remove any.
+- **What a new account starts with** depends on its section (`presetPerms` in `lib/auth.js`). Existing accounts keep what they have
+  until someone presses **Use this section's usual permissions** in Admin → Edit.
+- **Bug reports and feature requests** go to the email under Executive → Aide-de-camp.
+
 ## Outreach
 
-The relationship side of the session, for admins and anyone with Admin → Edit → **Can use Outreach**:
+Everything the office does on a bill with legislators, drafters and the divisions, for admins and anyone with Admin → Edit →
+**Can use Outreach**. Section accounts see it on each bill's page (Outreach and testimony tab) without the Outreach tab itself.
 
-- **Draft review:** every draft out for the office's review, in three columns by whose turn it is: **Waiting on us**, **Waiting on
-  divisions** and **Waiting on the drafter**, each with how long it's been there.
-  1. **Log a draft** when one comes in from the drafter (LRGC), a sponsor or a stakeholder: the bill or bill file, version, who it's from
-     and their email, the legislators to copy, a link to the draft, the point of contact, the divisions and the due dates.
-  2. **Send to divisions** emails each division (its people under Hive → Settings → Who gets requests) with **No concerns** and
-     **Send comments** buttons. They answer without signing in; comments can include suggested language. A division that answered some
-     other way can be recorded with **Record answer**.
-  3. One reminder goes out by itself on the due date (or two days after the request with no due date); **Remind** sends one any time.
-     When the last division answers, whoever sent it gets an email with every answer and any redlines.
-  4. **Send feedback back** drafts the email to the drafter from the divisions' comments (with or without division names). Open it in
-     Outlook or Outlook on the web, send it, then press **Yes, mark it sent back**.
-  5. **Log a reply or call** adds to the draft's trail; **New version came in** closes the round and starts the next one with the same
-     people and divisions. The bill page (or the bill file's page) shows its draft review too.
-  Until email is connected, the division emails wait in Hive → Settings → Outbox. **See it with email connected** walks through how
-  it works once Outlook is hooked up (spotting drafts in the POC's inbox, sending from their own mailbox in the drafter's thread, and
-  logging replies automatically), which would need Microsoft Graph Mail.Send and Mail.Read permissions on the mailboxes of the people who use it.
-- **Meetings:** who the office met with (legislators, staff, stakeholders), who from the office went, bills discussed, notes and a follow-up date.
-- **Asks:** what the office asked each legislator for, what they said or committed to, status, owner and follow-up date.
-- **Testimony:** pick a bill and get a two-minute draft built from the office position, what the bill does, the divisions it touches,
-  the fiscal note and Hive estimates, earlier versions and association positions. Edit, rehearse against a timer, save, copy or print.
-- **Amendments:** language requests tied to the bill's page and lines, with status and owner.
-- **Interim:** study items for each interim committee, with the division affected and who's preparing.
-- **Overview:** the walk-through, the wish list, what's due this week, committee meetings in the next two weeks that need testimony, recent meetings, and sponsors of
-  bills the office has a position on that nobody has met with yet.
-- Every bill page (Hearings and debate tab) and legislator profile shows the office's outreach with them.
-- **Birthdays:** the Birthday hunt list (plus the workbook import), soonest first. Reminder emails go to whoever holds
-  Executive → Director of External Relations when each is sent (none: nothing sent, and Outreach and Admin show a notice).
-  The Director (or an admin) picks off, daily, the day before, weekly (Monday or Friday) or monthly (first or last day) here
-  or in Your account; setting `bday_rem`, sent by the 15-minute email job (`bdayTick` in `lib/outreach.js`).
-- Follow-up dates you own show as a badge on the tab; the 15-minute email job emails the owner once a follow-up comes due
-  (owners need an account with an email address). Stored in the `outreach` table.
+- **Bills & conversations** lists every bill something has been logged on. Open one for the whole trail: conversations, asks,
+  amendments, drafts and testimony, with who logged each. The search works like the one on Bills. An entry under a title of its own
+  has **Add the actual bill**, which moves everything under the bill once it's published.
+- **Log something** is one form for every kind of entry: conversation, ask, amendment, draft to review, testimony, something else,
+  rumored bill, wish list idea and study item. Find the bill by number or title, or type a title.
+- **To do** holds what people add, plus follow-up dates and due dates from the log. Checking one off writes a line in the
+  activity log; the ✕ takes that line back out. The 15-minute email job emails the owner once a follow-up comes due.
+- **Send an email** makes a draft with the text and the bill's PDF (`site/outmail.js`, `lib/draft.js`). In classic Outlook for Windows it
+  opens as a draft with the PDF attached. For new Outlook, a Mac or the web, it opens a filled-in message and downloads the PDF to
+  drag in. With `OUTLOOK_DRAFTS` on (docs/IT-HANDOFF.md) it saves the draft, PDF and all, in the person's own Drafts folder.
+- **Draft to review** sends a draft to the divisions, who answer from the email without signing in. A reminder goes out on the due
+  date, and whoever sent it gets every answer once the last one is in.
+- **Rumored bills**, the **Wish list** and **Study items** moved here from the old Interim tab (old links redirect). A rumor offers
+  bill files with the same sponsor or words; **That's it** links them.
+- **Birthdays:** reminder emails go to whoever holds Executive → Director of External Relations, as often as they pick (setting
+  `bday_rem`, `bdayTick` in `lib/outreach.js`).
+- **Testimony** is on the bill's page and on Updates → Hearings: a two-minute draft from the office's position, the fiscal note and
+  the associations' positions, with a timer to rehearse against.
+
+Stored in the `outreach` and `activity` tables.
 
 ### Wish list and language
 
@@ -393,35 +399,15 @@ drafter, Bill file opened, Numbered bill and Passed (or Parked). Open an idea to
   login is in `DOCKET_USERS` set their name, email and section there too (stored in `profiles`).
 - **Testimony** suggests the committee meetings a bill is on the agenda for (or pick another), and greets that
   committee's chair by name.
-- **Interim** lists the Legislature's study items under each interim committee, from `site/data/interim.json`.
+- **Study items** lists the Legislature's study items under each interim committee, from `site/data/interim.json`.
   `build_interim.py` reads the year's approved list (the PDF link in `site/config.json` → `interimStudyItems`; add
   next year's when the Legislative Management Committee approves it, usually in April) at the end of the data update.
-- The walk-through at the top of Outreach → Overview (`site/outdemo.js`) shows the whole loop.
-
-## Interim
-
-Admins, and accounts with Admin → Edit → **Can use Interim** (older accounts follow their Outreach setting):
-
-- **Rumor bills:** bills someone heard are coming: who's carrying it, how the office heard, how sure (whisper, likely,
-  confirmed), the divisions it would touch and words to watch for. When a bill file or bill appears with the same
-  sponsor or words in common, the card (and Interim → Overview) offers it; **That's it** links them. **Get the divisions'
-  input** starts a Draft review, like a wish list idea.
-- **Wish list** and **Study items** moved here from Outreach (old links redirect).
-- A bill's page shows when it came from a rumor or the wish list.
+- **Walk me through it** at the top of Outreach (`site/outdemo.js`) shows the whole loop.
 
 ## The activity log
 
-Outreach → Activity log and Interim → Activity log list one line for everything that happened, written automatically:
-each save in Outreach and Interim (new item, status change, follow-up, bill linked, point of contact), every Draft
-review step, and each division that answers from its email. Stored in the `activity` table (`lib/activity.js`).
-
-**Outlook, later:** a sync job (with a Microsoft Graph app registration: Calendars.Read, Mail.Read) can post calendar
-meetings and emails with legislators to `POST /api/cron/activity` with the `X-Cron-Key` header:
-`{ "events": [{ "at", "by", "src": "outlook-cal" | "outlook-mail", "what", "title", "legs": ["PETERT"], "bills": [], "ext": "<Graph id>" }] }`.
-`ext` keeps repeats out. Only who, when and the subject are logged.
-
-Outreach also has **Quick log** (one line after a call, email, text or hallway conversation; saved as a meeting with
-how it happened) and **Legislators**, every legislator with when the office last talked with them.
+Outreach → Activity log lists one line for everything that happened, written automatically with who did it: each save in Outreach,
+every Draft review step, and each division that answers from its email. Stored in the `activity` table (`lib/activity.js`).
 
 ## Phone numbers
 
@@ -444,8 +430,8 @@ Only an admin can put someone in either section. The site names whoever holds th
 ## Interns
 
 The **Intern** section (Executive → Intern in `site/config.json`, id `ex-intern`) starts an account with: can see
-the office priority and notes, can change association positions and notes, no Hive, Outreach, Interim, watch
-list or shared tracker. It applies when an admin picks Intern as the section while approving, inviting or adding
+the office priority and notes, can change association positions, add notes, use Outreach (the activity log shows who did what),
+see Waggle assignments and write reports; no Hive, Waggle Fairness or shared tracker. It applies when an admin picks Intern as the section while approving, inviting or adding
 someone (and on the server when no permissions are sent). The admin can change anything afterward.
 
 ## Learn additions
@@ -461,7 +447,7 @@ someone (and on the server when no permissions are sent). The admin can change a
 
 Shows what the latest updates did (edit `CHANGES` at the top of `site/changes.js` with each release) and usage
 counts from `GET /api/stats` (accounts, who used the site today, this week and this month from the `seen` table,
-office edits, Hive, Outreach, Interim and Learn). Counts only, signed-in accounts only.
+office edits, Hive, Outreach and Learn). Counts only, signed-in accounts only.
 
 ## Schedules
 

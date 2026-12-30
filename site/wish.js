@@ -21,7 +21,7 @@ function wishPage(){
   const row=it=>{const rv=reviews.filter(r=>r.wish===it.id);const b=it.bill&&BYKEY[it.bill];
     return `<tr class="wish-row" data-wish="${esc(it.id)}" tabindex="0"><td>${it.priority?`<span class="wish-pri" title="Priority">${ic('star')}</span>`:''}</td><td><b>${esc(it.team||'')}</b>${it.division?`<div class="tiny muted">${esc(divName(it.division))}</div>`:''}</td>
      <td><b class="wish-sum">${esc(it.summary)}</b>${it.todo?` <span class="pill warn">${esc(it.todo)}</span>`:''}${it.details?`<div class="small muted out-clip">${esc(it.details)}</div>`:''}</td>
-     <td>${wishPill(it)}${!b&&typeof intMatches==='function'&&intMatches(it).length?' <span class="pill gold" title="A bill file looks like this idea. See Interim → Overview.">Possible bill file</span>':''}${rv.length?`<div class="tiny muted">${plural(rv.length,'draft review')}</div>`:''}${b?`<div>${outBill(it.bill)}</div>`:''}</td>
+     <td>${wishPill(it)}${!b&&typeof intMatches==='function'&&intMatches(it).length?' <span class="pill gold" title="A bill file looks like this idea. It’s on your to-do list, or open Rumored bills.">Possible bill file</span>':''}${rv.length?`<div class="tiny muted">${plural(rv.length,'draft review')}</div>`:''}${b?`<div>${outBill(it.bill)}</div>`:''}</td>
      <td class="small"><div class="out-clip">${esc(it.next||'')}</div></td><td class="small">${esc(it.poc||'')}${it.sponsor?`<div>${outLegChip(it.sponsor)}</div>`:''}</td></tr>`};
   const counts=WISH_STEPS.map(([k,l])=>[k,l,all.filter(x=>x.status===k&&(!WISHSES||x.session===WISHSES)).length]);
   return `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><h2>Wish list</h2>
@@ -32,14 +32,6 @@ function wishPage(){
    ${WISH_LISTS.map(([k,l,d])=>{const r=L.filter(x=>(x.list||'office')===k).sort((a,b)=>(b.priority-a.priority)||wishStep(b.status)-wishStep(a.status)||(a.team||'').localeCompare(b.team||''));
      return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap"><h2>${esc(l)} <span class="tiny muted">${r.length}</span></h2><button class="btn sm" data-outnew="wish" data-outpre="${esc(JSON.stringify({list:k}))}">+ Add</button></div><p class="desc">${esc(d)}</p>
       ${r.length?`<div class="tablewrap" style="border:0"><table class="compact out-t wish-t"><thead><tr><th style="width:26px" aria-label="Priority"></th><th>${k==='outside'?'Group':'OAG team'}</th><th>Summary</th><th>Where it stands</th><th>Next steps</th><th>OAG POC</th></tr></thead><tbody>${r.map(row).join('')}</tbody></table></div>`:'<p class="empty">Nothing here yet.</p>'}</div>`}).join('')}`;
-}
-// On the Outreach overview: where the wish list stands, and the priorities that need something.
-function wishOverview(){
-  const all=outOf('wish').filter(outIsOpen);if(!all.length)return '';
-  const pri=all.filter(x=>x.priority).sort((a,b)=>wishStep(a.status)-wishStep(b.status)).slice(0,6);
-  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2>Wish list</h2><a class="btn sm" href="#interim-wish">All ideas →</a></div>
-   <div class="wish-pipe">${WISH_STEPS.map(([k,l],i)=>`<div class="s${i}"><b>${all.filter(x=>x.status===k).length}</b><span>${esc(l)}</span></div>`).join('')}</div>
-   ${pri.length?`<h4 class="out-sub">Priorities</h4><div class="rows">${pri.map(it=>`<div class="row wish-row" data-wish="${esc(it.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto;cursor:pointer"><div class="what" style="font-size:14.5px"><span class="wish-pri">${ic('star')}</span> ${esc(it.summary)}<span class="sub">${[it.team,it.todo,it.next].filter(Boolean).map(esc).join(' · ')}</span></div><div class="r">${wishPill(it)}</div></div>`).join('')}</div>`:''}</div>`;
 }
 // ---------- one idea, in full
 function wishOpen(id){
@@ -78,7 +70,7 @@ function wishOpen(id){
     if($('wishLang').value!==(it.language||''))await save({language:$('wishLang').value});
     try{const j=await api('outreach',{kind:'review',item:{title:it.summary,wish:it.id,fromRole:'office',from:'',divisions:it.division?[it.division]:[],bill:it.bill||'',notes:it.details||'',owner:ME.display||ME.user,received:todayStr}});
       OUT=j.items;const r=OUT.filter(x=>x.kind==='review'&&x.wish===it.id).sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''))[0];
-      dlg.close();toast('Draft review started. Pick the divisions and send it.');location.hash='#outreach-drafts';if(r)setTimeout(()=>{if(typeof outDialog==='function')outDialog('review',r)},300)}catch(err){toast(err.message)}};
+      dlg.close();toast('Draft review started. Pick the divisions and send it.');if(r)setTimeout(()=>outDialog('review',r),100)}catch(err){toast(err.message)}};
   $('wishSend').onclick=()=>wishCompose(it.id);
 }
 // ---------- the email to the sponsor and drafter, from the person sending it
@@ -96,15 +88,12 @@ function wishCompose(id){
    <div class="filters"><div class="field grow"><label for="wcTo">To</label><input id="wcTo" value="${esc(to)}" placeholder="drafter@le.utah.gov, sponsor"></div><div class="field grow"><label for="wcCc">CC</label><input id="wcCc" value=""></div></div>
    <div class="field"><label for="wcSubj">Subject</label><input id="wcSubj" value="${esc(`Proposed language: ${it.summary}`)}"></div>
    <div class="field"><label for="wcBody">Email (edit before sending)</label><textarea id="wcBody" rows="14" class="rev-body">${esc(body)}</textarea></div>
-   <div class="field"><label>Attach in Outlook</label><div class="tiny muted" style="margin-bottom:4px">Download the files you want to send and attach them to the email.</div>${outFilesBox(it.id,{label:'Add a file',hint:'Word or PDF, up to 10 MB.'})}</div>
-   <div class="rev-act" style="margin-top:10px"><a class="btn primary" id="wcOutlook" href="#">${ic('mail')}Open in Outlook</a><a class="btn" id="wcWeb" href="#" target="_blank" rel="noopener">${ic('external')}Outlook on the web</a><button class="btn" id="wcCopy">Copy</button></div>
+   <div class="om-att"><span class="flabel">Attached</span>${outFilesBox(it.id,{label:'Add a file',hint:'Every file here goes with the email.'})}</div>
+   ${omBtns()}
    <div class="rev-mark" id="wcMark" hidden><b>Did it go out?</b> <button class="btn sm primary" id="wcSent">Yes, mark it sent</button> <span class="tiny muted">Records the date and moves it to “Sent to sponsor or drafter.”</span></div>`;
-  const v=()=>({to:$('wcTo').value.trim(),cc:$('wcCc').value.trim(),subj:$('wcSubj').value,body:$('wcBody').value});
-  const q=x=>`${x.cc?`cc=${encodeURIComponent(x.cc)}&`:''}subject=${encodeURIComponent(x.subj)}&body=${encodeURIComponent(x.body)}`;
+  const v=()=>({to:$('wcTo').value.trim(),cc:$('wcCc').value.trim(),subject:$('wcSubj').value,body:$('wcBody').value,bill:'',pdf:false,files:omFileIds(dlg)});
   $('wcX').onclick=()=>dlg.close();
-  $('wcOutlook').onclick=e=>{e.preventDefault();const x=v();location.href=`mailto:${encodeURIComponent(x.to).replace(/%2C/g,',').replace(/%40/g,'@')}?${q(x)}`;$('wcMark').hidden=false};
-  $('wcWeb').onclick=()=>{const x=v();$('wcWeb').href=`https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(x.to)}&${q(x)}`;$('wcMark').hidden=false};
-  $('wcCopy').onclick=async()=>{const ok=typeof copyText==='function'?await copyText(v().body):false;toast(ok?'Copied':'Couldn’t copy. Select the text and copy it yourself.');$('wcMark').hidden=false};
+  omBind(dlg,v,()=>{$('wcMark').hidden=false});
   $('wcSent').onclick=async()=>{try{const x=v();const j=await api('outreach',{kind:'wish',id:it.id,item:{...it,language:lang,status:wishStep(it.status)<wishStep('sent')?'sent':it.status,sent:todayStr,sentTo:x.to}});OUT=j.items;dlg.close();toast('Marked sent');route(true);wishOpen(it.id)}catch(err){toast(err.message)}};
   if(!dlg.open)dlg.showModal();
   outFilesLoad(dlg);

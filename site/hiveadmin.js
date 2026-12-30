@@ -24,13 +24,15 @@ function fnStateOf(b){
   return 'open';
 }
 const fnRank=b=>({open:0,done:1,cleared:2,out:3,none:4})[fnStateOf(b)];
+// 0 entered in FiNS · 1 answered, not entered yet · 2 still open · 3 nothing to enter
+function finsRank(b){const st=fnStateOf(b);if(st==='none')return 3;const c=fnCardOf(b);return c&&c.fins_done?0:st==='done'?1:st==='open'?2:3}
 function fnStatusCell(b){
   if(b.file)return '<span class="muted">—</span>';
   const st=fnStateOf(b);
   if(st==='none')return `<span class="fnst none" aria-label="No fiscal note request">—</span>`;
   const lab={open:'Not answered yet',done:'Answered',cleared:'No request needed',out:'Left out of the fiscal note process'}[st];
   const icon=ic({open:'x',done:'check',cleared:'minus',out:'flag'}[st]);
-  return `<button type="button" class="fnst ${st}" data-fnhov="${esc(b.key)}" aria-label="Office fiscal note: ${lab}. Show the full history">${icon}<span class="sr">${lab}</span></button>`;
+  return `<button type="button" class="fnst ${st}" data-fnhov="${esc(b.key)}" aria-label="Office fiscal note: ${lab}${finsRank(b)===0?', entered in FiNS':''}. Show the full history">${icon}<span class="sr">${lab}</span></button>${finsRank(b)===0?'<div class="tiny muted">In FiNS</div>':''}`;
 }
 function fnStoryHTML(b){
   const l=((FNSUM[b.session]||{})[b.num]||[]).slice().sort((x,y)=>(x.routed_at||x.created_at||'').localeCompare(y.routed_at||y.created_at||''));
@@ -126,7 +128,9 @@ function impParseVal(field,v){
 }
 // The office's current value for a field, in the same shape the sheet gives.
 function impCur(o,field){o=o||{};if(field.startsWith('cpos:')){const c=(o.cpos||{})[field.slice(5)];return c?c.pos:null}
-  return {position:o.position||null,departments:o.departments||[],divisions:o.divisions||[],assignees:o.assignees||[],note:o.note||'',agAction:o.agAction||'',priority:o.priority||null}[field]}
+  // Divisions, departments and people set before automatic routing don't count as the office's current value.
+  const m=o.meta||{},now=f=>SECTIONS&&!(m[f]&&m[f].at>=SECTIONS.from)?[]:o[f]||[];
+  return {position:o.position||null,departments:now('departments'),divisions:now('divisions'),assignees:o.assignees||[],note:o.note||'',agAction:o.agAction||'',priority:o.priority||null}[field]}
 const impEmpty=v=>v==null||v===''||(Array.isArray(v)&&!v.length);
 const impSame=(a,b)=>Array.isArray(a)||Array.isArray(b)?JSON.stringify([...(a||[])].sort())===JSON.stringify([...(b||[])].sort()):(a||'')===(b||'');
 function impAnalyze(){
@@ -137,7 +141,7 @@ function impAnalyze(){
     if(!key)return {i,raw:r[numCol],kind:'skip',note:'no bill number'};
     if(!have.has(key))return {i,key,raw:r[numCol],kind:'error',note:`${shortNum(key.split('/')[1])} isn’t a ${sessName(S)} bill`};
     const o=OFFICE[key];const diffs=[],errs=[];let conflict=false;
-    IMP.map.forEach((f,j)=>{if(f==='ignore'||f==='num')return;const p=impParseVal(f,r[j]);if(p.err)errs.push(p.err);if(impEmpty(p.v))return;const cur=impCur(o,f);if(impSame(cur,p.v))return;const c=!impEmpty(cur);if(c)conflict=true;diffs.push({f,v:p.v,cur,c})});
+    IMP.map.forEach((f,j)=>{if(f==='ignore'||f==='num')return;const p=impParseVal(f,r[j]);if(p.err)errs.push(p.err);if(impEmpty(p.v))return;const cur=impCur(o,f);if(impSame(cur,p.v))return;if(f==='note'&&((o||{}).notes||[]).some(n=>n.t===p.v))return;const c=!impEmpty(cur)&&f!=='note';if(c)conflict=true;diffs.push({f,v:p.v,cur,c})});
     const kind=errs.length&&!diffs.length?'error':!diffs.length?'same':conflict?'conflict':!o?'new':'update';
     return {i,key,raw:r[numCol],kind,diffs,note:errs.join('; '),win:IMP.win[i]||'sheet'};
   });

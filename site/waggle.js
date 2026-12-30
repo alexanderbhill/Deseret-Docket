@@ -269,7 +269,9 @@ function beeWhoTable(avail,sent){
    ${avail.map(i=>{const M=beeMedia(P);const mc=[M.house.who.includes(i.username)?'H':'',M.senate.who.includes(i.username)?'S':''].filter(Boolean);return `<tr><td><b>${esc(i.name)}</b>${beeDog(i.username)}${i.phone?`<div>${beeTel(i.username,'tiny')}</div>`:''}</td><td>${cell(i.username,'am')}</td><td>${P.floor.on&&P.floor.who[i.username]?beeChPill(P.floor.who[i.username]):'<span class="muted">—</span>'}</td><td>${cell(i.username,'pm')}</td><td>${mc.length?mc.map(c=>ic('mic')+beeChPill(c)).join(' '):M.who.includes(i.username)?ic('mic'):''}</td><td class="small">${(P.events||[]).filter(e=>e.kind!=='lunch'&&e.who.includes(i.username)).map(e=>esc(e.name)).join(', ')}</td>
     <td class="small">${sent[i.username]?`${ic('check')}Sent ${fmtAP(new Date(sent[i.username]))} <button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Resend</button>`:`<button type="button" class="linkbtn tiny" data-beeone="${esc(i.username)}">Send just this one</button>`}</td></tr>`}).join('')}</tbody></table></div></div>`;
 }
+// Only the lead intern and accounts that run Waggle see this (the server gives the history to nobody else either).
 function beeFairness(ints,avail){
+  if(!beeLead())return '';
   if(!ints.length||!BEEHIST)return '';
   const P=BEEPLAN;const {T,t}=beeTally(BEEHIST,P);ints.forEach(i=>t(i.username));
   for(const [u,c] of Object.entries(P.floor.on?P.floor.who:{}))if(T[u]){T[u][c]++;T[u]['f'+c]++}

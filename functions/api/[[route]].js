@@ -3,7 +3,7 @@
 // Signed in (permissions apply):
 //   GET  /api/me                 who is signed in, their permissions, the people list
 //   GET  /api/state              the office's information for the bills this account may see
-//   POST /api/bill               { key, departments?, divisions?, designations?, priority?, note?, assignees? }
+//   POST /api/bill               { key, departments?, divisions?, designations?, priority?, addNote?, delNote?, assignees?, auto?, from? }
 //   POST /api/watching           { keys, on }  the bills this person is watching (the eye on the Bills page)
 //   GET  /api/log?key=…          recent office activity for one bill
 //   POST /api/prefs              { cols, … }  this account's display settings (column order)
@@ -36,20 +36,20 @@
 // The email job (GitHub Actions, header X-Cron-Key):
 //   GET  /api/cron/subs          confirmed subscriptions and the bills each one covers
 //   POST /api/cron/send          { emails: [...] } sends through Resend and records what went out
-import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, keptUnits, putKept, keepUnits, siteConfig, permSections, routeUnits, unitConfig, assessCard, hiveOpts, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS, listedUnits, hiddenUnits } from "../../lib/hive.js";
+import { ensureHive, flushQueue, sendReminders, hiveTick, contactsFor, contactSet, refreshOpenRequests, logFn, emailCfg, cleanDomains, EMAIL_DEFAULT, rand as frand, settleCard, mailReady, mailVia, customUnits, keptUnits, putKept, keepUnits, siteConfig, permSections, routeUnits, unitConfig, assessCard, hiveOpts, unitNamer, MAX_AUTO_REMINDERS, hiveUnit, isExecTitle, EXEC_UNIT, FTE_POSITIONS, listedUnits, hiddenUnits, currentPdf, billPdfs, OFFICE_UNIT } from "../../lib/hive.js";
 import { finsTick, finsCfg, parseFinsEmail, cardFromFins, finsKindColumn } from "../../lib/fins.js";
 import { finsReady, graphMailReady, graphSend } from "../../lib/graph.js";
-import { orgDivs } from "../../lib/orgdivs.js";
+import { loadSections, sectionPrefs, putSections, effective, autoMap, FIXED_SECTIONS, DEPT_ID, NEW_DEPT_COLORS } from "../../lib/sections.js";
+import { draftEml, outlookDraft, draftsReady } from "../../lib/draft.js";
 import { UTAH_CODE, UTAH_CHAPTERS } from "../../lib/utah-code.js";
 import { codeRef, codeName, foldRoutes, byCode } from "../../lib/routes.js";
-import { saveFile, fileMeta, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
+import { saveFile, fileMeta, fileBase64, fileResponse, filesFor, deleteFile } from "../../lib/files.js";
 import { KINDS as OUT_KINDS, INTERIM_KINDS, cleanItem, listOutreach, ensureOutreach, outreachTick, bdayTick, bdayCfg, saveBdayCfg, derHolders, BDAY_MODES, DER_SECTION } from "../../lib/outreach.js";
 import { keepServer, addLog, sendRequests, sendReviewReminders, ensureReview } from "../../lib/review.js";
-import { roleOf, AIDE_SECTION, ADMIN_ONLY_SECTIONS, onlyAideOps, ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS, isExecSection, cleanPhone, setPhoneOp } from "../../lib/auth.js";
+import { roleOf, AIDE_SECTION, ADMIN_ONLY_SECTIONS, onlyAideOps, aideOf, ensureUsersTable, findUser, checkPassword, hashPassword, cleanPerms, DEFAULT_PERMS, INTERN_PERMS, INTERN_SECTION, presetPerms, parseEnvAdmins, FIELDS, LEADERSHIP_SECTIONS, INTERN_SECTIONS, isExecSection, cleanPhone, setPhoneOp } from "../../lib/auth.js";
 import { ensureActivity, logActivity, listActivity, itemActivity, SOURCES as ACT_SOURCES } from "../../lib/activity.js";
 import { ensureWaggle, isLead, isIntern, internList, beeCfg, saveCfg, getDay, savePlan, history as beeHistory, myDays, sendAssignments, listReports, saveReport, compiledHTML, deliver as beeDeliver, DAY_RE, listRequests, saveRequest, requestsOpen, listSwaps, swapRequest, swapAct, assignmentsOf } from "../../lib/waggle.js";
 
-const DEPTS = new Set(["criminal", "civil", "pp", "appellate", "admin"]);
 const PRIORITIES = new Set(["high", "priority", "watching", "notrelevant"]);
 const POSITIONS = new Set(["priority-oppose", "oppose", "neutral", "support", "priority-support"]);
 const DESIGNATIONS = new Set(["CCJJ", "SENTENCING", "ULELC", "SWAP", "USAAV", "VICTIMS"]);
@@ -90,7 +90,7 @@ async function ensureSchema(db) {
       username TEXT, opts TEXT, pending TEXT, created_at TEXT, confirm_sent_at TEXT, last TEXT)`),
   ]);
   // Columns added in this version of the site (older databases only have division/flag/note).
-  for (const col of ["departments", "divisions", "designations", "priority", "assignees", "meta", "position", "ag_action", "cpos"]) {
+  for (const col of ["departments", "divisions", "designations", "priority", "assignees", "meta", "position", "ag_action", "cpos", "notes"]) {
     try { await db.prepare(`ALTER TABLE bills ADD COLUMN ${col} TEXT`).run(); } catch { /* already there */ }
   }
   // An email sign-up's link to an account, waiting for the confirmation link to be clicked (SEC-003).
@@ -104,14 +104,29 @@ async function ensureSchema(db) {
 }
 
 // ---------------------------------------------------------------- permissions
-function inScope(user, row, key) {
-  const p = user.perms;
+// eff: what the bill shows (lib/sections.js effective), for accounts limited to departments or to their own bills. A bill the
+// Routing Table sends to a department counts as that department's, and one assigned by default counts as assigned.
+function inScope(user, row, key, eff) {
+  const p = user.perms; row = eff ? { departments: JSON.stringify(eff.departments), assignees: JSON.stringify(eff.assignees) } : row;
   if (user.role === "admin" || p.scope === "all") return true;
   if (p.scope === "bills") return p.bills.includes(key);
   if (p.scope === "departments") return arr(row && row.departments).some((d) => p.departments.includes(d));
   if (p.scope === "assigned") return arr(row && row.assignees).some((a) => [user.name, (user.display || "").toLowerCase()].includes(String(a).toLowerCase()));
   return false;
 }
+async function scopeEff(env, db, origin, user) {
+  if (user.role === "admin" || !["departments", "assigned"].includes(user.perms.scope)) return async () => null;
+  const S = await loadSections(env, db, origin);
+  return async (row, key) => { const [ses, num] = String(key).split("/"); return effective(S, await autoMap(env, origin, S, ses), row, num); };
+}
+// ---- Notes: each one keeps who wrote it and when. A note from before notes were kept one by one is the first in the list.
+function notesOf(r) {
+  const l = arr(r.notes).filter((n) => n && n.t);
+  if (l.length || !r.note) return l;
+  const m = obj(r.meta).note || {};
+  return [{ id: "first", by: m.by || "", at: m.at || "", t: r.note }];
+}
+const noteText = (l) => l.map((n) => n.t).join("\n\n");
 function canEdit(user, field) {
   if (user.role === "admin") return true;
   return user.perms.edit && user.perms.fields.includes(field) && (field !== "priority" || user.perms.seePriority) && (field !== "note" || user.perms.seeNotes);
@@ -124,7 +139,7 @@ function rowOut(user, r) {
   };
   const show = (f) => (f === "priority" ? user.perms.seePriority || user.role === "admin" : f === "note" ? user.perms.seeNotes || user.role === "admin" : true);
   if (show("priority")) o.priority = r.priority || null;
-  if (show("note")) o.note = r.note || "";
+  if (show("note")) { o.notes = notesOf(r); o.note = noteText(o.notes); }
   for (const [f, v] of Object.entries(meta)) if (show(f)) o.meta[f] = v;
   return o;
 }
@@ -134,11 +149,16 @@ async function people(db) {
   const users = ((await db.prepare("SELECT username, name FROM users WHERE disabled = 0").all()).results || []).map((u) => u.username);
   return { extra, all: [...new Set([...users, ...extra])].sort((a, b) => a.localeCompare(b)) };
 }
-async function allPeople(env, db) {
+// extra: people bills can be assigned to who don't have an account (a section's To people, by name)
+async function allPeople(env, db, more = []) {
   const p = await people(db);
   const admins = [...parseEnvAdmins(env).keys()];
-  return { extra: p.extra, all: [...new Set([...admins, ...p.all])].sort((a, b) => a.localeCompare(b)) };
+  const have = new Set(Object.values(await nameMap(env, db)).map((n) => n.toLowerCase()));
+  return { extra: p.extra, all: [...new Set([...admins, ...p.all, ...more.filter((n) => !have.has(n.toLowerCase()))])].sort((a, b) => a.localeCompare(b)) };
 }
+const toPeople = (S) => [...new Set(Object.values(S.to).flat())];
+// What a signed-in browser needs to route bills itself and to list sections. No email addresses.
+const sectionsOut = (S) => ({ from: S.from, depts: S.depts, list: S.list, routes: S.routes, to: S.to });
 // Everyone's full name by username, so the site shows "Jane Doe", not "jdoe", wherever it names a person.
 async function nameMap(env, db) {
   const out = {};
@@ -151,6 +171,23 @@ async function nameMap(env, db) {
     }
   } catch { /* older databases */ }
   return out;
+}
+// The Microsoft account someone has signed in with, which is the only mailbox a draft of theirs can go to. Never the email in
+// their profile: people type that in themselves.
+async function msIdOf(db, user) {
+  try { const r = await db.prepare("SELECT ms_oid FROM users WHERE username = ?").bind(user.name).first(); return /^[0-9a-f-]{36}$/i.test((r && r.ms_oid) || "") ? r.ms_oid : ""; }
+  catch { return ""; }
+}
+// Who bug reports and feature requests go to: the email under Executive → Aide-de-camp in Hive → Settings → Sections and
+// their emails, or the email of whoever's account holds the position.
+async function aideContact(env, db) {
+  try {
+    const c = await db.prepare("SELECT emails FROM hive_contacts WHERE division = ?").bind(AIDE_SECTION).first();
+    const x = c ? contactSet(c.emails).send[0] : null;
+    if (x) return { name: x.n || "", email: x.e };
+  } catch { /* no Hive tables yet */ }
+  const a = await aideOf(env);
+  return { name: a.name, email: a.email };
 }
 // The office staff with accounts, for the hover cards and contact lists: name, section, title, phone and email from
 // each person's account and profile (Your account → Your profile). Signed-in accounts only.
@@ -182,12 +219,12 @@ async function touchSeen(db, user) {
   } catch { /* never block sign-in */ }
 }
 
-async function readState(db, user) {
+async function readState(db, user, eff = async () => null) {
   const rows = (await db.prepare("SELECT * FROM bills").all()).results || [];
   const bills = {};
   for (const r of rows) {
-    const has = arr(r.departments).length || arr(r.divisions).length || arr(r.designations).length || r.priority || r.note || arr(r.assignees).length || r.position || r.ag_action || Object.keys(obj(r.cpos)).length;
-    if (!has || !inScope(user, r, r.key)) continue;
+    const has = arr(r.departments).length || arr(r.divisions).length || arr(r.designations).length || r.priority || r.note || arr(r.assignees).length || r.position || r.ag_action || Object.keys(obj(r.cpos)).length || arr(r.notes).length || Object.keys(obj(r.meta)).some((f) => ["divisions", "departments", "assignees"].includes(f));
+    if (!has || !inScope(user, r, r.key, await eff(r, r.key))) continue;
     bills[r.key] = rowOut(user, r);
   }
   const watching = ((await db.prepare("SELECT key FROM watching WHERE username = ? ORDER BY key").bind(user.name).all()).results || []).map((r) => r.key);
@@ -195,11 +232,17 @@ async function readState(db, user) {
   return { bills, watching, prefs: pr ? obj(pr.v) : {} };
 }
 
-async function setBill(db, user, body, peopleAll) {
+async function setBill(db, user, body, peopleAll, S, eff = async () => null) {
   const key = String(body.key || "");
   if (!KEY_RE.test(key)) throw new Error("bad key");
   const now = new Date().toISOString();
-  const cur = (await db.prepare("SELECT * FROM bills WHERE key = ?").bind(key).first()) || { key };
+  let cur = await db.prepare("SELECT * FROM bills WHERE key = ?").bind(key).first();
+  // The first change to a numbered bill whose information is still on its bill file: it all comes along, with who set it and when.
+  if (!cur && typeof body.from === "string" && /^\d{4}[A-Z0-9]{2,4}\/F-[A-Z0-9-]{1,20}$/.test(body.from) && body.from.split("/")[0] === key.split("/")[0]) {
+    const f = await db.prepare("SELECT * FROM bills WHERE key = ?").bind(body.from).first();
+    if (f && inScope(user, f, body.from, await eff(f, body.from))) cur = { ...f, key };
+  }
+  cur = cur || { key };
   const next = { ...cur };
   const meta = obj(cur.meta);
   const logs = [];
@@ -207,12 +250,22 @@ async function setBill(db, user, body, peopleAll) {
     if (!(f in body)) return;
     if (!canEdit(user, f)) throw new Error("not allowed: " + f);
     const v = [...new Set((Array.isArray(body[f]) ? body[f] : []).map(String))].filter(valid).slice(0, max);
-    if (JSON.stringify(v) !== JSON.stringify(arr(cur[f]))) {
+    if (JSON.stringify(v) !== JSON.stringify(arr(cur[f])) || (S && ["divisions", "departments", "assignees"].includes(f) && !(meta[f] && meta[f].at >= S.from))) {
       next[f] = JSON.stringify(v); meta[f] = { by: user.name, at: now }; logs.push(`${f}:${v.join(",") || "none"}`);
     }
   };
-  listField("departments", (d) => DEPTS.has(d), 5);
-  listField("divisions", (d) => DIV_RE.test(d) && !/^(ex|cu|fi)-/.test(d), 12); // Executive, Finance and Hive custom units are never bill designations
+  // Back to what the Routing Table says (and, for assignments, to each section's To people).
+  if (body.auto === "route" || body.auto === "assignees") {
+    const fs = body.auto === "route" ? ["divisions", "departments"] : ["assignees"];
+    if (!canEdit(user, fs[0])) throw new Error("not allowed: " + fs[0]);
+    for (const f of fs) if (meta[f]) { delete meta[f]; next[f] = null; logs.push(`${f}:auto`); }
+  }
+  // Only departments and sections on the Hive's list (Settings → Sections and their emails), plus any the bill already has.
+  const okDept = new Set([...(S ? S.depts.map((d) => d.id) : []), ...arr(cur.departments)]), okDiv = new Set([...(S ? S.list.filter((x) => x.bills).map((x) => x.id) : []), ...arr(cur.divisions)]);
+  listField("departments", (d) => okDept.has(d), 12);
+  listField("divisions", (d) => DIV_RE.test(d) && okDiv.has(d), 20);
+  // Changing the divisions takes the departments with them, unless the departments were picked by hand too.
+  if ("divisions" in body && !("departments" in body) && meta.departments && logs.some((l) => l.startsWith("divisions:"))) { delete meta.departments; next.departments = null; }
   listField("designations", (d) => DESIGNATIONS.has(d), 6);
   listField("assignees", (a) => NAME_RE.test(a) && peopleAll.includes(a), 10);
   if ("priority" in body) {
@@ -250,32 +303,55 @@ async function setBill(db, user, body, peopleAll) {
       logs.push(`cpos:${Object.entries(nextC).map(([c, x]) => c + "=" + x.pos).join(",") || "none"}`);
     }
   }
-  if ("note" in body) {
-    if (!canEdit(user, "note")) throw new Error("not allowed: note");
-    const v = String(body.note || "").slice(0, 5000);
-    if (v !== (cur.note || "")) { next.note = v; meta.note = { by: user.name, at: now }; logs.push(v ? "note:edited" : "note:cleared"); }
+  // Notes are added one at a time, signed and dated. "note" (the tracker import) adds it unless the bill already has it.
+  if ("addNote" in body || "note" in body || "delNote" in body) {
+    if (!canEdit(user, "note")) throw new Error("not allowed: notes");
+    let l = notesOf(cur); const n0 = JSON.stringify(l);
+    const t = String(("addNote" in body ? body.addNote : body.note) || "").trim().slice(0, 5000);
+    if (t && !l.some((n) => n.t === t) && noteText(l) !== t) { l = [...l, { id: hexId(6), by: user.name, at: now, t }].slice(-200); logs.push("note:added"); }
+    if (body.delNote) {
+      const n = l.find((x) => x.id === String(body.delNote));
+      if (n && user.role !== "admin" && n.by !== user.name) throw new Error("not allowed: someone else's note");
+      if (n) { l = l.filter((x) => x !== n); logs.push("note:removed"); }
+    }
+    if (JSON.stringify(l) !== n0) { next.notes = JSON.stringify(l); next.note = noteText(l); meta.note = { by: user.name, at: now }; }
   }
   // limited accounts may only change bills they can see, or add one of their departments to a bill
-  if (!inScope(user, cur, key)) {
+  if (!inScope(user, cur, key, await eff(cur, key))) {
     const before = arr(cur.departments), after = arr(next.departments);
     const onlyAdding = logs.every((l) => l.startsWith("departments:")) && before.every((d) => after.includes(d)) && inScope(user, next, key);
     if (!onlyAdding) throw new Error("not allowed: this bill");
   }
   if (!logs.length) return { changed: false, row: rowOut(user, cur) };
   next.meta = JSON.stringify(meta);
-  const stmts = [db.prepare(`INSERT INTO bills (key, departments, divisions, designations, priority, note, assignees, meta, position, ag_action, cpos)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const stmts = [db.prepare(`INSERT INTO bills (key, departments, divisions, designations, priority, note, assignees, meta, position, ag_action, cpos, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(key) DO UPDATE SET departments=excluded.departments, divisions=excluded.divisions, designations=excluded.designations,
-        priority=excluded.priority, note=excluded.note, assignees=excluded.assignees, meta=excluded.meta, position=excluded.position, ag_action=excluded.ag_action, cpos=excluded.cpos`)
+        priority=excluded.priority, note=excluded.note, assignees=excluded.assignees, meta=excluded.meta, position=excluded.position, ag_action=excluded.ag_action, cpos=excluded.cpos, notes=excluded.notes`)
     .bind(key, next.departments ?? null, next.divisions ?? null, next.designations ?? null, next.priority ?? null, next.note ?? null, next.assignees ?? null, next.meta,
-      next.position ?? null, next.ag_action ?? null, next.cpos ?? null)];
+      next.position ?? null, next.ag_action ?? null, next.cpos ?? null, next.notes ?? null)];
   for (const what of logs) stmts.push(db.prepare("INSERT INTO log (at, by, key, what) VALUES (?, ?, ?, ?)").bind(now, user.name, key, what.slice(0, 300)));
   await db.batch(stmts);
   return { changed: true, row: rowOut(user, next) };
 }
 
+// How the Hive routed a bill shows on the Bills page as its divisions (and their departments). divs null takes it back off,
+// unless someone has set the divisions by hand since.
+async function hiveToBill(db, id, divs, by, at) {
+  const key = id.split("/").slice(0, 2).join("/");
+  const cur = (await db.prepare("SELECT divisions, meta FROM bills WHERE key = ?").bind(key).first()) || {};
+  const meta = obj(cur.meta);
+  if (!divs) {
+    if (!meta.divisions || meta.divisions.src !== "hive") return [];
+    delete meta.divisions; delete meta.departments;
+  } else { meta.divisions = { by, at, src: "hive" }; delete meta.departments; }
+  return [db.prepare("INSERT INTO bills (key, divisions, departments, meta) VALUES (?, ?, NULL, ?) ON CONFLICT(key) DO UPDATE SET divisions=excluded.divisions, departments=NULL, meta=excluded.meta").bind(key, divs ? JSON.stringify(divs) : null, JSON.stringify(meta)),
+    db.prepare("INSERT INTO log (at, by, key, what) VALUES (?, ?, ?, ?)").bind(at, by, key, (divs ? `divisions:${divs.join(",")}` : "divisions:auto").slice(0, 300))];
+}
+
 // ---------------------------------------------------------------- email
 const EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/;
+const hexId = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 function cleanOpts(o, signedIn) {
   o = o && typeof o === "object" ? o : {};
@@ -362,7 +438,7 @@ async function hivePanelsFor(db, user) {
   if (user.section === "fi-finance" && !l.includes("finance")) l.push("finance");
   return l;
 }
-// "full" (admins, Can open the Hive, the Executive Team), "finance", "limited" (only the panels an admin turned on), "none".
+// "full" (admins, Can use the Hive, the Executive Team), "finance", "limited" (only the panels an admin turned on), "none".
 const hiveLevel = (panels) => (panels === "all" ? "full" : panels.includes("finance") ? "finance" : panels.length ? "limited" : "none");
 
 // ---- What each level is sent (SEC-004c). Every Hive response is built here from the person's permissions, so nothing
@@ -456,6 +532,11 @@ async function fnSummary(env, db, origin, session, level = "full") {
   return { bills: out };
 }
 
+// The session the site is on (the first one in data/index.json).
+async function firstSession(env, origin) {
+  try { const j = await (await env.ASSETS.fetch(new Request(origin + "/data/index.json"))).json(); return String(((j.sessions || [])[0] || {}).id || ""); } catch { return ""; }
+}
+
 // ---------------------------------------------------------------- handler
 export async function onRequest(context) {
   const { request, env, data } = context;
@@ -485,7 +566,7 @@ export async function onRequest(context) {
 
   // Files on Outreach items (redlines, the office's marked-up drafts, proposed language): download and upload.
   if (route === "file" || route.startsWith("file/")) {
-    if (!user || (user.role !== "admin" && !(user.perms && user.perms.outreach))) return bad("Sign in with Outreach access to open files.", 403);
+    if (!user || (user.role !== "admin" && !(user.perms && (user.perms.outreach || user.perms.interim)))) return bad("Sign in with Outreach access to open files.", 403);
     const fid = route.split("/")[1] || "";
     if (method === "GET" && fid) return fileResponse(db, fid);
     if (method === "POST" && request.headers.get("X-Docket") === "1") {
@@ -532,9 +613,15 @@ export async function onRequest(context) {
       if (!want || key.length < 20 || key !== want) return bad("Not allowed", 403);
       if (route === "cron/tracker" && method === "GET") {
         // Everything the workbook sync needs: where to write and the office's information on each bill.
-        const rows = (await db.prepare("SELECT key, departments, divisions, designations, priority, note, assignees, position, ag_action, cpos FROM bills").all()).results || [];
-        return json({ cfg: await trackerCfg(db), office: rows.map((r) => ({ key: r.key, departments: arr(r.departments), divisions: arr(r.divisions), designations: arr(r.designations),
-          note: r.note || "", assignees: arr(r.assignees), position: r.position || null, agAction: r.ag_action || "", cpos: obj(r.cpos), priority: r.priority || null })) });
+        const rows = (await db.prepare("SELECT key, departments, divisions, designations, priority, note, notes, meta, assignees, position, ag_action, cpos FROM bills").all()).results || [];
+        // Each bill's departments, divisions and people as the Bills page shows them: set by hand or in the Hive, or from the Routing Table.
+        const cfg = await trackerCfg(db), S = await loadSections(env, db, url.origin), who = await nameMap(env, db), pn = (u) => who[String(u).toLowerCase()] || u;
+        const ses = cfg.session || await firstSession(env, url.origin), auto = await autoMap(env, url.origin, S, ses), byKey = new Map(rows.map((r) => [r.key, r]));
+        const eff = {};
+        for (const k of new Set([...rows.map((r) => r.key).filter((k) => k.startsWith(ses + "/")), ...[...auto.keys()].map((n) => `${ses}/${n}`)])) { const e = effective(S, auto, byKey.get(k), k.split("/")[1]); eff[k] = { ...e, assignees: e.assignees.map(pn) }; }
+        const signed = (r) => notesOf(r).map((n) => `${n.t}${n.by ? ` (${pn(n.by)}${n.at ? ", " + n.at.slice(0, 10) : ""})` : ""}`).join("\n");
+        return json({ cfg, eff, names: { departments: Object.fromEntries(S.depts.map((d) => [d.id, d.name])), divisions: Object.fromEntries(S.list.map((d) => [d.id, d.name])) }, office: rows.map((r) => ({ key: r.key, departments: arr(r.departments), divisions: arr(r.divisions), designations: arr(r.designations),
+          note: signed(r), assignees: arr(r.assignees), position: r.position || null, agAction: r.ag_action || "", cpos: obj(r.cpos), priority: r.priority || null })) });
       }
       if (route === "cron/tracker-status" && method === "POST") {
         const v = { at: new Date().toISOString(), ok: !!body.ok, connected: !!body.connected, rows: Math.max(0, +body.rows || 0), error: String(body.error || "").slice(0, 400),
@@ -559,7 +646,10 @@ export async function onRequest(context) {
       }
       if (route === "cron/subs" && method === "GET") {
         const subs = (await db.prepare("SELECT * FROM email_subs WHERE confirmed = 1").all()).results || [];
-        const rows = (await db.prepare("SELECT key, departments, divisions, designations, priority, assignees FROM bills").all()).results || [];
+        const rows = (await db.prepare("SELECT key, departments, divisions, designations, priority, assignees, meta FROM bills").all()).results || [];
+        const S = await loadSections(env, db, url.origin), ses = await firstSession(env, url.origin), auto = await autoMap(env, url.origin, S, ses);
+        const have = new Set(rows.map((r) => r.key)), all = [...rows, ...[...auto.keys()].map((n) => ({ key: `${ses}/${n}`, only: true })).filter((r) => !have.has(r.key))]
+          .map((r) => ({ ...r, eff: r.key.startsWith(ses + "/") ? effective(S, auto, r, r.key.split("/")[1]) : null }));
         const out = [];
         for (const s of subs) {
           const o = cleanOpts(obj(s.opts), !!s.username);
@@ -568,8 +658,8 @@ export async function onRequest(context) {
             const u = await findUser(env, s.username);
             if (u) {
               const names = [u.name, (u.display || "").toLowerCase()].filter(Boolean);
-              rec.bills = rows.filter((r) => inScope(u, r, r.key) && (o.scope === "mine"
-                ? arr(r.assignees).some((a) => names.includes(String(a).toLowerCase()))
+              rec.bills = all.filter((r) => inScope(u, r, r.key, r.eff) && (o.scope === "mine"
+                ? (r.eff ? r.eff.assignees : arr(r.assignees)).some((a) => names.includes(String(a).toLowerCase()))
                 : arr(r.departments).length || arr(r.divisions).length || arr(r.designations).length || (r.priority && r.priority !== "notrelevant"))).map((r) => r.key);
             } else rec.bills = [];
           }
@@ -719,20 +809,25 @@ export async function onRequest(context) {
       const pr = await db.prepare("SELECT v FROM prefs WHERE username = ?").bind(user.name).first();
       const fw = await db.prepare("SELECT v FROM settings WHERE k = 'wrap_on'").first();
       const tc = canTracker(user) ? await trackerCfg(db) : null;
-      return json({ hivePanels: await hivePanelsFor(db, user), flags: { wrap: !!(fw && fw.v === "1") }, tracker: tc && tc.url ? { url: tc.url, name: tc.name } : null, user: user.name, display: user.display || "", email: user.email || "", first: user.first || "", last: user.last || "", title: user.title || "", phone: user.phone || "", role: user.role, perms: user.perms, source: user.source, section: user.section || "", names: await nameMap(env, db), staff: await staffList(env, db), orgDivs: await orgDivs(db), people: (await allPeople(env, db)).all, prefs: pr ? obj(pr.v) : {} });
+      const S = await loadSections(env, db, url.origin);
+      return json({ hivePanels: await hivePanelsFor(db, user), flags: { wrap: !!(fw && fw.v === "1") }, tracker: tc && tc.url ? { url: tc.url, name: tc.name } : null, user: user.name, display: user.display || "", email: user.email || "", first: user.first || "", last: user.last || "", title: user.title || "", phone: user.phone || "", role: user.role, perms: user.perms, source: user.source, section: user.section || "", names: await nameMap(env, db), staff: await staffList(env, db), sections: sectionsOut(S), aide: await aideContact(env, db), drafts: draftsReady(env) && !!(await msIdOf(db, user)), people: (await allPeople(env, db, toPeople(S))).all, prefs: pr ? obj(pr.v) : {} });
     }
     if (!user) return bad("Sign in required", 401);
 
     if (route === "state" && method === "GET") {
-      return json({ me: user.name, role: user.role, perms: user.perms, names: await nameMap(env, db), people: (await allPeople(env, db)).all, ...(await readState(db, user)) });
+      const S = await loadSections(env, db, url.origin);
+      return json({ me: user.name, role: user.role, perms: user.perms, names: await nameMap(env, db), sections: sectionsOut(S), aide: await aideContact(env, db), people: (await allPeople(env, db, toPeople(S))).all, ...(await readState(db, user, await scopeEff(env, db, url.origin, user))) });
     }
     if (route === "outreach") {
-      // Meetings, asks, testimony, amendments and interim items. Admins, and accounts with "Can use Outreach".
-      // Wish list, rumor bills and interim study items are the Interim tab ("Can use Interim"); the rest is Outreach.
-      const canOut = user.role === "admin" || !!user.perms.outreach, canInt = user.role === "admin" || !!user.perms.interim;
-      if (!canOut && !canInt) return bad("Ask an admin to turn on Outreach or Interim for your account.", 403);
-      const allowed = (k) => (INTERIM_KINDS.includes(k) ? canInt : k === "review" ? canOut || canInt : canOut);
-      const visible = async () => (await listOutreach(db)).filter((x) => allowed(x.kind));
+      // Everything on the Outreach tab, for admins and accounts with "Can use Outreach". An older account can have only the
+      // between-sessions part (wish list, rumored bills, study items). Everyone else with outreachView sees what was done on
+      // each bill, on the bill's page, and with testimony can build testimony there; they can't change anything else.
+      const canOut = user.role === "admin" || !!user.perms.outreach, canInt = canOut || !!user.perms.interim;
+      const canView = canOut || !!user.perms.outreachView, canTest = canOut || !!user.perms.testimony;
+      if (!canInt && !canView && !canTest) return bad("Ask an admin to turn on Outreach for your account.", 403);
+      const allowed = (k) => (k === "testimony" ? canTest : INTERIM_KINDS.includes(k) ? canInt : k === "review" ? canOut || canInt : canOut);
+      const onBill = (x) => !!x.bill || (x.bills || []).length > 0;
+      const visible = async () => (await listOutreach(db)).filter((x) => allowed(x.kind) || (canView && !["todo", ...INTERIM_KINDS].includes(x.kind) && onBill(x)));
       if (method === "GET") return json({ items: await visible() });
       await ensureOutreach(db);
       const t = new Date().toISOString();
@@ -744,11 +839,64 @@ export async function onRequest(context) {
         if (!allowed(cur.kind)) return bad("Your account can't change that.", 403);
         if (user.role !== "admin" && cur.by !== user.name) return bad("Only the person who added it, or an admin, can delete it.", 403);
         await db.prepare("DELETE FROM outreach WHERE id = ?").bind(id0).run();
-        const LBL = { meet: "a meeting", ask: "an ask", amend: "an amendment request", interim: "an interim study item", wish: "a wish list idea", rumor: "a rumored bill", review: "a draft review", testimony: "testimony" };
+        const LBL = { meet: "a meeting", ask: "an ask", amend: "an amendment request", interim: "an interim study item", wish: "a wish list idea", rumor: "a rumored bill", review: "a draft review", testimony: "testimony", other: "an entry", todo: "a to-do" };
         await logActivity(db, [{ by: who0, kind: cur.kind, item: id0, what: `Deleted ${LBL[cur.kind] || "an item"}`, title: "" }]);
         return json({ ok: true, items: await visible() });
       }
+      // A to-do that was checked off: take its line back out of the activity log (or put it back).
+      if (body.action === "todo-log") {
+        const cur = /^[0-9a-f]{16}$/.test(id0) ? await db.prepare("SELECT kind, data FROM outreach WHERE id = ?").bind(id0).first() : null;
+        if (!cur || !allowed(cur.kind)) return bad("That to-do is gone.", 404);
+        const d = obj(cur.data);
+        if (cur.kind === "todo") await db.prepare("UPDATE outreach SET data = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify({ ...d, nolog: !body.on }), t, id0).run();
+        await ensureActivity(db);
+        await db.prepare("DELETE FROM activity WHERE item = ? AND what LIKE 'Finished%'").bind(id0).run();
+        if (body.on) await logActivity(db, itemActivity(cur.kind, { ...d, done: false, dueDone: false }, { ...d, nolog: false }, who0, id0).filter((x) => /^Finished/.test(x.what)));
+        return json({ ok: true, items: await visible() });
+      }
+      // Something logged under a title of its own, once the bill is out: tie every entry under that title to the bill.
+      if (body.action === "link") {
+        const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x) => /^[0-9a-f]{16}$/.test(x)).slice(0, 200), bill = String(body.bill || "");
+        if (!ids.length || !KEY_RE.test(bill)) return bad("Pick the bill.");
+        const file = /\/F-/.test(bill), lines = []; let n = 0;
+        for (const id of ids) {
+          const cur = await db.prepare("SELECT kind, data FROM outreach WHERE id = ?").bind(id).first();
+          if (!cur || !allowed(cur.kind)) continue;
+          const d = obj(cur.data);
+          if (["meet", "other"].includes(cur.kind)) d.bills = [...new Set([...(d.bills || []), bill])]; else d.bill = bill;
+          if (["wish", "rumor"].includes(cur.kind)) d.status = file ? "filed" : "numbered";
+          if (cur.kind === "review") addLog(d, who0, "Linked to a bill");
+          await db.prepare("UPDATE outreach SET data = ?, updated_by = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(d), user.name, t, id).run();
+          if (!n++) lines.push({ by: who0, kind: cur.kind, item: id, title: String(body.title || "").slice(0, 200), what: "Linked to a bill", bills: [bill] });
+        }
+        await logActivity(db, lines);
+        return json({ ok: true, linked: n, items: await visible() });
+      }
+      // An email from Outreach: { to, cc, subject, body, bill, files: [ids], pdf }. how "eml": a file that opens in Outlook as a
+      // draft with everything attached. how "draft": saved straight into the person's own Outlook Drafts (once IT has set that up).
+      if (body.action === "email") {
+        if (!canOut && !canInt) return bad("Ask an admin to turn on Outreach for your account.", 403);
+        const m = { to: String(body.to || ""), cc: String(body.cc || ""), subject: String(body.subject || "").slice(0, 300), body: String(body.body || "").slice(0, 40000), attachments: [] }, missed = [];
+        const key = String(body.bill || "");
+        if (body.pdf && KEY_RE.test(key) && !/\/F-/.test(key)) {
+          const [ses, num] = key.split("/"), cp = await currentPdf(env, url.origin, ses, num);
+          const got = cp.pdf ? (await billPdfs([{ id: "x", session: ses, num, version: cp.version, meta: JSON.stringify({ pdf: cp.pdf }) }])).x : null;
+          if (got) m.attachments.push(got); else missed.push("the bill’s PDF");
+        }
+        const ids = (Array.isArray(body.files) ? body.files : []).map(String).filter((x) => /^[0-9a-f]{24}$/.test(x)).slice(0, 10);
+        for (const id of ids) { const f = await fileMeta(db, id); if (f) m.attachments.push({ filename: f.name, content: await fileBase64(db, id), type: f.type }); else missed.push("a file that was removed"); }
+        if (body.how === "files") return json({ ok: true, files: m.attachments, missed });
+        if (body.how === "draft") {
+          if (!draftsReady(env)) return bad("Saving to Outlook Drafts isn't set up yet.", 503);
+          const oid = await msIdOf(db, user);
+          if (!oid) return bad("Sign in with your office Microsoft account to save to your Outlook Drafts.", 403);
+          const d = await outlookDraft(env, oid, m);
+          return json({ ok: true, link: d.link, missed: [...missed, ...d.missed], attached: d.attached });
+        }
+        return json({ ok: true, eml: draftEml(m), missed, attached: m.attachments.map((x) => x.filename) });
+      }
       if (String(body.action || "").startsWith("review-")) {
+        if (!allowed("review")) return bad("Your account can't change that.", 403);
         // Draft review steps: send to divisions, remind, record an answer or a reply, mark it sent back, start the next version.
         await ensureReview(db);
         const row = /^[0-9a-f]{16}$/.test(id0) ? await db.prepare("SELECT id, kind, data FROM outreach WHERE id = ?").bind(id0).first() : null;
@@ -804,7 +952,7 @@ export async function onRequest(context) {
       if (body.action === "bulk") {
         // Importing a spreadsheet (the wish list): up to 300 new items in one go.
         if (body.kind !== "wish") return bad("Only wish list items can be imported.");
-        if (!canInt) return bad("Ask an admin to turn on Interim for your account.", 403);
+        if (!canInt) return bad("Ask an admin to turn on Outreach for your account.", 403);
         const list = (Array.isArray(body.items) ? body.items : []).slice(0, 300).map((x) => cleanItem("wish", x)).filter((d) => d.summary);
         if (!list.length) return bad("Nothing to import: every row needs a summary.");
         await db.batch(list.map((d) => db.prepare("INSERT INTO outreach (id, kind, data, by, created_at, updated_by, updated_at) VALUES (?, 'wish', ?, ?, ?, ?, ?)").bind(frand(8), JSON.stringify(d), user.name, t, user.name, t)));
@@ -813,18 +961,21 @@ export async function onRequest(context) {
       }
       const kind = String(body.kind || "");
       if (!OUT_KINDS[kind]) return bad("Unknown kind.");
-      if (!allowed(kind)) return bad(INTERIM_KINDS.includes(kind) ? "Ask an admin to turn on Interim for your account." : "Ask an admin to turn on Outreach for your account.", 403);
+      if (!allowed(kind)) return bad("Ask an admin to turn on Outreach for your account.", 403);
       const d = cleanItem(kind, body.item || {});
       if (kind === "meet" && !d.legs.length && !d.others) return bad("Add who you met with.");
       if (kind === "ask" && (!d.leg || !d.ask)) return bad("Pick the legislator and write the ask.");
       if (kind === "testimony" && !d.bill) return bad("Pick the bill.");
-      if (kind === "amend" && (!d.bill || !d.change)) return bad("Pick the bill and describe the change.");
+      if (kind === "amend" && ((!d.bill && !d.subj) || !d.change)) return bad("Pick the bill (or give it a title) and describe the change.");
+      if (kind === "other" && !d.what) return bad("Write what happened.");
+      if (kind === "todo" && !d.text) return bad("Write what needs doing.");
       if (kind === "interim" && (!d.com || !d.topic)) return bad("Pick the interim committee and the topic.");
       if (kind === "wish" && !d.summary) return bad("Write a short summary of the idea.");
       if (kind === "rumor" && !d.summary) return bad("Write what the bill would do, in a line.");
       if (kind === "review" && !d.bill && !d.title) return bad("Pick the bill or bill file, or name the draft.");
       const cur = /^[0-9a-f]{16}$/.test(id0) ? await db.prepare("SELECT id, kind, data FROM outreach WHERE id = ?").bind(id0).first() : null;
       if (cur && cur.kind !== kind) return bad("That item is a different kind.");
+      if (kind === "todo") { const was = cur ? obj(cur.data) : {}; d.doneAt = d.done ? (was.done && was.doneAt) || t : ""; d.doneBy = d.done ? (was.done && was.doneBy) || who0 : ""; d.nolog = !!was.nolog && d.done; }
       if (kind === "review") {
         if (cur) keepServer(d, obj(cur.data));
         else { if (!d.received) d.received = t.slice(0, 10); addLog(d, user.display || user.name, `Draft received${d.version ? " (" + d.version + ")" : ""}${d.from ? " from " + d.from : ""}`); }
@@ -855,13 +1006,14 @@ export async function onRequest(context) {
       return json({ ok: true });
     }
     if (route === "bill" && method === "POST") {
-      const r = await setBill(db, user, body, (await allPeople(env, db)).all);
+      const S = await loadSections(env, db, url.origin);
+      const r = await setBill(db, user, body, (await allPeople(env, db, toPeople(S))).all, S, await scopeEff(env, db, url.origin, user));
       return json({ ok: true, ...r });
     }
     // ---------------- Admin → Import bill tracker: the office's Excel tracker into the office fields, with undo
     if (route === "bills/import" && method === "POST") {
       if (user.role !== "admin") return bad("Only an admin can import the bill tracker.", 403);
-      const COLS = ["departments", "divisions", "designations", "priority", "note", "assignees", "meta", "position", "ag_action", "cpos"];
+      const COLS = ["departments", "divisions", "designations", "priority", "note", "assignees", "meta", "position", "ag_action", "cpos", "notes"];
       const t = new Date().toISOString();
       if (body.undo) {
         const s = await db.prepare("SELECT v FROM settings WHERE k = 'import_undo'").first();
@@ -880,14 +1032,15 @@ export async function onRequest(context) {
       }
       const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 3000).filter((r) => r && KEY_RE.test(String(r.key || "")) && r.patch && typeof r.patch === "object");
       if (!rows.length) return bad("Nothing to import.");
-      const people = (await allPeople(env, db)).all;
+      const S = await loadSections(env, db, url.origin);
+      const people = (await allPeople(env, db, toPeople(S))).all;
       const prev = [], results = { changed: 0, same: 0, errors: [] };
       for (const r of rows) {
         const cur = await db.prepare(`SELECT key, ${COLS.join(", ")} FROM bills WHERE key = ?`).bind(r.key).first();
         const allowed = ["position", "departments", "divisions", "cpos", "assignees", "note", "agAction", "priority"];
         const patch = Object.fromEntries(Object.entries(r.patch).filter(([k]) => allowed.includes(k)));
         try {
-          const out = await setBill(db, user, { key: r.key, ...patch }, people);
+          const out = await setBill(db, user, { key: r.key, ...patch }, people, S);
           if (out.changed === false) results.same++; else { results.changed++; prev.push({ key: r.key, row: cur || null }); }
         } catch (e) { results.errors.push(`${r.key}: ${String(e.message || e).slice(0, 120)}`); }
       }
@@ -963,7 +1116,7 @@ export async function onRequest(context) {
       const key = url.searchParams.get("key") || "";
       if (!KEY_RE.test(key)) return bad("bad key");
       const row = await db.prepare("SELECT * FROM bills WHERE key = ?").bind(key).first();
-      if (!inScope(user, row, key)) return json({ log: [] });
+      if (!inScope(user, row, key, await (await scopeEff(env, db, url.origin, user))(row, key))) return json({ log: [] });
       let rows = (await db.prepare("SELECT at, by, what FROM log WHERE key = ? ORDER BY id DESC LIMIT 50").bind(key).all()).results || [];
       if (user.role !== "admin" && !user.perms.seePriority) rows = rows.filter((r) => !/^(priority|flag):/.test(r.what));
       if (user.role !== "admin" && !user.perms.seeNotes) rows = rows.filter((r) => !/^note:/.test(r.what));
@@ -1026,7 +1179,7 @@ export async function onRequest(context) {
         // Signed-in accounts without Hive access see the column at the "limited" level: status only.
         return json(await fnSummary(env, db, url.origin, String(url.searchParams.get("session") || ""), level === "none" ? "limited" : level));
       }
-      if (level === "none") return bad("Your account can't open the Hive. Ask an admin.", 403);
+      if (level === "none") return bad("Your account can't use the Hive. Ask an admin.", 403);
       // Without full access: look at what's turned on, never route, remind or change settings. Finance can also
       // mark answers reviewed and entered in FiNS, and download the answered fiscal notes.
       const limited = level !== "full";
@@ -1057,6 +1210,7 @@ export async function onRequest(context) {
         const allReqs = see("board") ? (await db.prepare("SELECT division, status, sent_at, answered_at FROM hive_requests WHERE sent_at IS NOT NULL").all()).results || [] : [];
         await touch().run();
         const out = {
+          sections: sectionsOut(await loadSections(env, db, url.origin)),
           cards: cards.map((c) => hiveCardOut(c, level, panels)),
           requests: reqs.map((r) => hiveReqOut(r, level)),
           stats: allReqs, contacts: {}, sectionEmails: {},
@@ -1114,7 +1268,7 @@ export async function onRequest(context) {
           db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id),
         ];
         for (const d of divs) stmts.push(db.prepare("INSERT INTO hive_requests (id, card_id, division, token, status, queued_at, poc) VALUES (?, ?, ?, ?, 'queued', ?, ?)").bind(frand(8), id, d, frand(20), t, user.name));
-        stmts.push(logFn(db, id, user.name, `routed to ${divs.join(", ")}${kept ? " (kept the suggestion)" : ai.divs.length ? " (changed the suggestion " + ai.divs.join(", ") + ")" : ""}`), touch());
+        stmts.push(logFn(db, id, user.name, `routed to ${divs.join(", ")}${kept ? " (kept the suggestion)" : ai.divs.length ? " (changed the suggestion " + ai.divs.join(", ") + ")" : ""}`), touch(), ...await hiveToBill(db, id, divs, user.name, t));
         await db.batch(stmts);
         return json({ ok: true });
       }
@@ -1126,7 +1280,21 @@ export async function onRequest(context) {
         if (cur && !["new", "cleared", "excluded", "queued"].includes(cur.status)) return bad("That bill was already sent.", 409);
         if (undo) {
           if (!cur || !["cleared", "excluded"].includes(cur.status)) return json({ ok: true, already: true });
-          await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id), db.prepare("UPDATE hive_cards SET status = 'new' WHERE id = ? AND src = 'fins'").bind(id), logFn(db, id, user.name, "put back in the inbox"), touch()]);
+          await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id), db.prepare("UPDATE hive_cards SET status = 'new' WHERE id = ? AND src = 'fins'").bind(id), logFn(db, id, user.name, "put back in the inbox"), touch(), ...await hiveToBill(db, id, null, user.name, t)]);
+          return json({ ok: true });
+        }
+        // Left out → Put it in Answered: the office answers for itself, with a short note on whether there was an impact.
+        if (body.answered === true) {
+          if (!cur || !["cleared", "excluded"].includes(cur.status)) return bad("Only a bill that was left out can be answered this way.", 409);
+          if (!["yes", "no"].includes(body.impact)) return bad("Pick whether there was an impact.");
+          const note = String(body.note || "").trim().slice(0, 2000);
+          if (!note) return bad("Write a quick note.");
+          const yes = body.impact === "yes", by = user.display || user.name;
+          await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND (status = 'queued' OR division = ?)").bind(id, OFFICE_UNIT),
+            db.prepare("INSERT INTO hive_requests (id, card_id, division, token, status, answered_at, answer, poc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(frand(8), id, OFFICE_UNIT, frand(20), yes ? "impact" : "no_impact", t,
+              JSON.stringify({ office: true, by, notes: note, ...(yes ? { state: { yes: "yes", why: note }, on: 0, one: 0, amount: 0 } : {}) }), user.name),
+            db.prepare("UPDATE hive_cards SET status = 'answered', poc = ?, updated_at = ? WHERE id = ?").bind(user.name, t, id),
+            logFn(db, id, user.name, `moved from Left out to Answered: ${yes ? "there was an impact" : "no impact"}. ${note}`), touch()]);
           return json({ ok: true });
         }
         // "out": leave the bill out of the fiscal note process entirely (flagged, kept off the Inbox until put back).
@@ -1139,7 +1307,7 @@ export async function onRequest(context) {
           db.prepare(`INSERT INTO hive_cards (id, session, num, version, title, status, ai, divisions, poc, routed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET status=excluded.status, poc=excluded.poc, updated_at=excluded.updated_at`).bind(id, f.session, f.num, f.version, String(f.title || "").slice(0, 300), st, JSON.stringify(f.ai), user.name, t, t, t),
           db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND status = 'queued'").bind(id),
-          logFn(db, id, user.name, st === "excluded" ? "left out of the fiscal note process" : "no fiscal note request needed"), touch()]);
+          logFn(db, id, user.name, st === "excluded" ? "left out of the fiscal note process" : "no fiscal note request needed"), touch(), ...await hiveToBill(db, id, null, user.name, t)]);
         return json({ ok: true });
       }
       if (route === "hive/opts" && method === "POST") {
@@ -1165,7 +1333,7 @@ export async function onRequest(context) {
         const left = ((await db.prepare("SELECT status FROM hive_requests WHERE card_id = ? AND status <> 'rerouted'").bind(id).all()).results || []);
         if (!left.length) {
           await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id),
-            db.prepare("UPDATE hive_cards SET status = 'new', divisions = '[]', updated_at = ? WHERE id = ? AND src = 'fins'").bind(t, id), logFn(db, id, user.name, "back in the Inbox")]);
+            db.prepare("UPDATE hive_cards SET status = 'new', divisions = '[]', updated_at = ? WHERE id = ? AND src = 'fins'").bind(t, id), logFn(db, id, user.name, "back in the Inbox"), ...await hiveToBill(db, id, null, user.name, t)]);
           return json({ ok: true, inbox: true });
         }
         await settleCard(db, id);
@@ -1202,6 +1370,9 @@ export async function onRequest(context) {
         stmts.push(db.prepare("INSERT INTO hive_requests (id, card_id, division, token, status, queued_at, poc, reroute_of) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)").bind(frand(8), id, div, frand(20), t, user.name, from || null));
         stmts.push(db.prepare("UPDATE hive_cards SET status = 'queued', updated_at = ? WHERE id = ?").bind(t, id));
         stmts.push(logFn(db, id, user.name, `rerouted to ${div}`), touch());
+        // The Bills page follows: the section that said it was the wrong place comes off, the new one goes on.
+        const still = ((await db.prepare("SELECT id, division, status FROM hive_requests WHERE card_id = ?").bind(id).all()).results || []).filter((q) => q.status !== "rerouted" && !wrongs.some((w) => (!from || w.id === from) && w.id === q.id)).map((q) => q.division);
+        stmts.push(...await hiveToBill(db, id, [...new Set([...still, div])], user.name, t));
         await db.batch(stmts);
         return json({ ok: true });
       }
@@ -1239,23 +1410,92 @@ export async function onRequest(context) {
       // Sections and their emails → Remove: the section comes off the routing table and the list, and its emails go.
       // Requests already sent to it keep their answers (and their reminders go to the addresses they were sent to).
       if (route === "hive/section" && method === "POST" && body.action === "remove") {
-        const id = hiveUnit(String(body.id || ""));
+        const id = String(body.id || "");
         if (!DIV_RE.test(id)) return bad("Bad section");
+        if (FIXED_SECTIONS.includes(id)) return bad("The site gives this position its own access, so it can't be removed. You can rename it, or turn off its bills.");
+        let inIt = []; try { inIt = (await db.prepare("SELECT name, username FROM users WHERE section = ? AND disabled = 0 LIMIT 3").bind(id).all()).results || []; } catch { /* no accounts yet */ }
+        if (inIt.length) return bad(`${inIt.map((u) => u.name || u.username).join(", ")} ${inIt.length === 1 ? "has" : "have"} this section on their account. Move ${inIt.length === 1 ? "them" : "those accounts"} first (Admin → Accounts → Edit).`, 409);
         const scfg = await siteConfig(env, url.origin);
         const cus = await customUnits(db, scfg), hid = await hiddenUnits(db), cr = await codeRoutes(db);
         const stmts = [db.prepare("DELETE FROM hive_contacts WHERE division = ?").bind(id)];
         if (cus.some((d) => d.id === id)) stmts.push(db.prepare("UPDATE settings SET v = ?, by = ?, at = ? WHERE k = 'hive_customdivs'").bind(JSON.stringify(cus.filter((d) => d.id !== id).map(({ id: i, name }) => ({ id: i, name }))), user.name, t));
-        if (permSections(scfg).some((d) => d.id === id)) { hid.add(id); stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_hidden', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify([...hid]), user.name, t)); }
+        if (permSections(scfg).some((d) => d.id === id) || (scfg.divisions || []).some((d) => d.id === id && ["executive", "admin"].includes(d.dept))) { hid.add(id); stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_hidden', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify([...hid]), user.name, t)); }
         const kept = cr.rows.map((r) => ({ ...r, divs: (r.divs || []).filter((d) => d !== id) }));
         const n = cr.rows.filter((r) => (r.divs || []).includes(id)).length;
         if (n) stmts.push(putRoutes(db, kept, cr.file, user.name, t));
         const kl = await keptUnits(db);
         if (kl.delete(id)) stmts.push(putKept(db, kl, user.name, t));
+        const sp = await sectionPrefs(db);
+        if (sp.sec[id]) { delete sp.sec[id]; stmts.push(putSections(db, sp, user.name, t)); }
         const wr = await wordRoutes(db);
         if (wr.rows.some((r) => (r.divs || []).includes(id))) stmts.push(putWords(db, wr.rows.map((r) => ({ ...r, divs: (r.divs || []).filter((d) => d !== id) })), user.name, t));
         stmts.push(logFn(db, "_settings", user.name, `removed the section ${id}${n ? ` (off ${n} routing row${n === 1 ? "" : "s"})` : ""}`));
         await db.batch(stmts);
         return json({ ok: true, rows: n });
+      }
+      // Sections and their emails: add a section or change one. { id?, name, dept, bills, send, cc }. A section can be one that
+      // bills are routed to (it needs someone on the To line) or one that never gets bills, for accounts and contacts.
+      if (route === "hive/section" && method === "POST") {
+        const EMAIL_ONE = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/;
+        const ppl = (l) => { const seen = new Set(), out = []; for (const x of Array.isArray(l) ? l : []) { const e = String((x && x.e) || "").trim().toLowerCase(), n = String((x && x.n) || "").trim().slice(0, 80); if (EMAIL_ONE.test(e) && !seen.has(e)) { seen.add(e); out.push({ n, e }); } } return out.slice(0, 15); };
+        const S = await loadSections(env, db, url.origin), scfg = await siteConfig(env, url.origin), prefs = await sectionPrefs(db), stmts = [];
+        const name = String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 80), dept = String(body.dept || ""), bills = body.bills === true, send = ppl(body.send), cc = ppl(body.cc);
+        let id = String(body.id || "");
+        if (!name) return bad("Give the section a name.");
+        if (dept && !S.depts.some((d) => d.id === dept)) return bad("Pick a department.");
+        if (S.list.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) return bad("There's already a section with that name.");
+        const cur = S.list.find((x) => x.id === id), hid = await hiddenUnits(db), cus = await customUnits(db, scfg);
+        if (id && !cur) return bad("That section is gone. Reload the page.", 404);
+        if (bills && !send.length && !(cur && cur.bills)) return bad("Add at least one email address to send requests to, or choose “Doesn’t get bills.”");
+        if (bills && /^ex-/.test(id) && id !== EXEC_UNIT) return bad("Bills for the Executive Team go to the Executive section. Put this person on its To line instead.");
+        if (!cur) {
+          // A name the site already knows (a section someone removed, or one of the office's divisions) comes back as itself.
+          const base = [...permSections(scfg), ...(scfg.divisions || [])].find((d) => String(d.name).toLowerCase() === name.toLowerCase());
+          if (base) id = base.id;
+          else {
+            if (cus.length >= 80) return bad("That's the most sections this list holds.");
+            id = `cu-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "unit"}-${frand(2)}`;
+            cus.push({ id, name });
+          }
+          if (hid.delete(id)) stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_hidden', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify([...hid]), user.name, t));
+        }
+        const cu = cus.find((d) => d.id === id);
+        if (cu) { cu.name = name; stmts.push(db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('hive_customdivs', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(cus.map(({ id: i, name: n }) => ({ id: i, name: n }))), user.name, t)); }
+        const orig = [...permSections(scfg), ...(scfg.divisions || [])].find((d) => d.id === id);
+        prefs.sec[id] = { dept, bills, ...(orig && orig.name !== name ? { name } : {}) };
+        stmts.push(putSections(db, prefs, user.name, t));
+        stmts.push(db.prepare("INSERT INTO hive_contacts (division, emails, by, at) VALUES (?, ?, ?, ?) ON CONFLICT(division) DO UPDATE SET emails=excluded.emails, by=excluded.by, at=excluded.at").bind(id, JSON.stringify({ send, cc }), user.name, t));
+        let rowsOff = 0;
+        if (cur && cur.bills && !bills) { // no bills anymore: it comes off the Routing Table
+          const cr = await codeRoutes(db), wr = await wordRoutes(db), off = (l) => l.map((x) => ({ ...x, divs: (x.divs || []).filter((d) => d !== id) }));
+          rowsOff = [...cr.rows, ...wr.rows].filter((x) => (x.divs || []).includes(id)).length;
+          if (rowsOff) stmts.push(putRoutes(db, off(cr.rows), cr.file, user.name, t), putWords(db, off(wr.rows), user.name, t));
+        }
+        stmts.push(logFn(db, "_settings", user.name, `${cur ? "changed" : "added"} the section ${name}: ${dept ? (S.depts.find((d) => d.id === dept) || {}).name : "no department"}, ${bills ? "gets bills" : "doesn't get bills"}`));
+        await db.batch(stmts);
+        await refreshOpenRequests(db, [id]);
+        return json({ ok: true, id, rows: rowsOff });
+      }
+      // The departments sections belong to: rename, recolor, reorder, add or remove. { depts: [{ id?, name, color }] }
+      if (route === "hive/depts" && method === "POST") {
+        const S = await loadSections(env, db, url.origin), prefs = await sectionPrefs(db), seen = new Set(), names = new Set(), out = [];
+        for (const d of (Array.isArray(body.depts) ? body.depts : []).slice(0, 20)) {
+          const name = String((d && d.name) || "").replace(/\s+/g, " ").trim().slice(0, 60);
+          if (!name) return bad("Every department needs a name.");
+          if (names.has(name.toLowerCase())) return bad(`There are two departments named ${name}.`);
+          names.add(name.toLowerCase());
+          let id = String((d && d.id) || "");
+          if (!S.depts.some((x) => x.id === id)) { const b0 = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+|-+$/g, "").slice(0, 24) || "dept"; id = b0; for (let n = 2; seen.has(id) || S.depts.some((x) => x.id === id); n++) id = `${b0}-${n}`; }
+          if (!DEPT_ID.test(id) || seen.has(id)) continue;
+          seen.add(id);
+          out.push({ id, name, color: /^#[0-9a-f]{6}$/i.test((d && d.color) || "") ? d.color.toLowerCase() : NEW_DEPT_COLORS[out.length % NEW_DEPT_COLORS.length] });
+        }
+        if (!out.length) return bad("Keep at least one department.");
+        const gone = S.depts.filter((d) => !seen.has(d.id)), used = gone.find((d) => S.list.some((x) => x.dept === d.id));
+        if (used) return bad(`${used.name} still has sections in it. Move them to another department first.`, 409);
+        prefs.depts = out;
+        await db.batch([putSections(db, prefs, user.name, t), logFn(db, "_settings", user.name, `departments: ${out.map((d) => d.name).join(", ")}`)]);
+        return json({ ok: true, depts: out });
       }
       // Waiting → Remove: take a sent bill back out (its open requests are withdrawn, so their email links stop
       // working, and any answers already in are cleared) and put it back in the Inbox to route again.
@@ -1264,11 +1504,13 @@ export async function onRequest(context) {
         if (!ID_RE.test(id)) return bad("Bad card");
         const c = await db.prepare("SELECT status FROM hive_cards WHERE id = ?").bind(id).first();
         if (!c) return json({ ok: true, already: true });
-        if (!["sent", "queued", "attention"].includes(c.status)) return bad("Only bills that are still waiting can be sent back.", 409);
+        // A bill the office answered itself (from Left out) can go back too; one a section answered can't.
+        const own = c.status === "answered" && !((await db.prepare("SELECT COUNT(*) AS n FROM hive_requests WHERE card_id = ? AND division <> ?").bind(id, OFFICE_UNIT).first()) || {}).n;
+        if (!own && !["sent", "queued", "attention"].includes(c.status)) return bad("Only bills that are still waiting can be sent back.", 409);
         const n = ((await db.prepare("SELECT COUNT(*) AS n FROM hive_requests WHERE card_id = ? AND answered_at IS NOT NULL AND status <> 'rerouted'").bind(id).first()) || {}).n || 0;
         await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id),
           db.prepare("UPDATE hive_cards SET status = 'new', divisions = '[]', sent_at = NULL, rem_pause = NULL, updated_at = ? WHERE id = ? AND src = 'fins'").bind(t, id),
-          logFn(db, id, user.name, `taken back from Waiting and put back in the Inbox${n ? ` (${n} answer${n === 1 ? "" : "s"} cleared)` : ""}`), touch()]);
+          logFn(db, id, user.name, `${own ? "taken out of Answered" : "taken back from Waiting"} and put back in the Inbox${n ? ` (${n} answer${n === 1 ? "" : "s"} cleared)` : ""}`), touch(), ...await hiveToBill(db, id, null, user.name, t)]);
         return json({ ok: true });
       }
       if (route === "hive/customdiv" && method === "POST") {
@@ -1644,11 +1886,13 @@ export async function onRequest(context) {
 
     // ---------------- Outreach and Interim: the activity log
     if (route === "activity" && method === "GET") {
-      if (user.role !== "admin" && !user.perms.outreach && !user.perms.interim) return bad("Ask an admin to turn on Outreach or Interim for your account.", 403);
+      // Without Outreach itself: only one bill's lines, for its page.
+      const only = user.role !== "admin" && !user.perms.outreach && !user.perms.interim;
+      if (only && !(user.perms.outreachView && KEY_RE.test(url.searchParams.get("bill") || ""))) return bad("Ask an admin to turn on Outreach for your account.", 403);
       const tab = url.searchParams.get("tab") || "";
-      const kinds = tab === "interim" ? INTERIM_KINDS.concat(["review"]) : tab === "outreach" ? ["meet", "ask", "amend", "testimony", "review"] : null;
+      const kinds = tab === "interim" ? INTERIM_KINDS.concat(["review"]) : tab === "outreach" ? ["meet", "ask", "amend", "testimony", "review", "other", "todo"] : null;
       let rows = await listActivity(db, { leg: url.searchParams.get("leg") || "", bill: url.searchParams.get("bill") || "", item: url.searchParams.get("item") || "", kinds, limit: +url.searchParams.get("limit") || 200, before: url.searchParams.get("before") || "" });
-      const canOut = user.role === "admin" || !!user.perms.outreach, canInt = user.role === "admin" || !!user.perms.interim;
+      const canOut = user.role === "admin" || !!user.perms.outreach || only, canInt = user.role === "admin" || !!user.perms.outreach || !!user.perms.interim;
       rows = rows.filter((r) => (INTERIM_KINDS.includes(r.kind) ? canInt : r.kind === "review" || !r.kind ? true : canOut));
       return json({ activity: rows });
     }
@@ -1876,6 +2120,7 @@ export async function onRequest(context) {
     }
 
     // ---------------- admins: invitations (permissions chosen up front, no approval needed)
+    const deptOf = async (id) => ((await loadSections(env, db, url.origin)).list.find((x) => x.id === String(id || "")) || {}).dept;
     if (route === "invites") {
       if (user.role !== "admin") return bad("Only an admin can do that.", 403);
       await ensureUsersTable(db);
@@ -1898,7 +2143,7 @@ export async function onRequest(context) {
       const expires = new Date(Date.now() + 14 * 864e5).toISOString();
       await db.prepare("DELETE FROM invites WHERE lower(email) = ? AND used_at IS NULL").bind(email).run();
       await db.prepare("INSERT INTO invites (token, email, first, last, section, role, perms, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(token, email, first, last, String(body.section || "").slice(0, 60), role, JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || "")))), user.name, now, expires).run();
+        .bind(token, email, first, last, String(body.section || "").slice(0, 60), role, JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || ""), await deptOf(body.section)))), user.name, now, expires).run();
       return json({ ok: true, token, expires });
     }
     // ---------------- admins: account requests from the landing page
@@ -1918,7 +2163,7 @@ export async function onRequest(context) {
       if (body.action === "approve") {
         if (parseEnvAdmins(env).has(r.username) || await db.prepare("SELECT 1 FROM users WHERE username = ?").bind(r.username).first()) return bad("Someone already has that username.");
         const role = roleOf(body.role), section = String(body.section ?? r.section ?? "").slice(0, 60); // the admin can correct the section they asked for
-        const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(section)));
+        const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(section, await deptOf(section))));
         await db.batch([
           db.prepare("INSERT INTO users (username, pass, role, perms, name, email, ver, disabled, created_at, created_by, first, last, section) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)")
             .bind(r.username, r.pass, role, perms, `${r.first} ${r.last}`.trim(), r.email, now, user.name, r.first, r.last, section),
@@ -1932,34 +2177,6 @@ export async function onRequest(context) {
     }
 
     // ---------------- admins
-    // Admin → Office divisions: add a division to a department, or take one off the lists (and bring it back).
-    if (route === "orgdivs" && method === "POST") {
-      if (user.role !== "admin") return bad("Only an admin can do that.", 403);
-      const cfg = await (await env.ASSETS.fetch(new Request(url.origin + "/config.json"))).json().catch(() => ({ departments: [], divisions: [] }));
-      const cur = await orgDivs(db);
-      const t = new Date().toISOString();
-      if (body.action === "add") {
-        const name = String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 80), dept = String(body.dept || "");
-        if (!name) return bad("Give the division a name.");
-        if (!(cfg.departments || []).some((d) => d.id === dept)) return bad("Pick a department.");
-        if ([...(cfg.divisions || []), ...cur.add].some((d) => String(d.name).toLowerCase() === name.toLowerCase() && d.dept === dept)) return bad("That department already has a division with that name.");
-        if (cur.add.length >= 80) return bad("That's the most divisions this list holds (80).");
-        const id = `od-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "div"}-${frand(2)}`;
-        cur.add.push({ id, dept, name });
-      } else if (body.action === "hide" || body.action === "show") {
-        const id = String(body.id || "");
-        if (![...(cfg.divisions || []), ...cur.add].some((d) => d.id === id)) return bad("That division isn't on the list.", 404);
-        if (["ex-cdag", "ex-der", "ex-intern", "ex-lead-intern", "ex-executive", AIDE_SECTION].includes(id)) return bad("That section is built in and can't be taken off.");
-        cur.hide = body.action === "hide" ? [...new Set([...cur.hide, id])] : cur.hide.filter((x) => x !== id);
-      } else if (body.action === "delete") {
-        const id = String(body.id || "");
-        const inUse = await db.prepare("SELECT username FROM users WHERE section = ? LIMIT 1").bind(id).first();
-        if (inUse) return bad("Someone's account is in that division. Take it off the list instead, or move them first.", 409);
-        cur.add = cur.add.filter((d) => d.id !== id); cur.hide = cur.hide.filter((x) => x !== id);
-      } else return bad("Unknown action");
-      await db.prepare("INSERT INTO settings (k, v, by, at) VALUES ('org_divs', ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, by=excluded.by, at=excluded.at").bind(JSON.stringify(cur), user.name, t).run();
-      return json({ ok: true, orgDivs: cur });
-    }
     if (route === "users" || route === "people") {
       if (user.role !== "admin") return bad("Only an admin can do that.", 403);
       if (route === "people" && method === "POST") {
@@ -1996,7 +2213,7 @@ export async function onRequest(context) {
         const cur = await db.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
         if (body.action === "save") {
           const role = roleOf(body.role);
-          const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || ""))));
+          const perms = JSON.stringify(cleanPerms(body.perms || presetPerms(String(body.section || ""), await deptOf(body.section))));
           const name = String(body.name || "").slice(0, 80), email = String(body.email || "").slice(0, 120);
           const section = String(body.section || "").slice(0, 60);
           const pw = body.password ? String(body.password) : "";
@@ -2031,6 +2248,7 @@ export async function onRequest(context) {
     const m = String(e.message || e);
     if (m.startsWith("bad ") || m.startsWith("not allowed")) return bad(m.replace("not allowed: ", "Your account can't change ").replace(/^bad /, "Bad "), m.startsWith("not allowed") ? 403 : 400);
     if (m.startsWith("Email isn't set up") || m.startsWith("Resend")) return bad(m, 503);
+    if (env.DEBUG_ERRORS) console.error(e);
     return bad("Something went wrong saving that", 500);
   }
 }
