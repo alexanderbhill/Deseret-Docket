@@ -94,13 +94,13 @@ APP.settings = (el) => {
 };
 /* The guide and checklists, all in one place. This is the only place they're edited; Retinue just shows them. */
 APP.guide = (el) => {
-  const lists = DB().retinue.lists, folded = UI.folded ||= {}; // tiles folded shut, until the page is reloaded
-  const tile = (id, t, note, body) => `<details class="card fold" data-fold="${id}" ${folded[id] ? '' : 'open'}><summary><h2>${esc(t)}</h2><span class="small muted">${note}</span></summary><div class="foldbody">${body}</div></details>`;
+  const lists = DB().retinue.lists, unfolded = UI.unfolded ||= {}; // tiles start folded; the ones you open stay open until the page is reloaded
+  const tile = (id, t, note, body) => `<details class="card fold" data-fold="${id}" ${unfolded[id] ? 'open' : ''}><summary><h2>${esc(t)}</h2><span class="small muted">${note}</span></summary><div class="foldbody">${body}</div></details>`;
   el.innerHTML = `<div class="grid2 top">${Object.entries(CHECKLISTS).map(([id, [t]]) => tile(id, t, plural(checklist(id).length, 'item'), `
       ${checklist(id).map((x, i, a) => `<div class="clrow"><input data-li="${id}:${i}" value="${esc(x)}" aria-label="Item ${i + 1}"><button class="btn sm" data-lup="${id}:${i}" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="btn sm" data-ldn="${id}:${i}" aria-label="Move down" ${i < a.length - 1 ? '' : 'disabled'}>↓</button><button class="btn sm danger" data-lrm="${id}:${i}" aria-label="Remove ${esc(x)}">Remove</button></div>`).join('') || '<p class="small muted">Nothing on this list yet.</p>'}
       <form class="clrow" data-ladd="${id}"><input placeholder="Add an item" aria-label="Add an item to ${esc(t)}"><button class="btn sm primary">Add</button></form>${lists[id] ? `<div class="row"><button class="btn sm" data-lorig="${id}">Back to the original</button></div>` : ''}`)).join('')}</div>
     ${tile('guide', 'The aide-de-camp guide', plural(RET_SECTIONS.length, 'section'), `<p class="desc">Every section on the Retinue tab. Edit the wording, headings, lists and links.</p>${RET_SECTIONS.map(([k, t, h]) => `<div class="item"><div class="body"><b>${esc(guideText('ret:' + k, t, h)[0])}</b>${DB().guide['ret:' + k] ? ' <span class="pill muted">edited</span>' : ''}</div><div class="acts"><a class="btn sm" href="#retinue-${k}">View</a><button class="btn sm primary" data-ged="${k}">${ui('pencil')}Edit</button></div></div>`).join('')}`)}`;
-  $$('[data-fold]', el).forEach((d) => d.ontoggle = () => { folded[d.dataset.fold] = !d.open; });
+  $$('[data-fold]', el).forEach((d) => d.ontoggle = () => { unfolded[d.dataset.fold] = d.open; });
   const change = (at, fn, focus) => { const [id, i] = at.split(':'); const l = checklist(id).slice(); fn(l, +i); lists[id] = l; Store.save(); APP.guide(el); if (focus) $(`[data-ladd="${id}"] input`, el).focus(); };
   $$('[data-li]', el).forEach((x) => x.onchange = () => change(x.dataset.li, (l, i) => { const v = x.value.trim(); if (v) l[i] = v; else l.splice(i, 1); }));
   $$('[data-lrm]', el).forEach((b) => b.onclick = () => change(b.dataset.lrm, (l, i) => l.splice(i, 1)));
