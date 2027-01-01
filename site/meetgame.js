@@ -7,6 +7,7 @@
    office already has from the Elected Officials Contacts workbook (only names, districts and birthdays are read). */
 'use strict';
 let MET=null, MEETF={house:'',show:'left',sort:'name',q:''}, MEETSUG=null;
+const MEETSEEN=new Set();// suggestions already made, so “Someone else” goes through everyone before repeating
 function loadMet(){if(MET===null&&ME){MET=undefined;api('lgmet').then(j=>{MET=j.met||{};route(true)}).catch(()=>{MET={}})}return MET||null}
 const myMet=()=>((loadMet()||{})[ME&&ME.user]||{m:{}}).m||{};
 const lastNameOf=n=>String(n||'').replace(/,?\s+(jr|sr|ii|iii|iv)\.?$/i,'').trim().split(/\s+/).pop().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z'-]/g,'');
@@ -60,7 +61,7 @@ async function meetToggle(id){
 function meetBurst(){const c=document.createElement('div');c.className='meet-burst';c.innerHTML=Array.from({length:40},(_,i)=>`<i style="--x:${Math.random()*100}vw;--d:${(Math.random()*.8+.6).toFixed(2)}s;--h:${['#e9d8a6','#3c5a78','#c0deea','#e3a52a','#002147'][i%5]}"></i>`).join('');document.body.appendChild(c);setTimeout(()=>c.remove(),2000)}
 function meetPick(){const mine=myMet();const left=LEGS.filter(l=>l.id&&!mine[l.id]&&l.id!==MEETSUG);if(!left.length)return;
   const S=UI.session, office=new Set(allRows(S).filter(b=>!b.file&&posOf(b)).map(b=>b.spId).filter(Boolean));
-  const pref=left.filter(l=>office.has(l.id));const pool=pref.length&&Math.random()<.6?pref:left;MEETSUG=pool[Math.floor(Math.random()*pool.length)].id;route(true)}
+  if(left.every(l=>MEETSEEN.has(l.id)))MEETSEEN.clear();const fresh=left.filter(l=>!MEETSEEN.has(l.id)), pref=fresh.filter(l=>office.has(l.id));const pool=pref.length&&Math.random()<.6?pref:fresh;MEETSUG=pool[Math.floor(Math.random()*pool.length)].id;MEETSEEN.add(MEETSUG);route(true)}
 
 // ---------- Birthday hunt
 let BD=null;

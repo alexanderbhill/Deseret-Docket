@@ -2,13 +2,64 @@
    Face match · Who Said It? (real quotes from hearing recordings) · How a bill becomes law ·
    Floor and calendar vocabulary · Meet the members. */
 'use strict';
-let LG={score:0,streak:0,best:lsGet('docket-learn-best',{}),q:null,answered:null};
+let LG={streaks:{},best:lsGet('docket-learn-best',{}),q:null,answered:null};
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const legTitle=l=>`${l.house==='H'?'Rep.':'Sen.'} ${l.name}`;
 const GAMES=[['faces','🧑‍⚖️ Face match'],['map','🗺️ District map'],['party','🗳️ Red or blue?'],['facts','✨ Fun facts'],['quotes','💬 Who said it?'],['redo','🏛️ Capitol quirks'],['terms','📖 Floor vocabulary'],['agquiz','⚡ AG Office Showdown']];
 function lgBest(k,v){if(v>(LG.best[k]||0)){LG.best[k]=v;lsSet('docket-learn-best',LG.best)}
   // Post to the shared leaderboard when it beats what the board has for you.
   if(ME&&LGB&&v>(((LGB.board[ME.user]||{}).s||{})[k]||0))api('lgboard',{game:k,score:v}).then(j=>{LGB=j}).catch(()=>{})}
+// ---------- rounds: every game shows each legislator (or question) once before anyone comes around again.
+// Saved in this browser as {game: {id: 1 if right, 0 if missed}}, so leaving and coming back picks up the same round.
+// Ids are kept instead of a fixed order, so a round survives legislators or questions being added or removed.
+let LGR=null;
+const lgRounds=()=>LGR||(LGR=lsGet('docket-learn-rounds',{}));
+const lgSaveRounds=()=>lsSet('docket-learn-rounds',LGR);
+const lgLeft=(rk,ids)=>{const r=lgRounds()[rk]||{};return ids.filter(i=>!(i in r))};
+function lgDraw(rk,ids){
+  let left=lgLeft(rk,ids);if(!left.length)return null;
+  const n=LG.nextId;LG.nextId=null;if(n&&left.includes(n))return n;
+  if(left.length>1)left=left.filter(i=>i!==LG.lastId);// a new round never opens with the one that ended the last
+  return left[Math.floor(Math.random()*left.length)];
+}
+function lgMark(rk,id,ok){const r=lgRounds();(r[rk]=r[rk]||{})[id]=ok?1:0;LG.lastId=id;lgSaveRounds()}
+function lgForget(rk,ids){const r=lgRounds()[rk];if(r){for(const i of ids)delete r[i];lgSaveRounds()}LG.q=null;LG.answered=null;LG.nextId=null}
+// Wrong answers: same chamber, and whoever has been offered least lately, so the same faces don't keep coming back.
+function lgOthers(l,pool,n,alike){
+  LG.shown=LG.shown||{};const c=o=>LG.shown[o.id]||0;
+  const P=shuffle(pool.filter(o=>o.id&&o.id!==l.id&&o.house===l.house)).sort((a,b)=>c(a)-c(b));
+  const out=(alike?[...P.filter(alike),...P.filter(o=>!alike(o))]:P).slice(0,n);
+  for(const o of out)LG.shown[o.id]=c(o)+1;return out;
+}
+// Face match, Red or blue? and Fun facts can be played with one chamber or both.
+const lgCh=()=>{const c=lsGet('docket-learn-ch','');return c==='H'||c==='S'?c:''};
+const lgLegs=()=>LEGS.filter(l=>l.id&&(!lgCh()||l.house===lgCh()));
+const lgChSeg=()=>`<div class="seg" role="group" aria-label="Chamber">${[['','Both'],['H','House'],['S','Senate']].map(([k,t])=>`<button type="button" data-lgch="${k}" class="${lgCh()===k?'on':''}" aria-pressed="${lgCh()===k}">${t}</button>`).join('')}</div>`;
+// Something from the list that this person hasn't been shown since opening the page, if there is one.
+function lgFresh(k,list,key){LG.used=LG.used||{};const u=LG.used[k]=LG.used[k]||[], L=shuffle(list);let x=L.find(y=>!u.includes(key(y)));if(!x){u.length=0;x=L[0]}u.push(key(x));return x}
+// The top of every game: title, how this round is going, and the progress bar. ids: everything in the round;
+// open: more may still load (Who said it?), so there's no total to show.
+function lgTop(sub,title,rk,ids,{unit='Legislator',seg='',open=false}={}){
+  const r=lgRounds()[rk]||{}, done=ids.filter(i=>i in r), right=done.filter(i=>r[i]).length, n=Math.min(ids.length,done.length+(LG.answered?0:1));
+  LG.rk=rk;LG.pool=ids;
+  return `<div class="lg-top"><h2>${title}</h2>
+   <div class="lg-bar">${seg}<div class="lg-stats"><span><b>${right}</b> right</span><span><b>${LG.streaks[sub]||0}</b> streak</span><span><b>${LG.best[sub]||0}</b> best</span></div></div>
+   <div class="lg-prog">${open?'':`<i><b style="width:${ids.length?done.length/ids.length*100:0}%"></b></i>`}<span>${unit} ${n}${open?' this round':` of ${ids.length}`}${done.length?` · <button type="button" class="linkbtn" data-lgreset title="Clear this round and start again">Start over</button>`:''}</span></div></div>`;
+}
+// The answer and the Next button, always together in the same spot.
+const lgAfter=(ok,html)=>`<div class="lg-after ${ok?'ok':'no'}"><div>${html}</div><button class="btn primary" id="lgNext">${LG.pool&&!lgLeft(LG.rk,LG.pool).length&&!LG.more?'See how you did':'Next →'}</button></div>`;
+// The end of a round: how you did, who you missed, and another go at just those.
+function lgDone(sub,title,rk,ids,{seg='',item,noun='legislators'}={}){
+  const r=lgRounds()[rk]||{}, miss=ids.filter(i=>r[i]===0), right=ids.length-miss.length, pct=ids.length?Math.round(right/ids.length*100):0;
+  LG.rk=rk;LG.pool=ids;
+  if(!ids.length)return `<div class="card lg lg-done"><div class="lg-top"><h2>${title}</h2>${seg}</div><p class="empty">Nothing to show here yet.</p></div>`;
+  return `<div class="card lg lg-done"><div class="lg-top"><h2>${!miss.length?'🏆 A perfect round':pct>=80?'🎉 Round complete':'Round complete'}</h2>${seg}</div>
+   <p class="desc">You’ve been through all ${ids.length} ${noun} in ${title}.</p>
+   <div class="agk-final"><div><b>${right}/${ids.length}</b><span>right</span></div><div><b>${pct}%</b><span>accuracy</span></div><div><b>${LG.best[sub]||0}</b><span>best streak</span></div></div>
+   <p class="lg-btns">${miss.length?`<button type="button" class="btn primary" id="lgAgain" data-lgretry>Try the ${miss.length} you missed</button> <button type="button" class="btn" data-lgreset>Start a new round</button>`:`<button type="button" class="btn primary" id="lgAgain" data-lgreset>Start a new round</button>`} <a class="btn" href="#learn-board">Leaderboard</a></p>
+   ${miss.length?`<h3 class="lg-miss-h">Worth another look</h3><div class="${item?'lg-miss-t':'lg-miss'}">${miss.map(i=>{if(item)return item(i);const l=legById(i);return l?`<a href="#legislators-${esc(l.id)}"><img src="${esc(legPhoto(l))}" alt="" loading="lazy"><b>${esc(legTitle(l))}</b><span class="tiny muted">${esc(l.party||'')} · ${l.house==='H'?'HD':'SD'} ${esc(l.district)}</span></a>`:''}).join('')}</div>`:''}</div>`;
+}
+const qaItem=list=>i=>{const t=list.find(x=>hash32(x[0])===i);return t?`<div><b>${esc(t[0])}</b><span>${esc(t[1])}</span></div>`:''};
 // ---------- flagged questions: two different people flagging a question removes it for everyone
 let LGF=null;
 function loadFlags(){if(LGF===null){LGF={};if(ME)api('lgflags').then(j=>{LGF=j.flags||{};if(location.hash.startsWith('#learn'))route(true)}).catch(()=>{})}return LGF}
@@ -50,10 +101,10 @@ function boardHTML(){
 }
 // ---------- keyboard: 1–4 (or R and D) to answer, Enter, space or → for the next card
 document.addEventListener('keydown',e=>{
-  if(!location.hash.startsWith('#learn')||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(!location.hash.startsWith('#learn')||e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;
   const el=document.activeElement;if(el&&(['INPUT','TEXTAREA','SELECT'].includes(el.tagName)||el.isContentEditable))return;
   const card=document.querySelector('#app .card.lg');if(!card)return;
-  const next=$('lgNext');
+  const next=$('lgNext')||(e.key==='Enter'?$('lgAgain'):null);
   if(next&&(e.key==='Enter'||e.key===' '||e.key==='ArrowRight')){e.preventDefault();next.click();return}
   const btns=[...card.querySelectorAll('[data-lgface],[data-lgquote],[data-lgparty],[data-lgfact],[data-lgquirk],[data-lgterm],[data-lgmapface]')].filter(b=>!b.disabled);
   if(!btns.length)return;
@@ -109,14 +160,15 @@ document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest
 function learnTile([k,i,t,d]){const ext=/^https?:/.test(k);const seen=learnIsSeen(k);
   return `<a class="learn-tile${ext?' ext':''}${seen?'':' unseen'}" data-learnk="${esc(k)}" href="${ext?k:'#learn-'+k}"${ext?' target="_blank" rel="noopener"':''}>${seen?'':'<span class="lt-new">Not opened yet</span>'}<span class="ico">${i}</span><b>${t}${ext&&typeof ic==='function'?ic('external'):''}</b><span>${d}</span>${!ext&&LG.best[k]?`<span class="best">Best: ${LG.best[k]}</span>`:''}${ext?`<span class="tiny muted">${esc(k.replace(/^https?:\/\/(www\.)?/,'').split('/')[0])}</span>`:''}</a>`}
 function pageLearn(sub,extra=''){
-  if(LG.sub!==(sub||'')){LG.sub=sub||'';LG.q=null;LG.answered=null}
+  if(LG.sub!==(sub||'')){LG.open=LG.sub!==undefined&&!!sub;LG.sub=sub||'';LG.q=null;LG.answered=null;LG.nextId=null;LG.more=false}
   if(sub&&[...LEARN_PLAY,...LEARN_READ].some(t=>t[0]===sub))markLearnSeen(sub);
   if(!LEGS)return shell('learn','<div class="card"><p>Loading legislators…</p></div>');
   const cur=sub||'', chip=([k,i,t])=>/^https?:/.test(k)?'':`<a href="#learn-${k}" class="${cur===k?'on':''}${learnIsSeen(k)||cur===k?'':' unseen'}"${learnIsSeen(k)||cur===k?'':' title="Not opened yet"'}>${i} ${t}</a>`;
-  const head=`<div class="card learn-hero"><div><h2>Learn the Legislature</h2></div>
-   <nav class="learn-nav" aria-label="Learn"><a href="#learn" class="${cur===''?'on':''}">🏠 Start</a></nav>
-   <div class="learn-navs"><nav class="learn-nav" aria-label="Games"><span class="nav-l">Play</span>${LEARN_PLAY.map(chip).join('')}</nav>
-   <nav class="learn-nav" aria-label="Guides"><span class="nav-l">Learn</span>${LEARN_READ.map(chip).join('')}</nav>
+  // On a game, only the games row shows (and on a guide, only the guides), so the game itself starts near the top.
+  const inPlay=LEARN_PLAY.some(t=>t[0]===cur), inRead=LEARN_READ.some(t=>t[0]===cur);
+  const head=`<div class="card learn-hero${cur?' slim':''}"><div class="learn-hd"><h2>Learn the Legislature</h2>${cur?'<a class="btn sm" href="#learn">← All games and guides</a>':''}</div>
+   <div class="learn-navs">${inRead?'':`<nav class="learn-nav" aria-label="Games"><span class="nav-l">Play</span>${LEARN_PLAY.map(chip).join('')}</nav>`}
+   ${inPlay?'':`<nav class="learn-nav" aria-label="Guides"><span class="nav-l">Learn</span>${LEARN_READ.map(chip).join('')}</nav>`}
    ${ME&&LEARN_TEAM.length?`<nav class="learn-nav" aria-label="Together"><span class="nav-l">Together</span>${LEARN_TEAM.map(chip).join('')}</nav>`:''}</div></div>`;
   const pick={faces:gameFaces,party:gameParty,redo:gameRedo,facts:gameFacts,quotes:gameQuotes,terms:gameTerms,map:()=>typeof gameMap==='function'?gameMap():'',agquiz:()=>typeof gameAG==='function'?gameAG():''};
   let body='';
@@ -126,8 +178,8 @@ function pageLearn(sub,extra=''){
   // Skip anything two people have flagged.
   for(let i=0;i<25&&body&&pick[sub]&&LG.q&&!LG.answered&&isHidden(qidOf(sub,LG.q));i++){LG.q=null;body=pick[sub]()}
   const qid=qidOf(sub,LG.q), mine=qid&&ME&&(loadFlags()[qid]||[]).includes(ME.user);
-  if(qid&&ME&&body.startsWith('<div class="card lg"'))body=body.slice(0,-6)+`<p class="lg-flag">${mine?'<span class="tiny muted">🚩 You flagged this question. It’s removed once someone else flags it too.</span> <button type="button" class="linkbtn tiny" data-lgunflag="'+esc(qid)+'">Undo</button>':'<button type="button" class="linkbtn tiny" data-lgflag="'+esc(qid)+'" title="Wrong, confusing, or has more than one right answer? Two flags remove it.">🚩 Flag this question</button>'}</p></div>`;
-  if(body.startsWith('<div class="card lg"')&&body.endsWith('</div>')&&!(sub==='map'&&LG.q&&LG.q.mode==='where'))body=body.slice(0,-6)+(sub==='party'?`<p class="tiny muted lg-keys">Keys: <kbd>R</kbd> or <kbd>D</kbd> to answer · <kbd>Enter</kbd> for the next one</p>`:keyHint())+'</div>';
+  if(qid&&ME&&/^<div class="card lg( lg-map)?"/.test(body))body=body.slice(0,-6)+`<p class="lg-flag">${mine?'<span class="tiny muted">🚩 You flagged this question. It’s removed once someone else flags it too.</span> <button type="button" class="linkbtn tiny" data-lgunflag="'+esc(qid)+'">Undo</button>':'<button type="button" class="linkbtn tiny" data-lgflag="'+esc(qid)+'" title="Wrong, confusing, or has more than one right answer? Two flags remove it.">🚩 Flag this question</button>'}</p></div>`;
+  if(/^<div class="card lg( lg-map)?"/.test(body)&&body.endsWith('</div>')&&!(sub==='map'&&LG.q&&LG.q.mode==='where'))body=body.slice(0,-6)+(sub==='party'?`<p class="tiny muted lg-keys">Keys: <kbd>R</kbd> or <kbd>D</kbd> to answer · <kbd>Enter</kbd> for the next one</p>`:keyHint())+'</div>';
   const allT=[...LEARN_PLAY,...LEARN_READ,...(ME?LEARN_TEAM:[])],left=allT.filter(t=>!learnIsSeen(t[0])).length;
   if(!body) body=(left?`<div class="learn-left"><b>${left===allT.length?'Start exploring:':`${left} of ${allT.length} left to open.`}</b> Tiles marked <span class="lt-new static">Not opened yet</span> are ones you haven’t looked at. Open each one; together they cover what you need for the session.</div>`:`<div class="learn-left done">✓ You’ve opened every tile. Nice work.</div>`)+`<h3 class="learn-sec">${typeof ic==='function'?ic('trophy'):''} Play</h3><p class="small muted learn-sec-d">Quick games to learn faces, districts, and the vocabulary. Your best streaks, and how many legislators you’ve met, go on the office leaderboard. The Birthday hunt is a team effort, so it isn’t scored.</p>
    <div class="learn-grid">${LEARN_PLAY.map(learnTile).join('')}</div>
@@ -139,29 +191,28 @@ function pageLearn(sub,extra=''){
 }
 
 // ---------- face match
-function newFaceQ(rev){
-  const pool=LEGS.filter(l=>l.id);const l=pool[Math.floor(Math.random()*pool.length)];
-  const others=shuffle(pool.filter(x=>x.id!==l.id&&x.house===l.house)).slice(0,3);
-  LG.q={l,opts:shuffle([l,...others]),rev};LG.answered=null;
-}
 function gameFaces(){
-  if(!LG.q||!LG.q.opts||LG.q.kind!=='face'){newFaceQ(Math.random()<.3);LG.q.kind='face'}
-  const {l,opts,rev}=LG.q, a=LG.answered;
-  const fb=a?(a===l.id?`<div class="lg-fb ok">Yes! That’s ${esc(legTitle(l))}, ${l.house==='H'?'House':'Senate'} District ${esc(l.district)}${legWhere(l)?` (${esc(legWhere(l))})`:''}.</div>`:`<div class="lg-fb no">Not quite. That’s ${esc(legTitle(l))}, ${l.house==='H'?'House':'Senate'} District ${esc(l.district)}.</div>`):'';
-  return `<div class="card lg"><div class="lg-top"><h2>${rev?'Which one is…':'Who is this?'}</h2><div class="lg-score">Score <b>${LG.score}</b> · Streak <b>${LG.streak}</b> · Best <b>${LG.best.faces||0}</b></div></div>
-   ${rev?`<p class="lg-name">${esc(legTitle(l))}</p><div class="lg-faces">${opts.map((o,i)=>`<button class="lg-face ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgface="${esc(o.id)}" ${a?'disabled':''} aria-label="Option ${i+1}"><span class="kn">${i+1}</span><img src="${esc(legPhoto(o))}" alt="" loading="lazy">${a?`<span>${esc(o.name)}</span>`:''}</button>`).join('')}</div>`
+  const pool=lgLegs().filter(l=>!isHidden(`faces:${l.id}`)), ids=pool.map(l=>l.id), seg=lgChSeg();
+  if(!LG.q||LG.q.kind!=='face'){
+    const l=legById(lgDraw('faces',ids));if(!l)return lgDone('faces','Face match','faces',ids,{seg});
+    // Wrong answers look plausible: the same chamber, and men with men and women with women where there are enough.
+    LG.q={kind:'face',l,rid:l.id,opts:shuffle([l,...lgOthers(l,LEGS,3,o=>pron(o).s===pron(l).s)]),rev:Math.random()<.3};LG.answered=null}
+  const {l,opts,rev}=LG.q, a=LG.answered, top=lgTop('faces',rev?'Which one is…':'Who is this?','faces',ids,{seg});
+  return `<div class="card lg">${top}
+   ${rev?`<p class="lg-name">${esc(legTitle(l))}</p><div class="lg-faces">${opts.map((o,i)=>`<button class="lg-face ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgface="${esc(o.id)}" ${a?'disabled':''} aria-label="Option ${i+1}"><span class="kn">${i+1}</span><img src="${esc(legPhoto(o))}" alt=""><span>${a?esc(legTitle(o)):'&nbsp;'}</span></button>`).join('')}</div>`
    :`<div class="lg-photo"><img src="${esc(legPhoto(l))}" alt="Photo of a legislator"></div><div class="lg-opts">${opts.map((o,i)=>`<button class="btn lg-opt ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgface="${esc(o.id)}" ${a?'disabled':''}><span class="kn">${i+1}</span>${esc(legTitle(o))}</button>`).join('')}</div>`}
-   ${fb}${a?'<p style="text-align:center"><button class="btn primary" id="lgNext">Next →</button></p>':''}</div>`;
+   ${a?lgAfter(a===l.id,`<b>${a===l.id?'Yes!':'Not quite.'}</b> That’s ${esc(legTitle(l))}, ${l.house==='H'?'House':'Senate'} District ${esc(l.district)}${legWhere(l)?` (${esc(legWhere(l))})`:''}.`):''}</div>`;
 }
 
 // ---------- red or blue? (party from the photo)
 function gameParty(){
-  if(!LG.q){const pool=LEGS.filter(l=>l.party==='R'||l.party==='D');const ds=pool.filter(l=>l.party==='D'),rs=pool.filter(l=>l.party==='R');const src=Math.random()<.4?ds:rs;LG.q={l:src[Math.floor(Math.random()*src.length)]};LG.answered=null}
-  const {l}=LG.q,a=LG.answered;
-  return `<div class="card lg"><div class="lg-top"><h2>Republican or Democrat?</h2><div class="lg-score">Score <b>${LG.score}</b> · Streak <b>${LG.streak}</b> · Best <b>${LG.best.party||0}</b></div></div>
+  const pool=lgLegs().filter(l=>(l.party==='R'||l.party==='D')&&!isHidden(`party:${l.id}`)), ids=pool.map(l=>l.id), seg=lgChSeg();
+  if(!LG.q||LG.q.kind!=='party'){const l=legById(lgDraw('party',ids));if(!l)return lgDone('party','Red or blue?','party',ids,{seg});LG.q={kind:'party',l,rid:l.id};LG.answered=null}
+  const {l}=LG.q,a=LG.answered, top=lgTop('party','Republican or Democrat?','party',ids,{seg});
+  return `<div class="card lg">${top}
    <div class="lg-photo"><img src="${esc(legPhoto(l))}" alt="Photo of a legislator"></div>
-   <div class="lg-opts"><button class="btn lg-opt party-btn r ${a?(l.party==='R'?'right':a==='R'?'wrong':''):''}" data-lgparty="R" ${a?'disabled':''}><span class="kn">R</span>Republican</button><button class="btn lg-opt party-btn d ${a?(l.party==='D'?'right':a==='D'?'wrong':''):''}" data-lgparty="D" ${a?'disabled':''}><span class="kn">D</span>Democrat</button></div>
-   ${a?`<div class="lg-fb ${a===l.party?'ok':'no'}">${a===l.party?'Right!':'Not this time.'} ${esc(legTitle(l))} is a ${l.party==='R'?'Republican':'Democrat'} representing ${l.house==='H'?'House':'Senate'} District ${esc(l.district)}${legWhere(l)?` (${esc(legWhere(l))})`:''}.</div><p style="text-align:center"><button class="btn primary" id="lgNext">Next →</button></p>`:''}</div>`;
+   <div class="lg-opts two"><button class="btn lg-opt party-btn r ${a?(l.party==='R'?'right':a==='R'?'wrong':''):''}" data-lgparty="R" ${a?'disabled':''}><span class="kn">R</span>Republican</button><button class="btn lg-opt party-btn d ${a?(l.party==='D'?'right':a==='D'?'wrong':''):''}" data-lgparty="D" ${a?'disabled':''}><span class="kn">D</span>Democrat</button></div>
+   ${a?lgAfter(a===l.party,`<b>${a===l.party?'Right!':'Not this time.'}</b> ${esc(legTitle(l))} is a ${l.party==='R'?'Republican':'Democrat'} representing ${l.house==='H'?'House':'Senate'} District ${esc(l.district)}${legWhere(l)?` (${esc(legWhere(l))})`:''}.`):''}</div>`;
 }
 // ---------- fun facts (job, hometown counties, years in office, committees, and facts an admin added)
 let LEGFACTS=null;
@@ -180,14 +231,18 @@ function factsFor(l){
   return f;
 }
 function gameFacts(){
-  if(!LG.q){const pool=shuffle(LEGS.filter(l=>factsFor(l).length));if(!pool.length)return '<div class="card"><p>Loading…</p></div>';const l=pool[0];const fs=factsFor(l);const fact=fs[Math.floor(Math.random()*fs.length)];
-    const fits=fact[2]||(()=>false);const others=shuffle(LEGS.filter(o=>o.id!==l.id&&o.house===l.house&&!fits(o))).slice(0,3);
-    if(others.length<3){LG.q=null;return gameFacts()}LG.q={l,fact,opts:shuffle([l,...others])};LG.answered=null}
-  const {l,fact,opts}=LG.q,a=LG.answered;
-  return `<div class="card lg"><div class="lg-top"><h2>Who is it?</h2><div class="lg-score">Score <b>${LG.score}</b> · Streak <b>${LG.streak}</b> · Best <b>${LG.best.facts||0}</b></div></div>
+  // One clue per legislator per round, and a different clue the next time they come up.
+  const okFacts=l=>factsFor(l).filter(f=>!isHidden(`facts:${l.id}:${hash32(f[0])}`)&&LEGS.filter(o=>o.id&&o.id!==l.id&&o.house===l.house&&!(f[2]&&f[2](o))).length>=3);
+  const ids=lgLegs().filter(l=>okFacts(l).length).map(l=>l.id), seg=lgChSeg();
+  if(!LG.q||LG.q.kind!=='fact'){
+    const l=legById(lgDraw('facts',ids));if(!l)return lgDone('facts','Fun facts','facts',ids,{seg});
+    const fact=lgFresh('f:'+l.id,okFacts(l),f=>f[0]), fits=fact[2]||(()=>false);
+    LG.q={kind:'fact',l,rid:l.id,fact,opts:shuffle([l,...lgOthers(l,LEGS.filter(o=>!fits(o)),3)])};LG.answered=null}
+  const {l,fact,opts}=LG.q,a=LG.answered, top=lgTop('facts','Who is it?','facts',ids,{seg});
+  return `<div class="card lg">${top}
    <blockquote class="lg-quote">✨ ${esc(fact[0])}</blockquote>
-   <div class="lg-faces">${opts.map((o,i)=>`<button class="lg-face ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgfact="${esc(o.id)}" ${a?'disabled':''}><span class="kn">${i+1}</span><img src="${esc(legPhoto(o))}" alt="" loading="lazy"><span>${esc(legTitle(o))}</span></button>`).join('')}</div>
-   ${a?`<div class="lg-fb ${a===l.id?'ok':'no'}">${a===l.id?'Right!':'Not quite.'} It’s ${esc(legTitle(l))}. ${esc(fact[1])}</div><p style="text-align:center"><button class="btn primary" id="lgNext">Next →</button></p>`:''}
+   <div class="lg-faces">${opts.map((o,i)=>`<button class="lg-face ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgfact="${esc(o.id)}" ${a?'disabled':''}><span class="kn">${i+1}</span><img src="${esc(legPhoto(o))}" alt=""><span>${esc(legTitle(o))}</span></button>`).join('')}</div>
+   ${a?lgAfter(a===l.id,`<b>${a===l.id?'Right!':'Not quite.'}</b> It’s ${esc(legTitle(l))}. ${esc(fact[1])}`):''}
    ${isAdmin()?`<details class="small" style="margin-top:12px"><summary>Add a fun fact about a legislator</summary><form id="factForm" class="filters" style="margin-top:8px"><div class="field"><label for="factLeg">Legislator</label><select id="factLeg">${LEGS.slice().sort((x,y)=>x.full.localeCompare(y.full)).map(o=>`<option value="${o.id}">${esc(o.full)}</option>`).join('')}</select></div><div class="field grow"><label for="factTxt">Fact (write it about them, e.g. “She ran the Boston Marathon.”)</label><input id="factTxt" maxlength="200"></div><button class="btn">Add</button></form></details>`:''}</div>`;
 }
 
@@ -219,34 +274,33 @@ const QUIRKS=[
  ['In the final hour of the 2018 session, the House raced through a bill lowering the penalty for keeping which animals in captivity?','Raccoons and coyotes',['Pet skunks','Bison','Gila monsters'],'Late-night bills often pass with little introduction and no debate.','https://www.ksl.com/article/46278350','t'],
  ['A law passed last year cites the wrong section of code. How does it usually get fixed?','A cleanup bill the next session',['The governor edits it','It fixes itself on the effective date','A court rewrites it'],'Bills that only fix errors, outdated references, and typos are often called technical corrections bills. Many of them trace back to the last-night rush.','','b'],
 ];
-// A shuffled deck per game, so nothing repeats until every question has been seen.
-function deckNext(key,n){
-  LG.decks=LG.decks||{};let d=LG.decks[key];
-  if(!d||!d.left.length){let left=shuffle([...Array(n).keys()]);if(d&&d.last!=null&&left[0]===d.last&&n>1)left.push(left.shift());d={left,last:null};LG.decks[key]=d}
-  d.last=d.left.shift();return d.last;
-}
 function gameRedo(){
-  if(!LG.q||LG.q.kind!=='quirk'){const t=QUIRKS[deckNext('quirks',QUIRKS.length)];LG.q={kind:'quirk',t,opts:shuffle([t[1],...t[2]])};LG.answered=null}
+  const ids=QUIRKS.map(x=>hash32(x[0])).filter(i=>!isHidden(`redo:${i}`));
+  if(!LG.q||LG.q.kind!=='quirk'){const id=lgDraw('redo',ids);if(!id)return lgDone('redo','Capitol quirks','redo',ids,{item:qaItem(QUIRKS),noun:'questions'});
+    const t=QUIRKS.find(x=>hash32(x[0])===id);LG.q={kind:'quirk',t,rid:id,opts:shuffle([t[1],...t[2]])};LG.answered=null}
   const {t,opts}=LG.q,a=LG.answered,ok=a===t[1];
   const quotes=`<div class="redo-q">${[REDO_QUOTES[t[5]]].filter(Boolean).map(q=>`<figure><blockquote>${esc(q[0])}</blockquote><figcaption>${q[2]?`<a href="${q[2]}" target="_blank" rel="noopener">${esc(q[1])}</a>`:esc(q[1])}</figcaption></figure>`).join('')}</div>`;
-  const seen=QUIRKS.length-((LG.decks.quirks||{left:[]}).left.length);
-  return `<div class="card lg"><div class="lg-top"><h2>Capitol quirks</h2><div class="lg-score">Score <b>${LG.score}</b> · Streak <b>${LG.streak}</b> · Best <b>${LG.best.redo||0}</b></div></div>
+  const top=lgTop('redo','Capitol quirks','redo',ids,{unit:'Question'});
+  return `<div class="card lg">${top}
    <p class="lg-name" style="font-size:21px">${esc(t[0])}</p><div class="lg-opts col">${opts.map((o,i)=>`<button class="btn lg-opt ${a?(o===t[1]?'right':o===a?'wrong':''):''}" data-lgquirk="${esc(o)}" ${a?'disabled':''}><span class="kn">${i+1}</span>${esc(o)}</button>`).join('')}</div>
-   ${a?`<div class="lg-fb ${ok?'ok':'no'}"><b>${ok?'Right!':'Not quite.'} ${esc(t[1])}.</b> ${esc(t[3])}${t[4]?` <a href="${t[4]}" target="_blank" rel="noopener">Source</a>`:''}</div>${t[5]?quotes:''}<p style="text-align:center"><button class="btn primary" id="lgNext">Next →</button></p>`:''}
-   <p class="small muted" style="text-align:center">Question ${seen} of ${QUIRKS.length}. You won’t see one twice until you’ve seen them all.</p></div>`;
+   ${a?(t[5]?quotes:'')+lgAfter(ok,`<b>${ok?'Right!':'Not quite.'} ${esc(t[1])}.</b> ${esc(t[3])}${t[4]?` <a href="${t[4]}" target="_blank" rel="noopener">Source</a>`:''}`):''}</div>`;
 }
 
 // ---------- who said it (presenter quotes from hearing transcripts, plus quotes people add)
-let QUOTES=null, WSQ=null;
-function loadWSQ(){if(WSQ===null){WSQ=[];if(ME)api('wsquotes').then(j=>{WSQ=j.quotes||[];QUOTES=null;route(true)}).catch(()=>{})}return WSQ}
+// QOUT: quotes found in the hearing captions so far. QCH: caption files not read yet; they're large, so two are read at
+// a time and the next two only once everyone quoted in the first ones has come up.
+let QOUT=[], QCH=null, QBUSY=false, WSQ=null;
+function loadWSQ(){if(WSQ===null){WSQ=[];if(ME)api('wsquotes').then(j=>{WSQ=j.quotes||[];route(true)}).catch(()=>{})}return WSQ}
 // A quote is guessable when it names something: a bill, a committee, a place, a number.
 const RECOG=/\b(this bill|the bill|bill (?:does|would|will)|committee|district|county|city|utah|salt lake|provo|ogden|st\.? george|logan|school|university|police|court|water|lake|tax|code|section|division|department|[0-9]{2,})\b/i;
+const allQuotes=()=>[...QOUT,...loadWSQ().map(x=>({q:x.q,l:legById(x.id),ctx:x.ctx,by:x.by,mine:x.by===(ME&&ME.user),qid:x.at})).filter(x=>x.l)];
 function loadQuotes(){
-  if(QUOTES!==null)return;QUOTES=undefined;
-  const added=()=>loadWSQ().map(x=>({q:x.q,l:legById(x.id),ctx:x.ctx,by:x.by,mine:x.by===(ME&&ME.user),qid:x.at})).filter(x=>x.l);
-  const S=INDEX.sessions.find(s=>s.txFiles>0);if(!S){QUOTES=shuffle(added());return}
+  if(QBUSY||(QCH&&!QCH.length))return;
+  const S=INDEX.sessions.find(s=>s.txFiles>0);if(!S){QCH=[];return}
+  if(!QCH)QCH=shuffle([...Array(S.txFiles).keys()]);
+  QBUSY=true;const now=QCH.splice(0,2);
   const go=async()=>{if(!BILLS[S.id])await loadSession(S.id);const out=[];
-    for(const k of shuffle([...Array(S.txFiles).keys()]).slice(0,2)){const chunk=await loadTx(S.id,k);
+    for(const k of now){const chunk=await loadTx(S.id,k);
     for(const b of BILLS[S.id].filter(x=>x.txc===k))for(const t of b.tx){const n=(t.notes||[]).find(x=>/presented the bill/i.test(x[2]));if(!n)continue;
       const m=n[2].match(/^(Rep|Sen)\.\s+(.+?)\s+presented/);if(!m)continue;const last=m[2].split(/\s+/).pop().toLowerCase();
       const l=LEGS.find(x=>(x.house==='H')===(m[1]==='Rep')&&(x.full||'').toLowerCase().startsWith(last+','));if(!l)continue;
@@ -260,8 +314,8 @@ function loadQuotes(){
       const i=good.findIndex(x=>RECOG.test(x));if(i<0)continue;
       const q=good.slice(i,i+2).join(' ');
       if(q.split(/\s+/).length>=10)out.push({q,l,b,t,com:(t.label||'').replace(/,?\s*day \d+$/i,'')})}}
-    QUOTES=shuffle([...out,...added()]);route(true)};
-  go().catch(()=>{QUOTES=shuffle(added());route(true)});
+    QOUT.push(...out)};
+  go().catch(()=>{}).then(()=>{QBUSY=false;if(location.hash==='#learn-quotes')route(true)});
 }
 function wsForm(){
   if(!ME)return '';
@@ -273,44 +327,70 @@ function wsForm(){
    ${mine.length?`<div class="tiny muted" style="margin-top:8px">${isAdmin()?'Quotes people have added':'Quotes you’ve added'}:</div>${mine.map(x=>`<div class="tiny">“${esc(x.q.slice(0,90))}${x.q.length>90?'…':''}” <span class="muted">(${esc((legById(x.id)||{}).name||x.id)}, added by ${esc(pn(x.by))})</span> <button class="linkbtn tiny" data-wsdel="${esc(x.at)}">remove</button></div>`).join('')}`:''}</details>`;
 }
 function gameQuotes(){
-  loadQuotes();if(QUOTES===undefined)return '<div class="card"><p>Finding quotes in the hearing recordings…</p></div>';
-  if(!QUOTES.length)return `<div class="card"><p class="empty">No hearing transcripts are available yet.</p>${wsForm()}</div>`;
-  if(!LG.q||LG.q.kind!=='quote'){const x=QUOTES[deckNext('quotes',QUOTES.length)];const others=shuffle(LEGS.filter(o=>o.id!==x.l.id&&o.house===x.l.house)).slice(0,3);LG.q={kind:'quote',...x,opts:shuffle([x.l,...others])};LG.answered=null}
-  const {q,l,b,t,com,ctx,by,opts}=LG.q,a=LG.answered;
+  if(!QCH)loadQuotes();
+  const wait=t=>`<div class="card"><p>${t}</p></div>`;
+  const pool=allQuotes().filter(x=>!isHidden(`quotes:${hash32(x.q)}`)), ids=[...new Set(pool.map(x=>x.l.id))];
+  LG.more=QBUSY||QCH.length>0;
+  if(!LG.q||LG.q.kind!=='quote'){
+    if(QBUSY&&!QOUT.length)return wait('Finding quotes in the hearing recordings…');
+    const id=lgDraw('quotes',ids);
+    if(!id){if(LG.more){loadQuotes();return wait('Finding more quotes in the hearing recordings…')}
+      return ids.length?lgDone('quotes','Who said it?','quotes',ids):`<div class="card"><p class="empty">No hearing transcripts are available yet.</p>${wsForm()}</div>`}
+    const x=lgFresh('q:'+id,pool.filter(y=>y.l.id===id),y=>y.q);
+    LG.q={kind:'quote',...x,rid:id,opts:shuffle([x.l,...lgOthers(x.l,LEGS,3)])};LG.answered=null}
+  const {q,l,b,t,com,ctx,by,opts}=LG.q,a=LG.answered, top=lgTop('quotes','Who said it?','quotes',ids,{open:LG.more});
   const hint=b?`Presenting <b>${esc(shortNum(b.num))}, ${esc(b.title)}</b>${com?` in the <b>${esc(com)}</b>`:''}. Automatic captions, lightly cleaned up.`:`${ctx?esc(ctx)+'. ':''}Added by ${esc(by)}.`;
-  return `<div class="card lg"><div class="lg-top"><h2>Who said it?</h2><div class="lg-score">Score <b>${LG.score}</b> · Streak <b>${LG.streak}</b> · Best <b>${LG.best.quotes||0}</b></div></div>
+  return `<div class="card lg">${top}
    <blockquote class="lg-quote">“${esc(q)}”</blockquote><p class="small muted" style="text-align:center">${hint}</p>
-   <div class="lg-faces">${opts.map((o,i)=>`<button class="lg-face ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgquote="${esc(o.id)}" ${a?'disabled':''}><span class="kn">${i+1}</span><img src="${esc(legPhoto(o))}" alt="" loading="lazy"><span>${esc(legTitle(o))}</span></button>`).join('')}</div>
-   ${a?`<div class="lg-fb ${a===l.id?'ok':'no'}">${a===l.id?'Right!':'Not this time.'} ${esc(legTitle(l))} said it${b?` while presenting <a href="${billHref(b)}">${esc(shortNum(b.num))}, ${esc(b.title)}</a>${t&&t.video?` · <a href="${esc(vAt(t,t.t0))}" target="_blank" rel="noopener">hear it</a>`:''}`:''}.</div><p style="text-align:center"><button class="btn primary" id="lgNext">Next →</button></p>`:''}
+   <div class="lg-faces">${opts.map((o,i)=>`<button class="lg-face ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgquote="${esc(o.id)}" ${a?'disabled':''}><span class="kn">${i+1}</span><img src="${esc(legPhoto(o))}" alt=""><span>${esc(legTitle(o))}</span></button>`).join('')}</div>
+   ${a?lgAfter(a===l.id,`<b>${a===l.id?'Right!':'Not this time.'}</b> ${esc(legTitle(l))} said it${b?` while presenting <a href="${billHref(b)}">${esc(shortNum(b.num))}, ${esc(b.title)}</a>${t&&t.video?` · <a href="${esc(vAt(t,t.t0))}" target="_blank" rel="noopener">hear it</a>`:''}`:''}.`):''}
    ${wsForm()}</div>`;
 }
 
 // ---------- floor vocabulary (the bill process guide lives in guides.js)
 function gameTerms(){
-  if(!LG.q||LG.q.kind!=='term'){const t=TERMS[deckNext('terms',TERMS.length)];LG.q={kind:'term',t,opts:shuffle([t[1],...t[2]])};LG.answered=null}
-  const {t,opts}=LG.q,a=LG.answered;
-  return `<div class="card lg"><div class="lg-top"><h2>What does it mean?</h2><div class="lg-score">Score <b>${LG.score}</b> · Streak <b>${LG.streak}</b> · Best <b>${LG.best.terms||0}</b></div></div>
+  const ids=TERMS.map(x=>hash32(x[0])).filter(i=>!isHidden(`terms:${i}`));
+  if(!LG.q||LG.q.kind!=='term'){const id=lgDraw('terms',ids);if(!id)return lgDone('terms','Floor vocabulary','terms',ids,{item:qaItem(TERMS),noun:'terms'});
+    const t=TERMS.find(x=>hash32(x[0])===id);LG.q={kind:'term',t,rid:id,opts:shuffle([t[1],...t[2]])};LG.answered=null}
+  const {t,opts}=LG.q,a=LG.answered, top=lgTop('terms','What does it mean?','terms',ids,{unit:'Term'});
+  return `<div class="card lg">${top}
    <p class="lg-name">${esc(t[0])}</p><div class="lg-opts col">${opts.map((o,i)=>`<button class="btn lg-opt ${a?(o===t[1]?'right':o===a?'wrong':''):''}" data-lgterm="${esc(o)}" ${a?'disabled':''}><span class="kn">${i+1}</span>${esc(o)}</button>`).join('')}</div>
-   ${a?`<div class="lg-fb ${a===t[1]?'ok':'no'}">${a===t[1]?'Correct!':'Not quite.'} <b>${esc(t[0])}:</b> ${esc(t[1])}</div><p style="text-align:center"><button class="btn primary" id="lgNext">Next →</button></p>`:''}</div>`;
+   ${a?lgAfter(a===t[1],`<b>${a===t[1]?'Correct!':'Not quite.'} ${esc(t[0])}:</b> ${esc(t[1])}`):''}</div>`;
 }
 function memberGrid(){return legRankHTML()}
 
-function lgAnswer(ok,key){if(ok){LG.score++;LG.streak++;lgBest(key,LG.streak)}else LG.streak=0}
+function lgAnswer(ok,key){
+  const q=LG.q;if(q&&q.rid)lgMark(q.rk||key,q.rid,ok);
+  LG.streaks[key]=ok?(LG.streaks[key]||0)+1:0;if(ok)lgBest(key,LG.streaks[key]);
+  // Choose who's next now and fetch their photo, so it's there when Next is pressed.
+  const n=LG.pool?lgDraw(LG.rk,LG.pool):null;LG.nextId=n;const l=n&&legById(n);if(l){const im=new Image();im.src=legPhoto(l)}
+}
+// Keep the action in view after the page redraws: the answer after answering, the top of the game after Next.
+function lgShow(after){
+  route(true);const c=document.querySelector('#app .card.lg');if(!c)return;
+  const a=after&&c.querySelector('.lg-after');if(a){a.scrollIntoView({block:'nearest'});return}
+  const r=c.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight-60)c.scrollIntoView({block:'start'});
+}
 function learnBind(){
   if(!location.hash.startsWith('#learn'))return;
-  app.querySelectorAll('[data-lgface]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgface;lgAnswer(LG.answered===LG.q.l.id,'faces');route(true)});
-  app.querySelectorAll('[data-lgquote]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgquote;lgAnswer(LG.answered===LG.q.l.id,'quotes');route(true)});
-  app.querySelectorAll('[data-lgparty]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgparty;lgAnswer(LG.answered===LG.q.l.party,'party');route(true)});
-  app.querySelectorAll('[data-lgfact]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgfact;lgAnswer(LG.answered===LG.q.l.id,'facts');route(true)});
+  // Opening a game from another tile or chip brings the game itself into view.
+  if(LG.open){const c=document.querySelector('#app .card.lg');if(c){LG.open=false;requestAnimationFrame(()=>c.isConnected&&c.scrollIntoView({block:'start'}))}}
+  app.querySelectorAll('[data-lgface]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgface;lgAnswer(LG.answered===LG.q.l.id,'faces');lgShow(true)});
+  app.querySelectorAll('[data-lgquote]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgquote;lgAnswer(LG.answered===LG.q.l.id,'quotes');lgShow(true)});
+  app.querySelectorAll('[data-lgparty]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgparty;lgAnswer(LG.answered===LG.q.l.party,'party');lgShow(true)});
+  app.querySelectorAll('[data-lgfact]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgfact;lgAnswer(LG.answered===LG.q.l.id,'facts');lgShow(true)});
   on('factForm','onsubmit',async e=>{e.preventDefault();const id=$('factLeg').value,t=$('factTxt').value.trim();if(!t)return;try{const j=await api('legfacts',{id,fact:t});LEGFACTS=j.facts;toast('Fun fact added');$('factTxt').value=''}catch(err){toast(err.message)}});
-  app.querySelectorAll('[data-lgquirk]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgquirk;lgAnswer(LG.answered===LG.q.t[1],'redo');route(true)});
-  on('wsForm','onsubmit',async e=>{e.preventDefault();const id=$('wsLeg').value,q=$('wsTxt').value.trim(),ctx=$('wsCtx').value.trim();if(!q)return;try{const j=await api('wsquotes',{id,q,ctx});WSQ=j.quotes||[];QUOTES=null;toast('Thanks! Your quote is in the game.');$('wsTxt').value='';$('wsCtx').value=''}catch(err){toast(err.message)}});
-  app.querySelectorAll('[data-wsdel]').forEach(b=>b.onclick=async()=>{try{const j=await api('wsquotes',{del:b.dataset.wsdel});WSQ=j.quotes||[];QUOTES=null;route(true)}catch(err){toast(err.message)}});
+  app.querySelectorAll('[data-lgquirk]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgquirk;lgAnswer(LG.answered===LG.q.t[1],'redo');lgShow(true)});
+  on('wsForm','onsubmit',async e=>{e.preventDefault();const id=$('wsLeg').value,q=$('wsTxt').value.trim(),ctx=$('wsCtx').value.trim();if(!q)return;try{const j=await api('wsquotes',{id,q,ctx});WSQ=j.quotes||[];toast('Thanks! Your quote is in the game.');$('wsTxt').value='';$('wsCtx').value=''}catch(err){toast(err.message)}});
+  app.querySelectorAll('[data-wsdel]').forEach(b=>b.onclick=async()=>{try{const j=await api('wsquotes',{del:b.dataset.wsdel});WSQ=j.quotes||[];route(true)}catch(err){toast(err.message)}});
 
-  app.querySelectorAll('[data-lgterm]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgterm;lgAnswer(LG.answered===LG.q.t[1],'terms');route(true)});
-  on('lgNext','onclick',()=>{LG.q=null;route(true)});
+  app.querySelectorAll('[data-lgterm]').forEach(b=>b.onclick=()=>{LG.answered=b.dataset.lgterm;lgAnswer(LG.answered===LG.q.t[1],'terms');lgShow(true)});
+  on('lgNext','onclick',()=>{LG.q=null;LG.answered=null;lgShow()});
+  app.querySelectorAll('[data-lgreset]').forEach(b=>b.onclick=()=>{lgForget(LG.rk,LG.pool||[]);lgShow()});
+  app.querySelectorAll('[data-lgretry]').forEach(b=>b.onclick=()=>{const r=lgRounds()[LG.rk]||{};lgForget(LG.rk,(LG.pool||[]).filter(i=>r[i]===0));lgShow()});
+  app.querySelectorAll('[data-lgch]').forEach(b=>b.onclick=()=>{lsSet('docket-learn-ch',b.dataset.lgch);LG.q=null;LG.answered=null;LG.nextId=null;route(true)});
   app.querySelectorAll('[data-lgflag],[data-lgunflag]').forEach(b=>b.onclick=async()=>{const qid=b.dataset.lgflag||b.dataset.lgunflag;try{const j=await api('lgflags',{qid,undo:!!b.dataset.lgunflag});LGF=j.flags||{};
-    if(isHidden(qid)){toast('Thanks. That question has two flags now, so it’s been removed.');LG.q=null}else if(!b.dataset.lgunflag)toast('Thanks for flagging it. One more flag removes it.');route(true)}catch(err){toast(err.message)}});
+    if(isHidden(qid)){toast('Thanks. That question has two flags now, so it’s been removed.');LG.q=null;LG.answered=null}else if(!b.dataset.lgunflag)toast('Thanks for flagging it. One more flag removes it.');route(true)}catch(err){toast(err.message)}});
   app.querySelectorAll('[data-lgb]').forEach(b=>b.onclick=()=>{LGBGAME=b.dataset.lgb;route(true)});
   if(typeof mapBind==='function')mapBind();if(typeof agBind==='function')agBind();if(typeof guideBind==='function')guideBind();
 }

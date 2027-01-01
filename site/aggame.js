@@ -39,7 +39,12 @@ const AGK_BANK=[
 let AGK={state:'start'};
 let agkTick=null;
 function agkStop(){if(agkTick){clearInterval(agkTick);agkTick=null}}
-function agkNew(){agkStop();const qs=shuffle(AGK_BANK).slice(0,AGK_N).map(([q,opts,say])=>{const o=shuffle(opts.map((t,i)=>({t,ok:i===0})));return {q,o,say}});
+function agkNew(){agkStop();
+  // Questions you haven't had yet come first; once they've all come up, the whole bank starts over.
+  const ids=AGK_BANK.map(x=>hash32(x[0])), left=lgLeft('agquiz',ids);let pick=shuffle(left).slice(0,AGK_N);
+  if(left.length<=AGK_N)lgForget('agquiz',ids);
+  if(pick.length<AGK_N)pick=pick.concat(shuffle(ids.filter(i=>!pick.includes(i))).slice(0,AGK_N-pick.length));
+  const qs=pick.map(id=>{const [q,opts,say]=AGK_BANK[ids.indexOf(id)];return {id,q,say,o:shuffle(opts.map((t,i)=>({t,ok:i===0})))}});
   AGK={state:'q',qs,i:0,score:0,streak:0,best:0,right:0,picked:null,t0:Date.now(),gain:0};agkTimer()}
 function agkTimer(){agkStop();agkTick=setInterval(()=>{if(AGK.state!=='q'||location.hash!=='#learn-agquiz'){agkStop();return}
   const left=Math.max(0,AGK_SECS-(Date.now()-AGK.t0)/1000);const bar=$('agkBar'),n=$('agkLeft');if(bar)bar.style.width=(left/AGK_SECS*100)+'%';if(n)n.textContent=Math.ceil(left);
@@ -47,7 +52,7 @@ function agkTimer(){agkStop();agkTick=setInterval(()=>{if(AGK.state!=='q'||locat
 function agkPick(i){
   if(AGK.state!=='q')return;agkStop();
   const q=AGK.qs[AGK.i],ok=i>=0&&q.o[i].ok,secs=(Date.now()-AGK.t0)/1000;
-  AGK.picked=i;AGK.state='reveal';
+  AGK.picked=i;AGK.state='reveal';lgMark('agquiz',q.id,ok);
   if(ok){AGK.streak++;AGK.right++;AGK.best=Math.max(AGK.best,AGK.streak);AGK.gain=Math.round(1000*(1-Math.min(secs,AGK_SECS)/AGK_SECS/2))+Math.min(AGK.streak-1,5)*100}else{AGK.streak=0;AGK.gain=0}
   AGK.score+=AGK.gain;route(true);
 }
@@ -59,11 +64,11 @@ function gameAG(){
     <p class="desc">${AGK_N} questions about the Utah Attorney General’s Office: its history, who leads it, the big cases lately, and what it’s focused on now. You get ${AGK_SECS} seconds each. Faster right answers score more, and streaks add a bonus.</p>
     <p><button class="btn primary agk-go" id="agkStart">Start</button></p>${LG.best.agquiz?`<p class="small muted">Your best: ${LG.best.agquiz.toLocaleString()} points</p>`:''}
     <p class="tiny muted">Keys: <kbd>1</kbd>–<kbd>4</kbd> to answer · <kbd>Enter</kbd> for the next question</p></div>`}
-  if(AGK.state==='end'){const pct=Math.round(AGK.right/AGK.qs.length*100);
+  if(AGK.state==='end'){const pct=Math.round(AGK.right/AGK.qs.length*100), fresh=lgLeft('agquiz',AGK_BANK.map(x=>hash32(x[0]))).length;
     return `<div class="card agk agk-end"><h2>${pct>=90?'🏆 Ready for the Capitol':pct>=70?'🎉 Nicely done':pct>=50?'👍 Getting there':'📚 Keep studying'}</h2>
      <div class="agk-final"><div><b>${AGK.score.toLocaleString()}</b><span>points</span></div><div><b>${AGK.right}/${AGK.qs.length}</b><span>right</span></div><div><b>${AGK.best}</b><span>best streak</span></div></div>
      <h3 style="font-family:var(--sans);font-size:16px;margin-top:18px">What this round covered</h3><ul class="agk-recap">${AGK.qs.map(q=>`<li>${esc(q.say)}</li>`).join('')}</ul>
-     <p><button class="btn primary" id="agkStart">Play again</button> <a class="btn" href="#learn-ag">Read the AG’s Office guide</a> <a class="btn" href="#learn-board">Leaderboard</a></p></div>`}
+     <p><button class="btn primary" id="agkStart">${fresh?`Play again (${Math.min(fresh,AGK_N)} new question${fresh===1?'':'s'})`:'Play again'}</button> <a class="btn" href="#learn-ag">Read the AG’s Office guide</a> <a class="btn" href="#learn-board">Leaderboard</a></p></div>`}
   const q=AGK.qs[AGK.i],rev=AGK.state==='reveal',left=Math.max(0,AGK_SECS-(Date.now()-AGK.t0)/1000);
   const right=q.o.findIndex(o=>o.ok);
   return `<div class="card agk"><div class="agk-top"><span class="pill">Question ${AGK.i+1} of ${AGK.qs.length}</span><span class="agk-score">${AGK.score.toLocaleString()} pts${AGK.streak>1?` · 🔥 ${AGK.streak}`:''}</span></div>
