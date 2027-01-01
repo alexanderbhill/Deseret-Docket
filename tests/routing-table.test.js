@@ -100,9 +100,9 @@ test("the email lists every division getting the bill, its own first", async () 
   for (const k of ["html", "text"]) {
     assert.match(m(["Commercial Enforcement"])[k], /Education and Commercial Enforcement are getting this bill\./);
     assert.match(m(["B", "C"])[k], /Education, B, and C are getting this bill\./);
-    for (const o of [[], undefined]) assert.match(m(o)[k], /Education is getting this bill\./);
+    for (const o of [[], undefined]) assert.match(m(o)[k], /Only Education is getting this bill\./);
     assert.match(m([])[k], /no state fiscal impact, regulatory burden on business, or new duties\./);
-    assert.match(m([])[k], /Wrong section[\s\S]*If this bill needs any substantive changes, please email Katie Hass and Daniel Burton\./);
+    assert.match(m([])[k], /Wrong section[\s\S]*If this bill needs any substantive changes, please email Daniel Burton and Katie Hass\./);
     // A bill that came in by FiNS email has no automatic assessment.
     assert.match(m([])[k], /assessment:/i);
     assert.doesNotMatch(m([], { ...card, src: "fins" })[k], /assessment:/i);

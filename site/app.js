@@ -369,7 +369,7 @@ function shell(active,inner,compact){
   else if(changed) sum+=`<b>${changed}</b> changed today.`;
   const sched=`Live data from the Utah Legislature, rechecked weekdays at about 6:40 a.m., 12:40 p.m., 5:25 p.m. and 7:40 p.m.${nu?` Next check: ${ymd(nu)===todayStr?'today':WD[nu.getDay()]} at ${fmtTime(nu)}.`:''}`;
   const fine=ME?'':`You’re browsing as a guest: every bill, hearing, and budget figure here is public. <a href="/login?next=${encodeURIComponent('/'+location.hash)}">Sign in</a> to see the office’s departments, designations, and notes. Nothing you change as a guest is saved.`;
-  const tabs=[...(canApis()?[['apis','Apis']]:[]),['updates','Updates'],['bills','Bills'],['budget','Budget']];const TABICON={apis:'apis',updates:'bell',bills:'list',budget:'chart',hive:'hive',waggle:'waggle',outreach:'users',postsession:'wrap',learn:'book',admin:'gear'};
+  const tabs=[...(canApis()?[['apis','Apis']]:[]),['updates','Updates'],['bills','Bills'],['budget','Budget']];const TABICON={apis:'apis',updates:'bell',bills:'tab-bills',budget:'tab-budget',hive:'tab-hive',waggle:'waggle',outreach:'tab-outreach',postsession:'wrap',learn:'tab-learn',admin:'gear'};
   if(canHive()) tabs.push(['hive','Hive']);
   if(typeof canWaggle==='function'&&canWaggle()) tabs.push(['waggle','Waggle']);
   if(canInterim()){const n=typeof outDueCount==='function'?outDueCount():0;tabs.push(['outreach',`Outreach${n?` <span class="badge" title="On your to-do list, due now">${n}</span>`:''}`])}

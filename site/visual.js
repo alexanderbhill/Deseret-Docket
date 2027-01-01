@@ -65,6 +65,14 @@ const ICONS={
 // Icons that need more than one stroked path: Waggle's dotted figure eight, and the older
 // bee-on-a-dotted-path icon.
 const ICONS_RAW={
+  // the tabs: the Features page's drawings (tour.js, FEATS) in the tab's own color
+  'tab-bills':'<g transform="scale(.5)" stroke-width="3.2"><path d="M15 5h20l6 6v27H15z"/><path fill="currentColor" fill-opacity=".35" d="M7 11h20l7 7v26H7z"/><path d="M27 11v7h7M13 25h14M13 31h14M13 37h8"/></g>',
+  'tab-budget':'<g transform="scale(.5)" stroke-width="3.2"><ellipse fill="currentColor" fill-opacity=".35" cx="15" cy="23" rx="10" ry="4"/><path d="M5 23v16c0 5 20 5 20 0V23M5 31c0 5 20 5 20 0"/><ellipse fill="currentColor" fill-opacity=".35" cx="34" cy="11" rx="10" ry="4"/><path d="M24 11v8M44 11v28c0 4-12 5-17 2.500M44 20c0 4-10 5-16 3M44 30c0 4-10 5-17 3"/></g>',
+  'tab-hive':'<g transform="scale(.5)" stroke-width="3.2"><path fill="currentColor" fill-opacity=".35" d="M15 8h18a5 5 0 0 1 0 8H15a5 5 0 0 1 0-8z"/><path d="M11 16h26a5 5 0 0 1 0 10H11a5 5 0 0 1 0-10z"/><path fill="currentColor" fill-opacity=".35" d="M9 26h30a5 5 0 0 1 0 10H9a5 5 0 0 1 0-10z"/><path d="M12 36h24v7H12z"/><path fill="currentColor" d="M20 43v-4a4 4 0 0 1 8 0v4z"/></g>',
+  'tab-outreach':'<g transform="scale(.5)" stroke-width="3.2"><path d="M5 9h25v17H16l-7 6v-6H5z"/><path fill="currentColor" fill-opacity=".35" d="M20 20h23v16h-4v6l-7-6H20z"/><path d="M26 26h11M26 31h7"/></g>',
+  'tab-learn':'<g transform="scale(.5)" stroke-width="3.2"><path fill="currentColor" fill-opacity=".35" d="M24 13c-5-5-12-6-20-5v29c8-1 15 0 20 5z"/><path d="M24 13c5-5 12-6 20-5v29c-8-1-15 0-20 5z"/><path d="M30 19c3-2 6-2 9-2M30 26c3-2 6-2 9-2"/></g>',
+  // Help → Features: a honeycomb
+  comb:'<path d="M8 2.500l3.700 2.100v4.300L8 11 4.300 8.900V4.600zM16 2.500l3.700 2.100v4.300L16 11l-3.700-2.100V4.600zM12 11.500l3.700 2.100v4.300L12 20l-3.700-2.100v-4.300z"/>',
   // the Apis bee, seen from above (Apis tab)
   apis:'<path d="M10.800 4.300 9.200 2.200M13.200 4.300l1.600-2.100"/><circle cx="12" cy="5.600" r="1.700"/><path d="M10.300 9.200C8 6 3 5.300 2.300 7.700c-.6 2.300 3.700 4.200 7.300 2.900"/><path d="M13.700 9.200C16 6 21 5.300 21.700 7.700c.6 2.300-3.700 4.200-7.300 2.900"/><path d="M9.200 12.400c-2.700 0-5 1.200-4.500 2.700.4 1.200 2.400 1.100 3.900.1M14.800 12.400c2.700 0 5 1.200 4.500 2.700-.4 1.200-2.400 1.100-3.900.1"/><path d="M12 7.400c1.500 0 2.500 1 2.500 2.300 0 .7-.3 1.300-.7 1.700 1.100.8 1.800 2.100 1.800 3.700 0 3-1.900 5.200-3.600 6.700-1.700-1.500-3.600-3.700-3.600-6.700 0-1.600.7-2.900 1.800-3.700-.4-.4-.7-1-.7-1.700 0-1.300 1-2.300 2.500-2.300z"/><path d="M8.600 14.200c2.200.8 4.600.8 6.800 0M8.900 17c2 .8 4.200.8 6.200 0"/>',
   waggle:'<path d="M12 12c2.4-4.8 9.4-5 9.4 0s-7 4.8-9.4 0-9.4-5-9.4 0 7 4.8 9.4 0z" stroke-width="2.4" stroke-dasharray="0.1 3"/>',
@@ -74,8 +82,8 @@ const ic=(n,cls='')=>ICONS_RAW[n]?`<svg class="ic ${cls}" viewBox="0 0 24 24" ar
 
 // Headings that get an icon wherever they appear.
 const H2ICON={'Routing Table':'signpost','Automatic summaries':'summary','Today’s updates':'bell','Hearings':'calendar','New bill files':'file','Spreadsheet':'table','Media availabilities':'mic','Get updates by email':'mail',
-  'Floor calendar watch':'list','Most talked-about bills':'news','Bills':'list','Budget':'chart',
-  'Hive':'hive','Learn the Legislature':'book','Who is sponsoring the most legislation':'users','Summary':'file','In plain English':'spark',
+  'Floor calendar watch':'list','Most talked-about bills':'news','Bills':'tab-bills','Budget':'tab-budget',
+  'Hive':'tab-hive','Outreach':'tab-outreach','Learn the Legislature':'tab-learn','Who is sponsoring the most legislation':'users','Summary':'file','In plain English':'spark',
   'What the AG office will have to do':'scale','Fiscal note':'dollar','What has changed':'clock','Committee hearings':'calendar','Floor calendar':'list',
   'What was discussed':'mic','Where your search appears':'search','Bill collisions':'merge','Documents':'file','Status and actions':'clock',
   'Has this bill run before?':'repeat','Votes':'ballot','News & sentiment':'news','Accounts':'users','Association positions':'users','Session wrap-up':'wrap',

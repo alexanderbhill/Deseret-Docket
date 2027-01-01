@@ -27,20 +27,27 @@ let TS=null;
 function tourSteps(){return TOUR.filter(s=>!s.need||(s.need==='me'&&ME)||(s.need==='admin'&&isAdmin())||(s.need==='hive'&&canHive())||(s.need==='waggle'&&canWaggle())||(s.need==='out'&&canOutreach())||(s.need==='wrap'&&ME&&wrapVisible()))}
 function startTour(){endTour(true);TS={i:0,steps:tourSteps()};const spot=document.createElement('div');spot.className='tour-spot';const pop=document.createElement('div');pop.className='tour-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-modal','true');pop.setAttribute('aria-labelledby','tourTitle');document.body.append(spot,pop);TS.spot=spot;TS.pop=pop;TS.timer=setInterval(placeTour,400);tourStep()}
 function endTour(silent){if(!TS)return;clearInterval(TS.timer);TS.spot.remove();TS.pop.remove();TS=null;if(!silent){lsSet('docket-tour-done',1);if(ME)api('prefs',{tourDone:true}).catch(()=>{})}}
-function tourTarget(){const s=TS.steps[TS.i];return s&&document.querySelector(s.sel)}
+function tourTarget(){const s=TS.steps[TS.i];const el=s&&document.querySelector(s.sel);return el&&el.getClientRects().length?el:null}
+// Bring the step's target into view: a short one to the middle, one taller than the window to its top.
+function tourScroll(el,smooth){const r=el.getBoundingClientRect(),tall=r.height>innerHeight*0.5;
+  scrollTo({top:Math.max(0,scrollY+r.top-(tall?70:(innerHeight-r.height)/3)),behavior:smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto'})}
 function placeTour(){
   if(!TS)return;const el=tourTarget(),spot=TS.spot,pop=TS.pop;
   if(!el){spot.style.cssText='left:50%;top:40%;width:0;height:0';pop.style.left=Math.max(12,(innerWidth-pop.offsetWidth)/2)+'px';pop.style.top=Math.max(12,innerHeight*0.3)+'px';return}
-  const r=el.getBoundingClientRect(),pad=6;const h=Math.min(r.height,innerHeight*0.6);
+  // The page can move under the tour while it's still loading (bill text, photos): for the first few seconds of a step,
+  // a target that has slid out of view is brought back.
+  const r0=el.getBoundingClientRect();if(Date.now()-(TS.at||0)>900&&Date.now()-TS.at<8000&&(r0.top<0||r0.top>innerHeight*0.6)&&getComputedStyle(el).position!=='fixed')tourScroll(el);
+  // Light up as much of it as leaves room for the card underneath.
+  const r=el.getBoundingClientRect(),pad=6,room=innerHeight-60-pop.offsetHeight-pad*2-12-r.top;const h=Math.min(r.height,innerHeight*0.6,room>=110?room:Infinity);
   spot.style.left=(r.left-pad)+'px';spot.style.top=(r.top-pad)+'px';spot.style.width=(r.width+pad*2)+'px';spot.style.height=(h+pad*2)+'px';
-  const pw=pop.offsetWidth,ph=pop.offsetHeight;let top=r.top+h+pad+12;if(top+ph>innerHeight-50)top=r.top-ph-pad-12;if(top<12)top=Math.min(innerHeight-ph-60,Math.max(12,r.top+20));
+  const pw=pop.offsetWidth,ph=pop.offsetHeight;let top=r.top+h+pad+12;if(top+ph>innerHeight-50)top=r.top-ph-pad-12;if(top<12)top=Math.max(12,r.top+20);top=Math.max(12,Math.min(top,innerHeight-ph-60));
   pop.style.left=Math.max(12,Math.min(r.left,innerWidth-pw-12))+'px';pop.style.top=top+'px';
 }
 async function tourStep(){
   const s=TS.steps[TS.i];if(!s){endTour();return}
   if((location.hash.slice(1)||'updates').split('-')[0]!==s.hash){location.hash='#'+s.hash}
   for(let k=0;k<25&&TS&&!document.querySelector(s.sel);k++)await new Promise(r=>setTimeout(r,120));
-  if(!TS)return;const el=tourTarget();if(el)el.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  if(!TS)return;const el=tourTarget();TS.at=Date.now();if(el)tourScroll(el,true);
   const n=TS.steps.length;
   TS.pop.innerHTML=`<div class="tour-dots" aria-hidden="true">${TS.steps.map((x,i)=>`<i class="${i===TS.i?'on':''}"></i>`).join('')}</div><h3 id="tourTitle">${esc(s.title)}</h3><p>${esc(s.text)}</p>
    <div class="nav"><span class="grow">${TS.i+1} of ${n}</span>${TS.i?'<button type="button" class="btn sm" data-tb>Back</button>':''}<button type="button" class="btn sm" data-tx>${TS.i===n-1?'Close':'Skip tour'}</button>${TS.i<n-1?'<button type="button" class="btn sm primary" data-tn>Next</button>':''}</div>`;
@@ -60,7 +67,7 @@ document.addEventListener('click',e=>{
   if(open&&!open.contains(e.target)){open.remove();const hb=$('helpBtn');hb&&hb.setAttribute('aria-expanded','false')}
   if(!b||open)return;
   const m=document.createElement('div');m.className='helpmenu';m.setAttribute('role','menu');
-  m.innerHTML=`<button type="button" role="menuitem" data-h="tour">${ic('spark')}Tutorial</button><a role="menuitem" href="#features">${ic('list')}Features</a>${ME?`<a role="menuitem" href="#account">${ic('user')}Account</a>`:`<a role="menuitem" href="/login">${ic('user')}Sign in</a>`}<a role="menuitem" href="#about">${ic('impact')}About</a>`;
+  m.innerHTML=`<button type="button" role="menuitem" data-h="tour">${ic('spark')}Tutorial</button><a role="menuitem" href="#features">${ic('comb')}Features</a>${ME?`<a role="menuitem" href="#account">${ic('user')}Account</a>`:`<a role="menuitem" href="/login">${ic('user')}Sign in</a>`}<a role="menuitem" href="#about">${ic('impact')}About</a>`;
   document.body.appendChild(m);const r=b.getBoundingClientRect();m.style.top=(r.bottom+6)+'px';m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+'px';b.setAttribute('aria-expanded','true');
   m.onclick=ev=>{const h=ev.target.dataset.h;m.remove();if(h==='tour')startTour();};
   m.querySelector('button,a').focus();
