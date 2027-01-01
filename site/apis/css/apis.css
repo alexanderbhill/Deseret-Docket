@@ -386,3 +386,10 @@ table.t th button.sort:focus-visible{outline-color:#fff}
 @media(max-width:600px){.staffadd{grid-template-columns:minmax(0,1fr)}.clrow{flex-wrap:wrap}.clrow input{flex:1 1 100%}}
 @media print{.linkbox{display:none}}
 @media(max-width:640px){.phead .ptx{flex:1 1 70%}.card .btn{white-space:normal}}
+/* Tiles that fold shut (Apiary → Guide and checklists) */
+.grid2.top{align-items:start}
+.fold>summary{display:flex;align-items:center;gap:10px;list-style:none}.fold>summary::-webkit-details-marker{display:none}
+.fold>summary h2{margin:0;font-size:20px;flex:1}
+.fold>summary::after{content:"";width:8px;height:8px;margin:0 4px;border:solid var(--steel);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
+.fold[open]>summary::after{transform:rotate(45deg)}
+.foldbody{padding-top:12px}

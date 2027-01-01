@@ -268,7 +268,7 @@ const SUB_ICON = {
 /* Card headings get an icon by what they say, so every page matches without repeating the markup. */
 const HEAD_ICON = [[/^next up|^next meeting|^events this week|^past (30|meet)|^meetings/i, 'calendar'], [/^needs (you|attention)|^missing|^haven/i, 'alert'], [/^where our members/i, 'map'], [/^chair and/i, 'star'], [/^roll|before (you|each)|checklist/i, 'clipboard'], [/^the year at/i, 'table'],
   [/permission form|^signed online|application form|request form/i, 'sign'], [/^photo release|^coming up: bring/i, 'camera'], [/^advert|^the advert/i, 'mic'], [/high schools/i, 'school'], [/^add a place|google maps/i, 'map'], [/^thank/i, 'mail'], [/^birthdays/i, 'gift'], [/^numbers to/i, 'phone'], [/^fuel|vehicle/i, 'car'],
-  [/^your data|^sample data/i, 'database'], [/^microsoft/i, 'link'], [/^public forms/i, 'file'], [/^you$|^the attorney general$/i, 'user'], [/^swarm$/i, 'car'], [/^teneral$/i, 'users'], [/^comb and/i, 'calendar'], [/^refresh/i, 'dollar']];
+  [/^your data/i, 'database'], [/^sample data/i, 'flask'], [/^the aide-de-camp guide/i, 'book'], [/^microsoft/i, 'link'], [/^public forms/i, 'file'], [/^you$|^the attorney general$/i, 'user'], [/^swarm$/i, 'car'], [/^teneral$/i, 'users'], [/^comb and/i, 'calendar'], [/^refresh/i, 'dollar']];
 function headIcons(root) {
   root.querySelectorAll('.card h2:not([data-ic])').forEach((h) => {
     h.dataset.ic = ''; const t = h.textContent.trim(), k = HEAD_ICON.find(([rx]) => rx.test(t));
