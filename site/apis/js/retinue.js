@@ -111,16 +111,15 @@ PAGES.retinue = {
       <nav class="toc" aria-label="Guide sections"><a href="#retinue-today">Next up</a>${sections.map(([k, t]) => `<a href="#retinue-${k}" class="${UI.sub.retinue === k ? 'on' : ''}">${esc(t)}</a>`).join('')}</nav>
       <div>
         <div class="card" id="g-today"><div class="spread"><h2>Next up</h2><a class="btn sm" href="#comb">Open Comb</a></div><div id="ret-next" class="muted small">Loading the AG’s calendar…</div></div>
-        ${S_.map(([k, t, h]) => `<section class="card gsec" id="g-${k}"><div class="spread"><h2>${esc(t)}</h2><button class="btn sm" data-ged="${k}">${ui('pencil')}Edit</button></div>${h}</section>`).join('')}
-        <section class="card gsec" id="g-gobag"><div class="grid2"><div><h2>Go-bag checklist</h2><p class="desc">Clear the ticks at the start of each week.</p>${list('bag')}<div class="row"><button class="btn sm" data-clear="bag">Clear ticks</button><a class="btn sm" href="#apiary-guide">Edit this list</a></div></div>
-          <div><h2>Before each event</h2><p class="desc">Run this in the car before you walk in.</p>${list('ev')}<div class="row"><button class="btn sm" data-clear="ev">Clear ticks</button><a class="btn sm" href="#apiary-guide">Edit this list</a></div>
+        ${S_.map(([k, t, h]) => `<section class="card gsec" id="g-${k}"><h2>${esc(t)}</h2>${h}</section>`).join('')}
+        <section class="card gsec" id="g-gobag"><div class="grid2"><div><h2>Go-bag checklist</h2><p class="desc">Clear the ticks at the start of each week.</p>${list('bag')}<div class="row"><button class="btn sm" data-clear="bag">Clear ticks</button></div></div>
+          <div><h2>Before each event</h2><p class="desc">Run this in the car before you walk in.</p>${list('ev')}<div class="row"><button class="btn sm" data-clear="ev">Clear ticks</button></div>
           <h4>My notes for this role</h4><textarea id="ret-notes" placeholder="Preferences, routines, favorite parking spots, who to ask for what…">${esc(DB().retinue.notes)}</textarea>
           <p class="tiny muted">${Store.shared ? 'Saved in the office’s database.' : 'Saved only in this browser, without encryption.'} Don’t put passwords, door or gate codes, card numbers, or anyone’s personal details here.</p></div></div></section>
       </div>
     </div>`;
     el.addEventListener('change', (e) => { const c = e.target.closest('[data-ck]'); if (c) { ck[c.dataset.ck] = c.checked; Store.save(); } });
     $('#ret-notes', el).addEventListener('input', (e) => { DB().retinue.notes = e.target.value; Store.save(); });
-    $$('[data-ged]', el).forEach((b) => b.onclick = () => { const x = RET_SECTIONS.find((r) => r[0] === b.dataset.ged); editGuide('ret:' + x[0], x[1], x[2]); });
     $$('[data-clear]', el).forEach((b) => b.onclick = () => { for (const k of Object.keys(ck)) if (k.startsWith(b.dataset.clear + ':')) delete ck[k]; Store.save(); render(); });
     Graph.events('ag', today(), addDays(today(), 7)).then((evs) => {
       const n = evs.slice(0, 3);
