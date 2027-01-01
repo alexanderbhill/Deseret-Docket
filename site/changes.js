@@ -3,6 +3,12 @@
    only, never names, and only for signed-in accounts. */
 'use strict';
 const CHANGES=[
+ ['2026-12-31','Hive: why a section was suggested, and a walkthrough for newcomers',[
+   'Hover over a section’s name on a bill to see who gets the email and <b>why it was suggested</b>: the part of the Code or the keyword that matched, with the bill’s own lines.',
+   'On Needs attention, <b>Remove</b> now asks whether the bill goes to the <b>Inbox</b> or to <b>Answered</b>.',
+   'The Hive’s walkthrough starts from what a fiscal note is and why the office answers, then follows a bill through every step. The Outreach, Waggle and bill tracker walkthroughs and the tour match how things work now; the one for email updates is gone.',
+   'Editing a section’s name or emails keeps what you’ve typed while the page refreshes, takes one person on each line, and points out anything that isn’t an email address.',
+   '<b>Help → Features</b> is one honeycomb instead of a long list of tiles.']],
  ['2026-12-30','Outreach rebuilt, and one list of sections',[
    '<b>Outreach</b> is now a list of bills with everything that’s been done on each one, next to a <b>To do</b> list. <b>Log something</b> is one form for conversations, asks, amendments, drafts and the rest. Rumored bills, the wish list and study items moved in from Interim.',
    'Find a bill by number or title when you log something, or type a title and add the actual bill once it’s published. <b>Send an email</b> puts the text and the bill’s PDF in an Outlook draft.',

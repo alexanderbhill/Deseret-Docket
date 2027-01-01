@@ -1,7 +1,8 @@
 // The overview of what Deseret Docket does, with pictures of each part. One copy, used by the sign-in page
-// (lib/landing.js, on the server) and Help → Features (site/tour.js, in the browser).
+// (lib/landing.js, on the server). Help → Features is its own page (site/tour.js).
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ICON = {
+  talk: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 10h25v17H17l-7 6v-6H6z"/><path d="M36 19h6v17h-4v6l-7-6H20v-4"/></svg>`,
   track: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="9" width="34" height="30" rx="4"/><path d="M13 18h22M13 25h22M13 32h14"/><circle cx="36" cy="32" r="3" class="f"/></svg>`,
   bell: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 33V22a10 10 0 0 1 20 0v11l3 4H11z"/><path d="M20 40a4 4 0 0 0 8 0"/><circle cx="34" cy="13" r="4" class="f"/></svg>`,
   hive: `<svg viewBox="0 0 24 24" aria-hidden="true" style="stroke-width:1.5"><path d="M9.5 3.5h5a3.5 3.5 0 0 1 3.5 3.5H6a3.5 3.5 0 0 1 3.5-3.5zM5.5 7h13a1.75 1.75 0 0 1 0 3.5h-13a1.75 1.75 0 0 1 0-3.5zM4.5 10.5h15a1.75 1.75 0 0 1 0 3.5h-15a1.75 1.75 0 0 1 0-3.5zM5.5 14h13a1.75 1.75 0 0 1 0 3.5h-13a1.75 1.75 0 0 1 0-3.5zM7 17.5h10V21H7zM10.5 21v-1.5a1.5 1.5 0 0 1 3 0V21"/></svg>`,
@@ -112,15 +113,12 @@ footer{text-align:center;color:#8a929b;font-size:11.5px;letter-spacing:.03em;pad
 
 export function overviewSection(viewer = "") {
   const feats = [
-    ["track", "Every bill, one table", "Numbered bills and bill files, refreshed from the Legislature four times each weekday. Filter, sort, assign, and export."],
-    ["bell", "Alerts that matter", "New hearings, substitutes, and floor moves in a morning email or on the Updates page, so nothing slips by."],
-    ["hive", "Hive", "Route each bill to the right division in a keystroke, collect impact answers by email, send state fiscal impacts to Finance."],
     ["diff", "What changed", "Struck and added text for every substitute, with a short summary."],
     ["history", "Has this bill run before?", "Earlier versions, who carried them, how far they got, where they stopped, and every roll-call vote."],
     ["people", "Know the players", "Every legislator with a photo, committees, the bills they're carrying, and how their votes line up with yours."],
     ["pulse", "Hearings and recordings", "Committee agendas, transcripts of what was said, and a heads-up whenever the Attorney General comes up."],
-    ["learn", "Learn the Legislature", "Games and visual guides that teach new staff and interns the members and the process in an afternoon."],
     ["report", "Budget and wrap-up", "The state budget by committee, fiscal notes in context, and an end-of-session scorecard."],
+    ["talk", "Outreach", "Every conversation, ask, amendment, and draft on a bill, with a to-do list for the follow-ups."],
   ];
   return `<section><div class="wrap">
  <h2>Built for the 45-day sprint</h2>

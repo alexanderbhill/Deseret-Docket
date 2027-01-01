@@ -335,6 +335,9 @@ async function setBill(db, user, body, peopleAll, S, eff = async () => null) {
   return { changed: true, row: rowOut(user, next) };
 }
 
+// The office's own answer on a card, with its short note, in place of a section's.
+const officeAnswer = (db, id, user, yes, note, at) => db.prepare("INSERT INTO hive_requests (id, card_id, division, token, status, answered_at, answer, poc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(frand(8), id, OFFICE_UNIT, frand(20), yes ? "impact" : "no_impact", at,
+  JSON.stringify({ office: true, by: user.display || user.name, notes: note, ...(yes ? { state: { yes: "yes", why: note }, on: 0, one: 0, amount: 0 } : {}) }), user.name);
 // How the Hive routed a bill shows on the Bills page as its divisions (and their departments). divs null takes it back off,
 // unless someone has set the divisions by hand since.
 async function hiveToBill(db, id, divs, by, at) {
@@ -1289,10 +1292,9 @@ export async function onRequest(context) {
           if (!["yes", "no"].includes(body.impact)) return bad("Pick whether there was an impact.");
           const note = String(body.note || "").trim().slice(0, 2000);
           if (!note) return bad("Write a quick note.");
-          const yes = body.impact === "yes", by = user.display || user.name;
+          const yes = body.impact === "yes";
           await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND (status = 'queued' OR division = ?)").bind(id, OFFICE_UNIT),
-            db.prepare("INSERT INTO hive_requests (id, card_id, division, token, status, answered_at, answer, poc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(frand(8), id, OFFICE_UNIT, frand(20), yes ? "impact" : "no_impact", t,
-              JSON.stringify({ office: true, by, notes: note, ...(yes ? { state: { yes: "yes", why: note }, on: 0, one: 0, amount: 0 } : {}) }), user.name),
+            officeAnswer(db, id, user, yes, note, t),
             db.prepare("UPDATE hive_cards SET status = 'answered', poc = ?, updated_at = ? WHERE id = ?").bind(user.name, t, id),
             logFn(db, id, user.name, `moved from Left out to Answered: ${yes ? "there was an impact" : "no impact"}. ${note}`), touch()]);
           return json({ ok: true });
@@ -1323,12 +1325,27 @@ export async function onRequest(context) {
       if (route === "hive/flush" && method === "POST") return json(await flushQueue(env, db, url.origin, user.name));
       // Needs attention → Remove: the row goes away; with nothing else open or answered on the card, the bill goes back
       // to the Inbox (a FiNS card turns back into a new card; any other card is removed so the Inbox offers it again).
+      // With { to: "answered", impact: "yes" | "no", note } the office answers in that section's place instead: the card is
+      // Answered, or stays under Waiting until the other sections that have it answer.
       if (route === "hive/drop" && method === "POST") {
         const id = String(body.id || ""), rid = String(body.req || "");
         if (!ID_RE.test(id) || !/^[a-f0-9]{8,40}$/.test(rid)) return bad("Bad row");
         const r = await db.prepare("SELECT id, division, status FROM hive_requests WHERE id = ? AND card_id = ?").bind(rid, id).first();
         if (!r) return json({ ok: true, already: true });
         if (!["wrong", "nocontact"].includes(r.status)) return bad("Only rows that need attention can be removed.", 409);
+        if (body.to === "answered") {
+          if (!["yes", "no"].includes(body.impact)) return bad("Pick whether there was an impact.");
+          const note = String(body.note || "").trim().slice(0, 2000);
+          if (!note) return bad("Write a quick note.");
+          // The section's row is kept, closed, so the card's history and the accuracy meter still count it. A section that
+          // said the bill wasn't theirs comes off the bill on the Bills page too.
+          const rest = ((await db.prepare("SELECT division FROM hive_requests WHERE card_id = ? AND id <> ? AND status NOT IN ('rerouted', 'wrong')").bind(id, rid).all()).results || []).map((x) => x.division).filter((d) => d !== OFFICE_UNIT);
+          await db.batch([db.prepare("UPDATE hive_requests SET status = 'rerouted' WHERE id = ?").bind(rid), db.prepare("DELETE FROM hive_requests WHERE card_id = ? AND division = ?").bind(id, OFFICE_UNIT),
+            ...(r.status === "wrong" ? await hiveToBill(db, id, [...new Set(rest)], user.name, t) : []),
+            officeAnswer(db, id, user, body.impact === "yes", note, t),
+            logFn(db, id, user.name, `the office answered in place of ${r.division}: ${body.impact === "yes" ? "there was an impact" : "no impact"}. ${note}`), touch()]);
+          return json({ ok: true, status: await settleCard(db, id) });
+        }
         await db.batch([db.prepare("DELETE FROM hive_requests WHERE id = ?").bind(rid), logFn(db, id, user.name, `removed the ${r.status === "wrong" ? "wrong-section" : "no-contact"} row for ${r.division}`), touch()]);
         const left = ((await db.prepare("SELECT status FROM hive_requests WHERE card_id = ? AND status <> 'rerouted'").bind(id).all()).results || []);
         if (!left.length) {
@@ -1505,7 +1522,7 @@ export async function onRequest(context) {
         const c = await db.prepare("SELECT status FROM hive_cards WHERE id = ?").bind(id).first();
         if (!c) return json({ ok: true, already: true });
         // A bill the office answered itself (from Left out) can go back too; one a section answered can't.
-        const own = c.status === "answered" && !((await db.prepare("SELECT COUNT(*) AS n FROM hive_requests WHERE card_id = ? AND division <> ?").bind(id, OFFICE_UNIT).first()) || {}).n;
+        const own = c.status === "answered" && !((await db.prepare("SELECT COUNT(*) AS n FROM hive_requests WHERE card_id = ? AND division <> ? AND status <> 'rerouted'").bind(id, OFFICE_UNIT).first()) || {}).n;
         if (!own && !["sent", "queued", "attention"].includes(c.status)) return bad("Only bills that are still waiting can be sent back.", 409);
         const n = ((await db.prepare("SELECT COUNT(*) AS n FROM hive_requests WHERE card_id = ? AND answered_at IS NOT NULL AND status <> 'rerouted'").bind(id).first()) || {}).n || 0;
         await db.batch([db.prepare("DELETE FROM hive_requests WHERE card_id = ?").bind(id), db.prepare("DELETE FROM hive_cards WHERE id = ? AND COALESCE(src, '') <> 'fins'").bind(id),

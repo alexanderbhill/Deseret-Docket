@@ -279,6 +279,8 @@ export async function onRequest({ request, env, params }) {
   const req = /^[0-9a-f]{40}$/.test(token) ? await db.prepare("SELECT * FROM hive_requests WHERE token = ?").bind(token).first() : null;
   if (!req) return page("Link not found", "<h1>That link didn’t work</h1><p>It may be mistyped, or the request was withdrawn. Contact the person who sent it.</p>", 404);
   if (req.sent_at && Date.now() - new Date(req.sent_at) > TOKEN_DAYS * 864e5) return page("Link expired", "<h1>This link has expired</h1><p>Contact the person who sent the request for a new one.</p>", 410);
+  // Closed: sent on to another section, or the office answered it itself (Needs attention → Remove → Answered).
+  if (req.status === "rerouted" && !(await db.prepare("SELECT id FROM hive_requests WHERE card_id = ? AND reroute_of = ?").bind(req.card_id, req.id).first())) return page("Closed", "<h1>The office has taken care of this one</h1><p>Nothing more is needed from you.</p>");
   if (req.status === "rerouted") return page("Sent elsewhere", "<h1>This request went to another section</h1><p>Thanks for pointing it the right way. Nothing more is needed from you.</p>");
   const card = await db.prepare("SELECT * FROM hive_cards WHERE id = ?").bind(req.card_id).first();
   const cfg = await unitConfig(env, db, url.origin);
@@ -357,7 +359,7 @@ export async function onRequest({ request, env, params }) {
     const dept = Object.fromEntries(S.depts.map((d) => [d.id, d.name]));
     for (const d of S.list) if (d.bills && d.id !== req.division) (groups[dept[d.dept] || "Other"] = groups[dept[d.dept] || "Other"] || []).push(d);
     return page("Wrong section", `<h1>Wrong section?</h1>${billBox}${already}<p>Tell us who should get this instead. The office will check and send it on.</p><form method="post"><input type="hidden" name="a" value="wrong">
-      <label for="suggest">Who should receive it</label><select id="suggest" name="suggest" required><option value="">Choose a section…</option>${Object.entries(groups).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("")}</optgroup>`).join("")}<option value="unknown">Not sure, but not us</option></select>
+      <label for="suggest">Who should receive it</label><select id="suggest" name="suggest" required><option value="">Choose a section…</option>${Object.entries(groups).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("")}</optgroup>`).join("")}<optgroup label="None of these"><option value="unknown">Not sure who, but not us</option></optgroup></select>
       <label for="note">Note for the office (optional)</label><textarea id="note" name="note"></textarea>${byField}<button>Send back to the office</button></form>`);
   }
   return page("Impact check", `<h1>Impact check</h1>${billBox}${already}<p>Choose an answer:</p><p><a href="?a=none">No impact</a> · <a href="?a=impact">Probable impact</a> · <a href="?a=wrong">Wrong section</a></p>`);

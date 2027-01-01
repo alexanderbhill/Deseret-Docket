@@ -218,8 +218,12 @@ included), only an admin can set it, and giving it to someone takes it off whoev
 
 In the Inbox, **Leave out** (key `L`) takes a bill out of the fiscal note process: the card is flagged (status
 `excluded`), nobody is emailed, and it's listed under **Left out** (a flag in the Bills page column) until **Put back**.
-**Add sections** on a card adds several sections at once. On **Needs attention**, **Remove** takes a row off
-(`POST /api/hive/drop`); with nothing else on the card, the bill goes back to the Inbox. On **Waiting**, **Pause
+**Add sections** on a card adds several sections at once. Hovering over a section's name (`fhName`, `site/hivewhy.js`) shows who
+gets the email and why it was suggested: the Code rows and keyword rules that matched, with the bill's own lines, worked out in the
+browser from the loaded bill text. On
+**Needs attention**, **Remove** asks where the bill goes: the **Inbox** (`POST /api/hive/drop`, or `hive/pullback` when other
+sections have it too, which withdraws their requests) or **Answered** (`hive/drop` with `{ to: "answered", impact, note }`: the
+office's own answer; the bill stays under Waiting until any other sections are settled). On **Waiting**, **Pause
 reminders** stops a bill's automatic reminders for 1, 3 or 7 days or until turned back on (`POST /api/hive/pause`,
 `rem_pause` on `hive_cards`). The **Leaderboard** ranks sections by the share of their requests they answer times a speed
 factor (answering everything in an hour beats answering half in ten minutes), gives them names like Queen Bee and Busy
