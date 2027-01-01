@@ -635,34 +635,105 @@ def ag_duties(passages):
 
 
 # ---------------------------------------------------------------- legislators
-def legislators(token):
+MIN_ROSTER = 95  # of 104 seats; a shorter list is a source that's mid-changeover, not the real roster
+
+
+def public_json(name):
+    """A data file from the Legislature's public website (le.utah.gov/data). One download, not an API call."""
+    b = get(f"{LE}/data/{name}")
     try:
-        d = json.loads(get(f"{API}/legislators/{token}"))
-    except Exception as e:
-        print(f"  legislators failed: {e}", file=sys.stderr)
-        return None
-    out = []
+        t = b.decode("utf-8")
+    except UnicodeDecodeError:  # the site saves these as Windows-1252
+        t = b.decode("cp1252", "replace")
+    return json.loads(t, strict=False)
+
+
+def _roster(d):
+    out, seats = [], set()
     for x in d.get("legislators", []):
-        lid = x.get("id") or ""
+        x = {k: re.sub(r"\s+", " ", v).strip() if isinstance(v, str) else v for k, v in x.items()}
+        lid, seat = x.get("id") or "", (x.get("house"), x.get("district"))
+        if not lid or seat in seats:
+            continue
+        seats.add(seat)
         out.append({"id": lid, "name": x.get("formatName"), "full": x.get("fullName"), "house": x.get("house"),
                     "party": x.get("party"), "district": x.get("district"), "counties": x.get("counties", ""),
-                    "email": x.get("email", ""), "image": x.get("image") or (f"{LE}/images/legislator/{lid}.jpg" if lid else ""),
+                    "email": x.get("email", ""), "image": x.get("image") or f"{LE}/images/legislator/{lid}.jpg",
                     "profession": x.get("profession", ""), "since": x.get("serviceStart", "")})
     return out
 
 
-def committees(token):
-    """Standing and other committees with their members, for grouping a legislator's bills by committee."""
+def legislators(token, prev=None):
+    """Everyone serving now. Reads the file behind le.utah.gov's own roster pages, which has new members as soon as they
+    take office; the API (which in January 2027 listed only the 73 returning members) is used only if that file fails.
+    A list that's suddenly short never replaces a full one."""
+    short = None
+    for where, read in (("le.utah.gov", lambda: public_json("legislators.json")),
+                        ("API", lambda: json.loads(get(f"{API}/legislators/{token}")))):
+        try:
+            out = _roster(read())
+        except Exception as e:  # noqa: BLE001
+            print(f"  legislators ({where}) failed: {type(e).__name__}", file=sys.stderr)
+            continue
+        if len(out) >= MIN_ROSTER:
+            was = {x["id"]: x for x in prev or []}
+            for x in out:
+                if (was.get(x["id"]) or {}).get("ph"):
+                    x["ph"] = 1
+            now = {x["id"] for x in out}
+            for x in out:
+                if was and x["id"] not in was:
+                    print(f"  new legislator: {x['name']}, {x['house']}{x['district']}", file=sys.stderr)
+            for k, x in was.items():
+                if k not in now:
+                    print(f"  no longer serving: {x['name']}, {x['house']}{x['district']}", file=sys.stderr)
+            return out
+        print(f"  legislators ({where}): only {len(out)} listed", file=sys.stderr)
+        short = out if len(out) > len(short or []) else short
+    return short if short and len(short) > len(prev or []) else None
+
+
+def check_photos(legs):
+    """Mark who has an official photo (ph: 1), so the site shows initials and the photo games skip anyone without one.
+    Only people not yet known to have a photo are checked, so this is a few small requests to the public website."""
+    todo = [x for x in legs if not x.get("ph")]
+    for x in todo:
+        try:
+            req = urllib.request.Request(x["image"].replace(" ", "%20"), method="HEAD", headers={"User-Agent": "DeseretDocket/1.0"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                if r.status == 200 and "image" in (r.headers.get("Content-Type") or ""):
+                    x["ph"] = 1
+        except Exception:  # noqa: BLE001  (404: no photo yet; checked again next update)
+            pass
+    print(f"  photos: {len(todo)} checked, {sum(1 for x in legs if not x.get('ph'))} still without one", file=sys.stderr)
+
+
+def _coms(d):
+    return [{"id": c.get("id"), "name": c.get("description") or c.get("name"),
+             "members": [{"id": (m.get("id") or "").strip(), "pos": (m.get("position") or "").strip()} for m in c.get("members", [])]}
+            for c in d.get("committees", [])]
+
+
+def committees(token, legs=None, prev=None):
+    """Standing and other committees with their members, for grouping a legislator's bills by committee. This year's
+    assignments come from the public website's file; the API (else the last update) fills in committees it doesn't
+    have yet, such as interim committees before they're appointed. Only people serving now are listed."""
+    out, rest = [], []
     try:
-        d = json.loads(get(f"{API}/committees/{token}"))
-    except Exception as e:
-        print(f"  committees failed: {e}", file=sys.stderr)
-        return None
-    out = []
-    for c in d.get("committees", []):
-        out.append({"id": c.get("id"), "name": c.get("description") or c.get("name"),
-                    "members": [{"id": m.get("id"), "pos": m.get("position", "")} for m in c.get("members", [])]})
-    return out
+        out = _coms(public_json("committees.json"))
+    except Exception as e:  # noqa: BLE001
+        print(f"  committees (le.utah.gov) failed: {type(e).__name__}", file=sys.stderr)
+    try:
+        rest = _coms(json.loads(get(f"{API}/committees/{token}")))
+    except Exception as e:  # noqa: BLE001
+        print(f"  committees (API) failed: {type(e).__name__}", file=sys.stderr)
+    have = {c["id"] for c in out}
+    out += [c for c in (rest or prev or []) if c["id"] not in have]
+    ids = {x["id"] for x in legs or []}
+    if ids:
+        for c in out:
+            c["members"] = [m for m in c["members"] if m["id"] in ids]
+    return out or None
 
 
 # ---------------------------------------------------------------- budget: COBI + appropriations meetings
@@ -1454,21 +1525,32 @@ def main():
     print(f"  bills done: {', '.join(f'{x['id']} {x['count']}' for x in sessions)}", file=sys.stderr, flush=True)
     box = {}
 
+    def prev_json(n):
+        p = os.path.join(a.prev or "", n)
+        try:
+            return json.load(open(p)) if a.prev and os.path.exists(p) else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def save(n, v):
+        json.dump(v, open(os.path.join(a.out, n), "w"), separators=(",", ":"))
+
+    # Members, photos and committees: three small steps of their own, each with its own time limit.
     def do_legs():
-        leg = legislators(a.token)
-        if leg:
-            json.dump(leg, open(os.path.join(a.out, "legislators.json"), "w"), separators=(",", ":"))
-        box["leg"] = leg
-    if not phase("legislators", 3, do_legs, keep_prev(a.prev, a.out, "legislators.json")) or not box.get("leg"):
-        keep_prev(a.prev, a.out, "legislators.json")()
-    leg = box.get("leg")
-    if not leg and os.path.exists(os.path.join(a.out, "legislators.json")):
-        leg = json.load(open(os.path.join(a.out, "legislators.json")))
+        box["leg"] = legislators(a.token, prev_json("legislators.json"))
+    phase("legislators", 3, do_legs)
+    leg = box.get("leg") or prev_json("legislators.json")
+    if leg:
+        save("legislators.json", leg)
+        seen = [dict(x) for x in leg]
+        if phase("photos", 2, lambda: check_photos(seen)):
+            leg = seen
+            save("legislators.json", leg)
 
     def do_coms():
-        com = committees(a.token)
+        com = committees(a.token, leg, prev_json("committees.json"))
         if com:
-            json.dump(com, open(os.path.join(a.out, "committees.json"), "w"), separators=(",", ":"))
+            save("committees.json", com)
         else:
             keep_prev(a.prev, a.out, "committees.json")()
     phase("committees", 3, do_coms, keep_prev(a.prev, a.out, "committees.json"))

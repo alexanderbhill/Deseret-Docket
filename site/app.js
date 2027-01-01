@@ -392,7 +392,12 @@ function shell(active,inner,compact){
 // bill number and title as the subject.
 const SHE=new Set('Angela Ann Ariel Ashlee Candice Carol Cheryl Christine Emily Heidi Jen Jennifer Jill Karen Karianne Kathleen Katy Kristen Leah Lisa Luz Melissa Nicholeen Rosalba Sahara Sandra Stephanie Tiara Verona Jackie Tracy Hoang Susan Kirsten Marsha Kim Deidre Evelyn Wendy Celeste Suzanne Rebecca Elizabeth Mary Julie Amy Sarah Anna Laura Rachel Natalie Michelle Kelly Jessica Ashley Brittany Megan Lauren'.split(' '));
 const pron=l=>{const o=(CONFIG.pronouns||{})[l&&l.id];const f=o||(l&&SHE.has((l.name||'').split(/\s+/)[0])?'she':'he');return f==='she'?{s:'she',o:'her',p:'her',S:'She',P:'Her'}:{s:'he',o:'him',p:'his',S:'He',P:'His'}};
-const legPhoto=l=>l&&(l.image||(l.id?`https://le.utah.gov/images/legislator/${encodeURIComponent(l.id)}.jpg`:''));
+const PARTIES={R:'Republican',D:'Democrat',U:'Unaffiliated',F:'Forward'};
+const partyName=l=>PARTIES[l&&l.party]||esc((l&&l.party)||'');
+// Official photo, or the person's initials until the Legislature posts one (ph is set by update_docket.py's photo check).
+const legHasPhoto=l=>!!(l&&l.ph);
+const legInitials=l=>{const w=String((l&&l.name)||'').split(/\s+/).filter(x=>/^[A-Z]/.test(x));return w.length>1?w[0][0]+w[w.length-1][0]:(w[0]||'')[0]||''};
+const legPhoto=l=>!l?'':legHasPhoto(l)?l.image:`data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#dbe7ef"/><text x="50" y="52" font-family="sans-serif" font-size="36" font-weight="600" fill="#3c5a78" text-anchor="middle" dominant-baseline="middle">${legInitials(l)}</text></svg>`)}`;
 const legEmail=l=>(l&&l.email)||'';
 // The cities a district covers when it's in a city-heavy county (Salt Lake, Utah, Davis…); the counties for rural districts.
 function legWhere(l){if(!l)return '';const w=WHERE&&WHERE[l.house]&&WHERE[l.house][String(l.district)];
@@ -409,7 +414,7 @@ function sponsorCardHTML(l,name,b,ctx){
   const mail=`mailto:${encodeURIComponent(legEmail(l))}?subject=${encodeURIComponent(subj)}`;
   const ini=nm.split(/\s+/).filter(w=>/^[A-Z]/.test(w)).map(w=>w[0]).filter((c,i,a)=>i===0||i===a.length-1).join('');
   return `<div class="hd">${l&&legPhoto(l)?`<img src="${esc(legPhoto(l))}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph0',textContent:'${esc(ini)}'}))">`:`<span class="ph0">${esc(ini)}</span>`}
-   <div><div class="nm">${esc(ttl)}</div>${l?`<div class="small muted">${l.house==='H'?'House':'Senate'} District ${esc(l.district)} · ${l.party==='R'?'Republican':l.party==='D'?'Democrat':esc(l.party||'')}</div>${legWhere(l)?`<div class="tiny muted">${esc(legWhere(l))}</div>`:''}`:''}</div></div>
+   <div><div class="nm">${esc(ttl)}</div>${l?`<div class="small muted">${l.house==='H'?'House':'Senate'} District ${esc(l.district)} · ${partyName(l)}</div>${legWhere(l)?`<div class="tiny muted">${esc(legWhere(l))}</div>`:''}`:''}</div></div>
    <a class="btn primary" href="${esc(mail)}">Email ${l&&l.house==='S'?'senator':l?'representative':'sponsor'} about ${esc(ctx?ctx.about:b.file?'this bill file':shortNum(b.num))}</a>
    ${l&&!legEmail(l)?'<div class="tiny muted" style="margin-top:6px">Their address will fill in after the next data update; for now, add it in your email app.</div>':''}
    ${l?`<a class="btn sm" href="#legislators-${esc(l.id)}" style="margin-top:6px">See ${pron(l).p} bills and profile</a>`:''}`;
@@ -830,7 +835,7 @@ function legRankHTML(){
   if(!LEGS) return `<div class="card"><p>Loading legislators…</p></div>`;
   const stats=LEGS.map(l=>{const chief=rows.filter(b=>!b.file&&(b.spId===l.id||(!b.spId&&legMatchName(l,b.sponsor))));const floor=rows.filter(b=>!b.file&&(b.flId===l.id||(!b.flId&&legMatchName(l,b.floor))));const files=rows.filter(b=>b.file&&legMatchName(l,b.sponsor));
     return {l,chief:chief.length,floor:floor.length,files:files.length,office:ME?[...chief,...floor,...files].filter(onOffice).length:0,total:chief.length+files.length}});
-  const lq=legQ.toLowerCase().trim().split(/\s+/).filter(Boolean),PARTY={R:'republican',D:'democrat'};
+  const lq=legQ.toLowerCase().trim().split(/\s+/).filter(Boolean),PARTY={R:'republican',D:'democrat',U:'unaffiliated independent',F:'forward'};
   let list=stats.filter(s=>(legHouse==='all'||s.l.house===legHouse)&&(!lq.length||(h=>lq.every(w=>h.includes(w)))([s.l.name,s.l.full,s.l.house==='H'?'house rep representative hd':'senate sen senator sd',s.l.district,PARTY[s.l.party]||s.l.party,s.l.counties,legWhere(s.l)].join(' ').toLowerCase())));
   const sorts={total:(a,b)=>b.total-a.total||b.floor-a.floor,floor:(a,b)=>b.floor-a.floor,files:(a,b)=>b.files-a.files,office:(a,b)=>b.office-a.office||b.total-a.total,name:(a,b)=>a.l.full.localeCompare(b.l.full),district:(a,b)=>a.l.house.localeCompare(b.l.house)||(+a.l.district)-(+b.l.district)};
   list.sort(sorts[legSort]||sorts.total);

@@ -74,6 +74,10 @@ Disabled accounts can't sign in. Leadership sections are never given automatical
   data and appropriations meetings. Legislators, committees, votes, earlier sessions and the budget each run with a time
   limit (`phase`): one that hangs or fails keeps the last update's file, so the bill data always publishes. Bill text
   links point at the Legislature's PDFs, not the XML the site reads.
+  Legislators and committee assignments come from the public files behind le.utah.gov's roster pages (no API call), with the API as the
+  backup; a list with fewer than 95 members never replaces a full one. A separate small step checks whether members without an official photo
+  have one yet (`ph` in `legislators.json`). Until then the site shows initials, and Face match and Red or blue? leave them out.
+  When a new member joins, add their pronoun under `pronouns` in `site/config.json`.
 - `send_alerts.py` – writes the email alerts
 - `.github/workflows/update.yml` – the weekday data update
 - `.github/workflows/email.yml` – sends due emails every 15 minutes

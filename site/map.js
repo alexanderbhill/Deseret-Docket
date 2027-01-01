@@ -43,7 +43,7 @@ function gameMap(){
   const {l,mode,opts}=LG.q,a=LG.answered,ok=a&&(mode==='where'?a===String(l.district):a===l.id);
   const hl={};if(mode==='who'||a){hl[l.district]=a?'right':'target'}if(a&&mode==='where'&&!ok)hl[a]='wrong';
   const where=legWhere(l);
-  const prompt=mode==='where'?`<div class="map-ask"><img src="${esc(legPhoto(l))}" alt=""><div><div class="kicker">Click this legislator’s district</div><b>${esc(legTitle(l))}</b><div class="small muted">${l.party==='R'?'Republican':l.party==='D'?'Democrat':esc(l.party||'')}</div></div></div>`
+  const prompt=mode==='where'?`<div class="map-ask"><img src="${esc(legPhoto(l))}" alt=""><div><div class="kicker">Click this legislator’s district</div><b>${esc(legTitle(l))}</b><div class="small muted">${partyName(l)}</div></div></div>`
     :`<div class="map-ask"><span class="map-swatch"></span><div><div class="kicker">Who represents the gold district?</div><b>${ch==='H'?'House':'Senate'} District ${esc(l.district)}</b></div></div>
       <div class="lg-faces row">${opts.map((o,i)=>`<button class="lg-face ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgmapface="${esc(o.id)}" ${a?'disabled':''}><span class="kn">${i+1}</span><img src="${esc(legPhoto(o))}" alt=""><span>${esc(legTitle(o))}</span></button>`).join('')}</div>`;
   // The answer and the Next button sit above the maps, where the hint was, so there's no scrolling past the map for them.

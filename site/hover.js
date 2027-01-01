@@ -42,7 +42,7 @@ function divCard(id){
 }
 
 function legCard(id){const l=legById(id);if(!l)return '';
-  return `<div class="hd"><img src="${esc(legPhoto(l))}" alt="" loading="lazy"><div><div class="nm">${esc(legTitle2(l))}</div><div class="small muted">${l.house==='H'?'House':'Senate'} District ${esc(l.district)} · ${l.party==='R'?'Republican':l.party==='D'?'Democrat':esc(l.party||'')}</div>${legWhere(l)?`<div class="tiny muted">${esc(legWhere(l))}</div>`:''}${l.since?`<div class="tiny muted">Serving since ${esc((l.since.match(/\d{4}/)||[''])[0])}</div>`:''}</div></div>
+  return `<div class="hd"><img src="${esc(legPhoto(l))}" alt="" loading="lazy"><div><div class="nm">${esc(legTitle2(l))}</div><div class="small muted">${l.house==='H'?'House':'Senate'} District ${esc(l.district)} · ${partyName(l)}</div>${legWhere(l)?`<div class="tiny muted">${esc(legWhere(l))}</div>`:''}${l.since?`<div class="tiny muted">Serving since ${esc((l.since.match(/\d{4}/)||[''])[0])}</div>`:''}</div></div>
    <a class="btn sm" href="#legislators-${esc(l.id)}">See their bills and profile</a>`}
 let infoEl=null, infoT=null;
 function closeInfo(){clearTimeout(infoT);if(infoEl){infoEl.remove();infoEl=null}}

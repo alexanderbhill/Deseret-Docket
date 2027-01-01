@@ -70,11 +70,11 @@ async function playRound(k, every = 5) {
 await page.goto(base + "#learn-faces");
 await page.waitForSelector("#app .card.lg", { timeout: 60000 });
 await shot("faces");
-const total = await page.evaluate(() => LEGS.filter((l) => l.id).length);
+const totals = await page.evaluate(() => ({ faces: LEGS.filter(legHasPhoto).length, party: LEGS.filter((l) => legHasPhoto(l) && /^[RD]$/.test(l.party)).length, facts: LEGS.length }));
 for (const k of ["faces", "party", "facts"]) {
   await go(k); await shot(k);
   const ids = await playRound(k);
-  check(ids.length === total && new Set(ids).size === ids.length, `${k}: ${ids.length} of ${total} legislators, none twice`);
+  check(ids.length === totals[k] && new Set(ids).size === ids.length, `${k}: ${ids.length} of ${totals[k]} legislators, none twice`);
   await shot(k + "-done");
   if (k === "faces") {
     const missed = await page.evaluate(() => Object.values(lgRounds().faces).filter((v) => v === 0).length);
@@ -110,6 +110,11 @@ check(await page.evaluate(() => LG.q.l.house === "S"), "Senate only shows senato
 await go("agquiz"); const bank = await page.evaluate(() => AGK_BANK.length); const asked = [];
 for (let g = 0; g < Math.ceil(bank / 10); g++) { await page.click("#agkStart"); for (let i = 0; i < 10; i++) { asked.push(await page.evaluate(() => AGK.qs[AGK.i].id)); await page.click("[data-agk='0']"); await page.click("#agkNext"); } if (!g) await shot("agquiz-end"); }
 check(new Set(asked.slice(0, bank)).size === bank, `Showdown: all ${bank} questions before a repeat`);
+// Everyone serving is listed, one per seat; people without an official photo show initials.
+check(await page.evaluate(() => LEGS.length >= 95 && new Set(LEGS.map((l) => l.house + l.district)).size === LEGS.length), "one legislator per seat");
+await page.evaluate(() => { location.hash = "learn-members"; }); await page.waitForSelector("#legRank"); await page.waitForTimeout(300); await page.evaluate(() => document.querySelector("#legRank").scrollIntoView()); await shot("members");
+await page.evaluate(() => { location.hash = "legislators-BELMOP"; }); await page.waitForSelector("#lpName"); await page.waitForTimeout(300); await page.evaluate(() => document.querySelector("#lpName").scrollIntoView({ block: "center" })); await shot("profile");
+await page.evaluate(() => { location.hash = "learn-districts"; LG.mapch = "H"; }); await page.waitForSelector(".umap"); await shot("districts");
 // Phone width.
 await page.setViewportSize({ width: 390, height: 844 });
 for (const k of ["faces", "map", "facts"]) { await go(k); if (k === "map") await page.click(`[data-mapch="H"]`); await page.evaluate(() => scrollTo(0, 0)); await shot("m-" + k); await answer(false); await page.waitForTimeout(150); await shot("m-" + k + "-after"); check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${k}: nothing runs off a phone screen`); }

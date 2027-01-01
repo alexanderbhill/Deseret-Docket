@@ -192,11 +192,11 @@ function pageLearn(sub,extra=''){
 
 // ---------- face match
 function gameFaces(){
-  const pool=lgLegs().filter(l=>!isHidden(`faces:${l.id}`)), ids=pool.map(l=>l.id), seg=lgChSeg();
+  const pool=lgLegs().filter(l=>legHasPhoto(l)&&!isHidden(`faces:${l.id}`)), ids=pool.map(l=>l.id), seg=lgChSeg();
   if(!LG.q||LG.q.kind!=='face'){
     const l=legById(lgDraw('faces',ids));if(!l)return lgDone('faces','Face match','faces',ids,{seg});
     // Wrong answers look plausible: the same chamber, and men with men and women with women where there are enough.
-    LG.q={kind:'face',l,rid:l.id,opts:shuffle([l,...lgOthers(l,LEGS,3,o=>pron(o).s===pron(l).s)]),rev:Math.random()<.3};LG.answered=null}
+    LG.q={kind:'face',l,rid:l.id,opts:shuffle([l,...lgOthers(l,LEGS.filter(legHasPhoto),3,o=>pron(o).s===pron(l).s)]),rev:Math.random()<.3};LG.answered=null}
   const {l,opts,rev}=LG.q, a=LG.answered, top=lgTop('faces',rev?'Which one is…':'Who is this?','faces',ids,{seg});
   return `<div class="card lg">${top}
    ${rev?`<p class="lg-name">${esc(legTitle(l))}</p><div class="lg-faces">${opts.map((o,i)=>`<button class="lg-face ${a?(o.id===l.id?'right':o.id===a?'wrong':''):''}" data-lgface="${esc(o.id)}" ${a?'disabled':''} aria-label="Option ${i+1}"><span class="kn">${i+1}</span><img src="${esc(legPhoto(o))}" alt=""><span>${a?esc(legTitle(o)):'&nbsp;'}</span></button>`).join('')}</div>`
@@ -206,7 +206,7 @@ function gameFaces(){
 
 // ---------- red or blue? (party from the photo)
 function gameParty(){
-  const pool=lgLegs().filter(l=>(l.party==='R'||l.party==='D')&&!isHidden(`party:${l.id}`)), ids=pool.map(l=>l.id), seg=lgChSeg();
+  const pool=lgLegs().filter(l=>legHasPhoto(l)&&(l.party==='R'||l.party==='D')&&!isHidden(`party:${l.id}`)), ids=pool.map(l=>l.id), seg=lgChSeg();
   if(!LG.q||LG.q.kind!=='party'){const l=legById(lgDraw('party',ids));if(!l)return lgDone('party','Red or blue?','party',ids,{seg});LG.q={kind:'party',l,rid:l.id};LG.answered=null}
   const {l}=LG.q,a=LG.answered, top=lgTop('party','Republican or Democrat?','party',ids,{seg});
   return `<div class="card lg">${top}
@@ -303,7 +303,7 @@ function loadQuotes(){
     for(const k of now){const chunk=await loadTx(S.id,k);
     for(const b of BILLS[S.id].filter(x=>x.txc===k))for(const t of b.tx){const n=(t.notes||[]).find(x=>/presented the bill/i.test(x[2]));if(!n)continue;
       const m=n[2].match(/^(Rep|Sen)\.\s+(.+?)\s+presented/);if(!m)continue;const last=m[2].split(/\s+/).pop().toLowerCase();
-      const l=LEGS.find(x=>(x.house==='H')===(m[1]==='Rep')&&(x.full||'').toLowerCase().startsWith(last+','));if(!l)continue;
+      const same=LEGS.filter(x=>(x.house==='H')===(m[1]==='Rep')&&(x.full||'').toLowerCase().startsWith(last+',')), l=same.find(x=>x.id===b.spId||x.id===b.flId)||(same.length===1&&!(b.spId&&legMatchName(same[0],b.sponsor))?same[0]:null);if(!l)continue;
       // Stop at the next timeline note (questions, public comment, the vote) so only the presenter's own words count.
       const nx=(t.notes||[]).map(x=>x[0]).filter(x=>x>n[0]+5).sort((p,q)=>p-q)[0];
       const lines=((chunk[b.num]||{})[t.key]||[]).filter(x=>x[0]>=n[0]+4&&x[0]<=Math.min(n[0]+90,nx?nx-3:Infinity));
